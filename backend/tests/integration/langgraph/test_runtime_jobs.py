@@ -1,7 +1,7 @@
 from app.agents.graph import run_agent_turn
 
 
-def test_turn_records_job_in_response(store, project_scoped, mock_vllm_chat):
+def test_turn_records_job_in_response(store, project_scoped):
     pid = project_scoped.id
     out = run_agent_turn(
         store=store,

@@ -3,7 +3,7 @@
 from app.models import Node, NodeKind, new_id
 
 
-def test_w8_muted_turn_uses_custom_fields(client, store, project_scoped, mock_vllm_chat):
+def test_w8_muted_turn_uses_custom_fields(client, store, project_scoped):
     pid = project_scoped.id
     hub = Node(
         _id=new_id("hub"),

@@ -12,7 +12,7 @@ The UI supports **voice-first research** with a **single knowledge graph** (v1-s
 |------|-------------|
 | Voice | **LiveKit** mute/unmute; Colab Whisper base.en STT (CPU); Colab edge-tts |
 | Canvas | **One graph** per project; **color + label** by node kind (gist ROOT, deep ROOT, immutable concepts, mutable knowledge, insight, note, **ToDo**) |
-| Right dock | **Always on** — latest turn + **recommendations** (nudges, **job status**, pending **write** approvals) |
+| Right dock | **Always on** — latest turn + **queue** (running/paused jobs, **reorg confirm** only, nudges) |
 | Precision | **Custom fields** on voice rail every turn |
 | Memory | **Canvas** = [03 §5](./03-graph-and-memory.md#5-canvas-node-kinds) node kinds + uniform edges; **passages** off-canvas ([03 §4](./03-graph-and-memory.md#4-canvas-vs-database)); **no** full-height chat scrollback |
 
@@ -49,7 +49,7 @@ There is **no** separate catalog / depth / insights **view mode**. Tiers from ma
 | **Custom fields** | Key/value (arxiv id, metrics, node ids) → `context_json.custom_fields` for the submitted turn; textarea resets after the turn completes |
 | **Pin fields** | Keep values across turns (optional—[10-open-questions.md](./10-open-questions.md)) |
 | **Push-to-talk** | Optional hotkey |
-| **State** | `Muted | Listening | Thinking | Speaking | Awaiting approval` |
+| **State** | `Muted | Listening | Thinking | Speaking` (+ awaiting **reorg** confirm in queue when applicable) |
 | **Create project** | Top bar — **API only** (not an agent tool); then optional “unmute to begin” ([06 P0–P1](./06-workflows.md)) |
 | **Project switcher** | `active_project_id` in payload—**same LiveKit room**; switch project in UI (no room-per-project) |
 | **Custom fields + voice** | Transcript + fields every turn—fields hold exact URLs/ids (see [10 U3](./10-open-questions.md#6-resolved-decisions-locked)) |
@@ -65,51 +65,36 @@ Preprocessor: **`custom_fields` authoritative** over conflicting STT in `text`.
 
 ## 4. Recommendations dock (default, not optional)
 
-The **right dock is always visible** and is the **single control surface** for conversation, **everything you might approve**, and proactive nudges—so you are not juggling a giant chat log, hidden modals, and the graph.
+The **right dock is always visible** and is the **single control surface** for conversation, **running jobs**, **reorg confirm** (the only human OK gate left for graph writes), and proactive nudges. Other worker artifacts **auto-commit** on success; **revert turn** is undo.
 
 ### 4.1 Latest response (top of dock)
 
 - **Current turn** text: your utterance (or STT partial while speaking) + **streaming assistant reply** from the **Conversation agent** (plane 1 — dialogue only, no tools). Workers run async; outcomes arrive via **job chips**, **recommendations**, and **proactive** short voice lines ([04 §12.11–12.12](./04-agent-orchestration.md#1211-conversation-first-voice-normative)).
 - **Worker badge** when a subgraph runs (from LangGraph **`tasks`** / **`subgraphs`** stream); **progress** lines from **`custom`** stream (e.g. intra-doc chunk 4/12).
 - **Job status:** in-flight work the user asked for appears in dock as a **status chip** or row tied to `job_id` (backed by root graph `jobs` state—[04 §12.4](./04-agent-orchestration.md#124-tracking-what-the-user-asked-for-job-ledger)).
-- **Inquiry-first:** prose in this block does **not** imply graph writes until you **approve** a recommendation or give an explicit persist command.
+- **Inquiry-first:** prose in this block does **not** imply graph writes. Specialists commit gists, scope, links, and intra-doc graphs automatically when their jobs finish; only **reorg** waits for dock confirm.
 - **Topic thread:** short multi-turn context on one source stays in session memory; dock shows **latest** exchange prominently (not project-wide scrollback).
 - Optional: expand tool trace for the active turn.
 
 This replaces v1 **Global Master Chat**; it is **not** a second optional widget.
 
-### 4.2 Recommendations (below latest response) — nudges **and** approvals
+### 4.2 Queue (below latest response)
 
-One **ordered list** (ranked). **Tap/voice starts a step** (context + options)—**nothing auto-executes** a graph write ([06 §0](./06-workflows.md#0-how-recommendations-work-all-workflows)).
+One **ordered list**: **running/paused jobs**, **reorg confirm** (only human OK gate), and optional **nudges**. Gist, scope, link, and intra-doc writes **auto-commit** when their jobs finish; **revert turn** undoes.
 
-| Class | Examples | What tap does |
-|-------|-----------|----------------|
-| **Nudge / start** | “Create ROOT with this gist”, “Deep-read this paper?”, “Connect here?”, “Reorganize crowded hub” | Opens **guided** flow: show gist preview, staging, placement scores, or reorg plan—you decide next |
-| **Pending approval** | Final commit after you’ve refined | **Approve** / **Edit** / **Dismiss** → Mongo write |
-| **Informational** | “This relates to ToDo X” | No write; optional follow-up |
-| **Job** | Background gist, deep read, retrieval, placement, reorg, scope | Running: **Pause** / **Cancel**; paused: **Resume** / **Cancel**; finished: **Remove** |
+| Class | Examples | What you do |
+|-------|-----------|-------------|
+| **Job** | Background gist, deep read, link, scope, reorg (running) | **Pause** / **Cancel**; when done, inspect canvas or job history |
+| **Reorg confirm** | After `preview_reorg_diff` | **Preview** / **Confirm reorg** / **Dismiss** in dock (`POST /api/agent/resume`) |
+| **Nudge** | “Deep-read this paper?”, retrieval hints | Starts a turn or highlights canvas—no separate approve step for writes |
+| **Informational** | “This relates to ToDo X” | No write |
 
-**Pending approval** items appear only when a **graph write** needs your OK (after extract completes, placement candidates, reorg diff, etc.)—via `enqueue_pending_approval` and/or LangGraph **`interrupt()`** preview. **Context switches** (you talk about something else while intra-doc runs) do **not** create approval rows; see **job status** chips and [04 §12.5](./04-agent-orchestration.md#125-context-switching-foreground-vs-background).
-
-| Approval type | When it appears | What you see in the dock |
-|---------------|-----------------|-------------------------|
-| **Create ROOT (gist)** | After W2 gist thread stabilizes | Proposed `ROOT` title + gist from conversation—or skip if you used direct command |
-| **Intra-doc staging** | After **IntraDocWorker** extract (e.g. right after deep-read generation) | Staging concept list; inline rename/drop/split; **Commit intra-doc graph** action |
-| **Intra-doc commit** | `commit_intra_doc_graph` `interrupt` | Final preview of `CONCEPT_I` + passage refs under `ROOT` |
-| **Placement** | After **LinkPlaceWorker** scoring | Ranked link candidates; approve one or more **`ROOT` ↔ hub/insight** edges |
-| **Reorg apply** | After `preview_reorg_diff` | Before/after topology summary |
-| **Destructive / bulk** | Delete, archive, large `update_project_scope`, merge | Diff + explicit confirm |
-| **Scope / onboarding** | Proposed project intro from **P1** thread | Scope text preview → `update_project_scope` |
-
-**Canvas coupling:** Selecting a recommendation **may** highlight affected nodes on the graph; the **approve/edit UI stays in the dock**.
-
-Approval acknowledgements are conversational for every write type. Successful approvals refresh the graph; status-only fallback text is not spoken as the complete response.
+**Canvas coupling:** Jobs and reorg preview may highlight affected nodes; confirm UI for topology changes stays in the dock.
 
 ### 4.3 Voice and state
 
-- **Approve / reject / edit** via voice maps to the **same recommendation ids** as tap targets (`approve` / `cancel` tokens on LiveKit data channel per [04-agent-orchestration.md](./04-agent-orchestration.md)).
-- Voice rail state **`Awaiting approval`** when the list has one or more **pending approval** items (optional badge count).
-- List **refreshes** after commits, dismissals, and project switch; completed items drop off or move to a short “done this session” strip (implementation detail).
+- **Reorg confirm** uses the same approval id in dock and `POST /api/agent/resume`.
+- Queue **refreshes** after turns, job updates, and project switch.
 
 ---
 

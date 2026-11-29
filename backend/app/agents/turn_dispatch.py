@@ -250,9 +250,8 @@ def resolve_turn_route(
 ) -> tuple[WorkerRoute, str, bool]:
     from app.agents.context_preprocessor import (
         apply_custom_fields_to_text,
-        block_graph_writes_without_scope,
+        apply_p1_scope_routing,
         graph_candidates_for_supervisor,
-        prioritize_project_scope_until_complete,
     )
     from app.agents.routing_payload import needs_full_graph_candidates
     from app.agents.workers import route_intent
@@ -284,34 +283,15 @@ def resolve_turn_route(
                 }
             )
     routing_context["graph_candidates"] = candidates
-    routing_context["scope_approval_pending"] = any(
-        item.approval_type == "project_scope" for item in store.list_pending(project_id, thread_id)
-    )
+    routing_context["scope_approval_pending"] = False
     decision = route_intent(effective, routing_context, project)
     decision = normalize_link_decision(decision, routing_context, utterance=effective)
-    worker = prioritize_project_scope_until_complete(
-        project.introduction,
-        decision.worker,
-        context_json,
+    decision, _worker, scope_blocked = apply_p1_scope_routing(
+        decision,
+        introduction=project.introduction,
+        effective_text=effective,
+        context_json=context_json,
     )
-    if worker != decision.worker:
-        decision = decision.model_copy(
-            update={
-                "worker": worker,
-                "intent": "scope_conversation",
-                "dispatch": True,
-            }
-        )
-    scope_blocked = block_graph_writes_without_scope(project.introduction, worker)
-    if scope_blocked:
-        worker = "project_scope"
-        decision = decision.model_copy(
-            update={
-                "worker": worker,
-                "intent": "scope_conversation",
-                "dispatch": True,
-            }
-        )
     return decision, effective, scope_blocked
 
 

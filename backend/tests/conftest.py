@@ -22,15 +22,9 @@ configure_pytest_worker_runtime()
 import app.db.store as store_module
 import pytest
 from app.db.store import Store
-from app.llm.chains import (
-    AgentChains,
-    get_chains,
-    set_chains_override,
-    set_recorded_intradoc,
-)
+from app.llm.chains import set_chains_override, set_recorded_intradoc
 from app.services.decision_scorer import set_decision_scorer_override
 from fastapi.testclient import TestClient
-from langchain_core.runnables import RunnableLambda
 from main import app
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
@@ -218,24 +212,7 @@ def tmpdir_checkpoint(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def mock_vllm_chat():
-    """Fixed assistant reply via LangChain chain override."""
-    base = get_chains()
-    set_chains_override(
-        AgentChains(
-            supervisor=base.supervisor,
-            conversation=RunnableLambda(lambda _: "Fixed assistant reply for tests."),
-            gist_draft=base.gist_draft,
-            project_scope=base.project_scope,
-            retrieval_summary=base.retrieval_summary,
-            intradoc=base.intradoc,
-        )
-    )
-
-
-@pytest.fixture
 def recorded_intra_doc_chunks():
+    """Fixture JSON only — does not enable recorded intradoc mode (use live agents)."""
     path = FIXTURES / "intradoc" / "recorded_chunks.json"
-    data = json.loads(path.read_text())
-    set_recorded_intradoc(data)
-    return data
+    return json.loads(path.read_text())

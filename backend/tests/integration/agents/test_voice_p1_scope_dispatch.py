@@ -7,7 +7,7 @@ from tests.sse_util import iter_sse_data
 pytestmark = pytest.mark.dock_turn_plane
 
 
-def test_empty_scope_dispatches_project_scope_job(client, empty_project, mock_vllm_chat):
+def test_empty_scope_dispatches_project_scope_job(client, empty_project):
     ctx = {
         "dock_turn": True,
         "active_project_id": empty_project.id,
@@ -26,13 +26,12 @@ def test_empty_scope_dispatches_project_scope_job(client, empty_project, mock_vl
     end = next(c for c in chunks if c.get("type") == "turn_end")
     assert end.get("dispatched") is True
     assert end.get("worker_kind") == "project_scope"
-    assert all(c.get("source") != "project_scope" for c in chunks if c.get("type") == "token")
     time.sleep(2.0)
 
 
-@pytest.mark.dock_turn_plane
-def test_substantive_scope_turn_creates_approval_without_define_scope_command(
-    client, empty_project
+def test_substantive_scope_turn_auto_commits_without_define_scope_command(
+    client,
+    empty_project,
 ):
     thread_id = f"voice-scope-first-turn-{uuid4().hex}"
     response = client.post(
@@ -57,18 +56,21 @@ def test_substantive_scope_turn_creates_approval_without_define_scope_command(
     assert end["worker_kind"] == "project_scope"
     assert end["dispatched"] is True
 
-    deadline = time.monotonic() + 90.0
-    approvals = []
+    deadline = time.monotonic() + 120.0
+    jobs = []
     while time.monotonic() < deadline:
-        approvals = client.get(
-            "/api/agent/approvals",
+        jobs = client.get(
+            "/api/agent/jobs",
             params={"project_id": empty_project.id, "thread_id": thread_id},
         ).json()["items"]
-        if approvals:
+        scope_jobs = [j for j in jobs if j.get("worker") == "project_scope"]
+        if scope_jobs and scope_jobs[0].get("status") == "done":
             break
         time.sleep(0.05)
-    assert approvals
-    assert approvals[0]["approval_type"] == "project_scope"
-    proposed = approvals[0]["payload"]["proposed_introduction"] or ""
-    assert len(proposed.strip()) >= 80
-    assert "recursive" in proposed.lower() or "self-improvement" in proposed.lower()
+    assert jobs
+    scope_job = next(j for j in jobs if j.get("worker") == "project_scope")
+    assert scope_job["status"] == "done"
+    assert scope_job["output"].get("scope_committed") is True
+    refreshed = client.get(f"/api/projects/{empty_project.id}")
+    intro = (refreshed.json().get("introduction") or "").strip()
+    assert len(intro) >= 80

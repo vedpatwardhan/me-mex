@@ -1,9 +1,9 @@
 from app.db import ToolContext
-from app.models import NodeKind, Edge, Node, new_id
+from app.models import Node, NodeKind, new_id
 from app.tools import gist
 
 
-def test_link_turn_no_edges_until_resume(client, store, project_scoped):
+def test_link_turn_commits_edges_without_separate_resume(client, store, project_scoped):
     pid = project_scoped.id
     ctx = ToolContext(project_id=pid, thread_id="x", store=store)
     root = gist.create_or_update_root_gist(ctx, title="R", gist="g")
@@ -27,7 +27,8 @@ def test_link_turn_no_edges_until_resume(client, store, project_scoped):
             },
         },
     )
-    assert r.json()["graph_write"] is False
-    assert r.json()["details"]["approval_id"]
+    body = r.json()
+    assert body["graph_write"] is True
+    assert not (body.get("details") or {}).get("approval_id")
     after = store._db.edges.count_documents({})
-    assert after == before
+    assert after > before

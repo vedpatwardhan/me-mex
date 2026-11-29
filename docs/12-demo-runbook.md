@@ -15,7 +15,7 @@
 | Principle | You should observe |
 |-----------|-------------------|
 | **No silent ingest** | Casual Q&A (W9) does **not** add `ROOT` nodes without an explicit commit/approve. |
-| **HITL** | Graph writes show in the **recommendations dock** with **Approve** / **Dismiss** (or you used an explicit “create ROOT…” command). |
+| **Queue** | Running jobs in dock; **reorg** alone uses **Confirm** / **Dismiss**. Other writes auto-commit—**revert turn** to undo. |
 | **Voice session** | **Mute mic** keeps LiveKit connected; **End session** only when fully done. |
 | **Your domain** | Project scope and paper URLs reflect **your** research—not pre-loaded robotics markdown. |
 

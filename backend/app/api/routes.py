@@ -235,7 +235,9 @@ def list_approvals(
 ):
     store = get_store()
     ctx = ToolContext(project_id=project_id, thread_id=thread_id or "ui", store=store)
-    return dock_tools.list_pending_approvals(ctx)
+    data = dock_tools.list_pending_approvals(ctx)
+    items = [i for i in data.get("items", []) if i.get("approval_type") == "reorg"]
+    return {"items": items}
 
 
 @router.get("/agent/jobs")
@@ -314,6 +316,13 @@ def agent_resume(body: AgentResumeRequest):
                 if key in out:
                     payload[key] = out[key]
             return payload
+        pending = store.list_pending(project_id, body.thread_id)
+        match = next((i for i in pending if str(i.id) == str(body.approval_id)), None)
+        if not match or match.approval_type != "reorg":
+            raise HTTPException(
+                410,
+                "Only reorg layout changes are confirmed here; other writes auto-commit—revert the turn to undo.",
+            )
         return resume_approval(
             store=store,
             project_id=project_id,

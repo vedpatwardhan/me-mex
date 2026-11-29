@@ -20,7 +20,7 @@ def run_workflow_agent(
 
     title = f"{worker}: {label or status}".strip()
     cards: list[RecommendationCard] = []
-    if approval_id:
+    if approval_id and worker_output.get("approval_type") == "reorg":
         cards.append(
             {
                 "id": approval_id,
@@ -40,7 +40,11 @@ def run_workflow_agent(
         )
 
     proactive_meta: dict[str, Any] | None = None
-    if status == "awaiting_approval" and approval_id:
+    if (
+        status == "awaiting_approval"
+        and approval_id
+        and worker_output.get("approval_type") == "reorg"
+    ):
         proactive_meta = {
             "kind": "review",
             "worker": worker,

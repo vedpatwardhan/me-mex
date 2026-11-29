@@ -33,6 +33,11 @@ async def test_live_conversation_defers_source_claims_until_gist_is_complete():
             ],
             "completed_worker_results": [],
             "pending_approval_count": 0,
+            "current_source": {
+                "worker": "gist",
+                "source_url": "https://arxiv.org/pdf/2605.11550",
+                "title": "Attached paper",
+            },
         },
         project_scope="Research project about recursive self-improvement.",
     )

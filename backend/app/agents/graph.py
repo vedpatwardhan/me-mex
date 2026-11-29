@@ -13,9 +13,8 @@ from langgraph.graph import END, StateGraph
 from app.agents import job_runtime, workers
 from app.agents.context_preprocessor import (
     apply_custom_fields_to_text,
-    block_graph_writes_without_scope,
+    apply_p1_scope_routing,
     graph_candidates_for_supervisor,
-    prioritize_project_scope_until_complete,
 )
 from app.agents.jobs import job_from_worker_turn
 from app.agents.turn_dispatch import normalize_link_decision
@@ -53,30 +52,14 @@ def _supervisor(state: AgentState) -> AgentState:
 
     context["routing_memory"] = build_routing_memory(state["thread_id"])
     context["graph_candidates"] = graph_candidates_for_supervisor(ctx.store, ctx.project_id)
-    context["scope_approval_pending"] = any(
-        item.approval_type == "project_scope"
-        for item in ctx.store.list_pending(ctx.project_id, ctx.thread_id)
-    )
+    context["scope_approval_pending"] = False
     decision = workers.route_intent(effective, context, project)
-    worker = prioritize_project_scope_until_complete(project.introduction, decision.worker, context)
-    if worker != decision.worker:
-        decision = decision.model_copy(
-            update={
-                "worker": worker,
-                "intent": "scope_conversation",
-                "dispatch": True,
-            }
-        )
-    scope_blocked = block_graph_writes_without_scope(project.introduction, worker)
-    if scope_blocked:
-        worker = "project_scope"
-        decision = decision.model_copy(
-            update={
-                "worker": worker,
-                "intent": "scope_conversation",
-                "dispatch": True,
-            }
-        )
+    decision, worker, scope_blocked = apply_p1_scope_routing(
+        decision,
+        introduction=project.introduction,
+        effective_text=effective,
+        context_json=context,
+    )
     decision = normalize_link_decision(decision, context, utterance=effective)
     if decision.dispatch and decision.worker in {"gist", "intradoc"}:
         from app.agents.session_plane import record_routing_source
@@ -143,7 +126,7 @@ def _worker_node(state: AgentState) -> AgentState:
             },
             "worker": "intradoc",
         }
-    if state.get("scope_blocked"):
+    if state.get("scope_blocked") and state.get("worker") != "project_scope":
         out = {
             "reply": "Set project scope first (unmute / P1 onboarding) before graph writes.",
             "graph_write": False,
@@ -174,7 +157,7 @@ def _worker_node(state: AgentState) -> AgentState:
 def _hitl_gate(state: AgentState) -> AgentState:
     out = state.get("output") or {}
     approval_id = out.get("approval_id")
-    if not approval_id:
+    if not approval_id or out.get("approval_type") != "reorg":
         return state
     from langgraph.types import interrupt
 
@@ -301,7 +284,7 @@ def resume_approval(
     context_json: dict | None = None,
 ) -> dict:
     from app.services.hitl_traces import append_hitl_label_trace, log_hitl_action
-    from app.tools import gist, link, project, reorg, staging
+    from app.tools import reorg
 
     ctx = ToolContext(project_id=project_id, thread_id=thread_id, store=store)
     item = store.resolve_approval(approval_id, action)
@@ -345,114 +328,56 @@ def resume_approval(
         )
         return result
 
+    from app.agents import artifact_commit
+
     payload = item.payload
+    turn_id = (context_json or {}).get("turn_id")
     if item.approval_type == "placement":
-        root_id = payload["root_id"]
         targets = [c[0] for c in payload.get("candidates", [])[:2]]
         append_hitl_label_trace(ctx, item, chosen_ids=targets)
-        edge_result = link.create_root_insight_edges(ctx, root_id=root_id, target_ids=targets)
-        turn_id = (context_json or {}).get("turn_id")
-        if turn_id:
-            from app.agents.turn_journal import append_turn_effect
-
-            eids = edge_result.get("edge_ids") or []
-            append_turn_effect(
-                thread_id,
-                turn_id=str(turn_id),
-                kind="placement_edges",
-                forward={"root_id": root_id, "edge_ids": eids},
-                inverse={"edge_ids": eids},
-            )
-        return _resolved({"status": "approved", "edges": targets})
+        result = artifact_commit.apply_placement(
+            ctx,
+            payload=payload,
+            thread_id=thread_id,
+            turn_id=turn_id,
+        )
+        return _resolved(result)
     if item.approval_type == "intra_doc_staging":
-        staging_key = payload.get("staging_key")
-        bundle = store.get_staging(staging_key)
-        root_id = (
-            (context_json or {}).get("custom_fields", {}).get("root_id")
-            or payload.get("root_id")
-            or bundle.root_id
+        result = artifact_commit.apply_intra_doc_staging(
+            ctx,
+            payload=payload,
+            context_json=context_json,
+            thread_id=thread_id,
+            turn_id=turn_id,
         )
-        if root_id:
-            root = store.get_node(str(root_id))
-            if root.project_id != project_id or root.node_kind.value != "ROOT":
-                raise ValueError("Intra-doc commit requires a ROOT in the active project")
-        elif bundle.pending_url:
-            existing_root = next(
-                (
-                    node
-                    for node in store.list_nodes(project_id)
-                    if node.node_kind.value == "ROOT" and node.source_uri == bundle.pending_url
-                ),
-                None,
-            )
-            if existing_root:
-                root_id = existing_root.id
-            else:
-                created = gist.create_or_update_root_gist(
-                    ctx,
-                    title=bundle.source_title or "Untitled source",
-                    gist=bundle.doc_description,
-                )
-                root_id = created["root_id"]
-                gist.attach_source_uri(ctx, root_id=root_id, uri=bundle.pending_url)
-        else:
-            created = gist.create_or_update_root_gist(
-                ctx,
-                title=bundle.source_title or "Untitled source",
-                gist=bundle.doc_description,
-            )
-            root_id = created["root_id"]
-        bundle.root_id = str(root_id)
-        store.upsert_staging(staging_key, bundle)
-        return _resolved(
-            staging.commit_intra_doc_graph(ctx, staging_key=staging_key, root_id=str(root_id))
-        )
+        return _resolved(result)
     if item.approval_type == "reorg":
         append_hitl_label_trace(ctx, item)
         return _resolved(reorg.apply_reorg_plan(ctx, proposal_id=payload["proposal_id"]))
     if item.approval_type == "gist_root":
-        created = gist.create_or_update_root_gist(
-            ctx,
-            title=payload.get("title", "Untitled"),
-            gist=payload.get("gist", ""),
-        )
-        source_uri = payload.get("source_uri")
-        if created.get("root_id") and source_uri:
-            gist.attach_source_uri(ctx, root_id=created["root_id"], uri=str(source_uri))
-        turn_id = (context_json or {}).get("turn_id")
-        if turn_id and created.get("root_id"):
-            from app.agents.turn_journal import append_turn_effect
-
-            append_turn_effect(
-                thread_id,
-                turn_id=str(turn_id),
-                kind="gist_root",
-                forward={"root_id": created["root_id"]},
-                inverse={"root_id": created["root_id"]},
+        return _resolved(
+            artifact_commit.apply_gist_root(
+                ctx,
+                payload=payload,
+                thread_id=thread_id,
+                turn_id=turn_id,
             )
-        return _resolved({"status": "approved", "approval_id": approval_id, "result": created})
+        )
     if item.approval_type == "project_scope":
         intro = payload.get("proposed_introduction") or payload.get("introduction") or ""
-        prev_intro = (store.get_project(project_id).introduction or "") if store else ""
-        turn_id = (context_json or {}).get("turn_id")
-        project.update_project_scope(ctx, introduction=str(intro))
-        if turn_id:
-            from app.agents.turn_journal import append_turn_effect
-
-            append_turn_effect(
-                thread_id,
-                turn_id=str(turn_id),
-                kind="project_scope",
-                forward={"introduction": str(intro)},
-                inverse={"previous_introduction": prev_intro},
-            )
+        result = artifact_commit.apply_project_scope(
+            store=store,
+            project_id=project_id,
+            thread_id=thread_id,
+            introduction=str(intro),
+            turn_id=turn_id,
+        )
         job_runtime.resolve_approval_job(thread_id, approval_id, action)
         return {
+            **result,
             "status": "approved",
             "approval_id": approval_id,
             "approval_type": item.approval_type,
-            "scope_committed": True,
-            "graph_write": True,
             "reply": _scope_approval_reply(str(intro)),
         }
     return _resolved({"status": "approved", "approval_id": approval_id})

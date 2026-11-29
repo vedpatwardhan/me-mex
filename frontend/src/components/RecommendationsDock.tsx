@@ -195,7 +195,7 @@ export const RecommendationsDock: React.FC<Props> = ({
           </section>
         ) : (
           <section className="rounded-xl border border-dashed border-slate-700/80 px-3 py-3 text-xs text-slate-500">
-            No committed scope yet. Approve a scope proposal in the queue to commit.
+            No committed scope yet. Describe your project in chat and scope updates automatically.
           </section>
         )}
 
@@ -206,7 +206,7 @@ export const RecommendationsDock: React.FC<Props> = ({
           <ul className="space-y-2.5">
             {items.length === 0 ? (
               <li className="rounded-xl border border-dashed border-slate-700/70 px-3 py-4 text-center text-xs text-slate-500">
-                Nothing pending — approvals and jobs appear after turns.
+                Nothing in the queue — running jobs and reorg confirmations appear here.
               </li>
             ) : (
               items.map((item) => {
@@ -233,7 +233,10 @@ export const RecommendationsDock: React.FC<Props> = ({
                     {item.detail ? (
                       <p className="mt-2 text-xs leading-relaxed text-slate-400">{item.detail}</p>
                     ) : null}
-                    {item.className === 'approval' && onApprove && onDismiss ? (
+                    {item.className === 'approval' &&
+                    item.approvalType === 'reorg' &&
+                    onApprove &&
+                    onDismiss ? (
                       <>
                         <div className="mt-3 flex flex-wrap gap-2">
                           <button
@@ -242,7 +245,7 @@ export const RecommendationsDock: React.FC<Props> = ({
                             className="rounded-lg border border-cyan-600/50 bg-cyan-950/40 px-3 py-1 text-xs font-medium text-cyan-200 hover:bg-cyan-900/40 disabled:cursor-not-allowed disabled:opacity-50"
                             onClick={() => setReviewId(reviewOpen ? null : item.id)}
                           >
-                            Review
+                            Preview
                           </button>
                           <button
                             type="button"
@@ -254,10 +257,10 @@ export const RecommendationsDock: React.FC<Props> = ({
                             {isApproving ? (
                               <>
                                 <LoaderCircle className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                                Approving…
+                                Confirming…
                               </>
                             ) : (
-                              'Approve'
+                              'Confirm reorg'
                             )}
                           </button>
                           <button

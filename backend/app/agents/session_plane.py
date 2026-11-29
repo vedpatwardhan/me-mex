@@ -306,14 +306,20 @@ def _gist_followup_utterance(
         or ("fetch_failed" if worker_output.get("error") else "")
         or ""
     ).strip()
+    graph_committed = bool(worker_output.get("graph_write"))
+    awaiting = bool(
+        worker_output.get("approval_type") == "reorg"
+        and (worker_output.get("approval_id") or job.get("status") == "awaiting_approval")
+    )
+    if graph_committed and not awaiting and not source_error:
+        return "The gist is on the graph now. You can revert the turn if you want to undo it."
     facts: dict[str, Any] = {
         "worker": "gist",
         "job_id": job.get("job_id"),
         "job_status": job.get("status"),
         "gist_saved": bool(worker_output.get("gist_saved")),
-        "awaiting_approval": bool(
-            worker_output.get("approval_id") or job.get("status") == "awaiting_approval"
-        ),
+        "graph_committed": graph_committed,
+        "awaiting_approval": awaiting,
         "source_error": source_error or None,
     }
     return _observer_conversation_line(
@@ -457,10 +463,11 @@ def build_session_briefing(
     project = store.get_project(project_id)
     ctx = ToolContext(project_id=project_id, thread_id=thread_id, store=store)
     approvals = dock_tools.list_pending_approvals(ctx)
-    pending_count = len(approvals.get("items") or [])
-    pending_approval_ids = {
-        str(item.get("id")) for item in (approvals.get("items") or []) if item.get("id")
-    }
+    reorg_items = [
+        item for item in (approvals.get("items") or []) if item.get("approval_type") == "reorg"
+    ]
+    pending_count = len(reorg_items)
+    pending_approval_ids = {str(item.get("id")) for item in reorg_items if item.get("id")}
 
     job_runtime.reconcile_pending_approvals(thread_id, pending_approval_ids)
     runtime_jobs = job_runtime.list_jobs(thread_id)
@@ -557,6 +564,7 @@ def build_session_briefing(
         "active_job_affinity": active_job_affinity[-3:],
         "last_route": str(ckpt.get("last_route") or ""),
         "pending_approval_count": pending_count,
+        "scope_committed": complete,
         "completed_worker_results": list(reversed(completed_worker_results)),
         "scope_proposal_preview": proposal_preview if not complete else "",
         "worker_result_snippet": worker_snippet,

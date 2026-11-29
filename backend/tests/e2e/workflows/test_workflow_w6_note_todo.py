@@ -17,7 +17,7 @@ def test_w6_note_and_promote(client, store, project_scoped):
     r = client.post(
         "/api/agent/turn",
         json={
-            "text": "promote todo",
+            "text": "promote the todo to a concept",
             "thread_id": "w6b",
             "context_json": {
                 "active_project_id": pid,

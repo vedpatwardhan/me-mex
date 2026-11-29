@@ -14,7 +14,7 @@ This document is the **end-to-end user journey**—what you do in the UI, when v
 |------|---------|
 | **Initiate, not execute** | Tapping/voicing a recommendation **starts a guided step**: show context, options, drafts—**you** decide the next move. |
 | **Conversation first** | On voice, **Conversation** speaks first (interim ack); workers fetch/score/extract **async** ([04 §12.11](./04-agent-orchestration.md#1211-conversation-first-voice-normative)). Gist, deep-read **content**, placement, and reorg can be discussed in dock **before** Mongo write. |
-| **Approval = write** | ROOT creation, links, intra-doc commit, reorg apply happen only after you **approve** (button or voice). |
+| **Auto-commit** | ROOT gist, scope, links, and intra-doc commit apply when the worker job finishes; **reorg** alone waits for dock **Confirm**. |
 | **Direct path OK** | You can skip recommendations with an explicit command + `custom_fields` (e.g. arXiv id + “create ROOT; gist is …”). |
 
 **Retrieval** is usually **on demand** (you ask); the only common **retrieval-related recommendation** is “this discussion relates to ToDo X” ([§10](#10-w11--retrieval)).
@@ -73,8 +73,8 @@ Revisit scope later via conversation + `update_project_scope` or settings ([02](
 
 1. Supervisor routes to **GistWorker**; the worker resolves the supplied source reference from the message and custom-field values, fetches that document, and creates a concise summary from its extracted text.
 2. The dispatch turn streams a **Conversation** interim line (`utterance_intent=dispatch_interim`) that acknowledges the gist job and points to the dock—without describing source content or reading URL fields from custom fields. While the job runs, you can keep talking; normal Conversation uses only project scope and completed worker results, and a failed Supervisor classification falls back to Conversation-only.
-3. On completion, the full gist appears in a **Review / Approve** dock item as a `gist_root` proposal. A **Conversation** proactive follow-up (`gist_followup`) points to the dock; it does not repeat the summary.
-4. The proposal does **not** create a `ROOT` until you approve it. Approval calls **`create_or_update_root_gist`** and attaches the supplied source URI when available. A direct explicit create-ROOT request remains supported.
+3. On completion, the gist is **saved to a ROOT** automatically (`create_or_update_root_gist` + source URI). A **Conversation** proactive follow-up (`gist_followup`) points to the canvas; it does not repeat the summary.
+4. **Revert turn** undoes the ROOT write when needed. Explicit `update_gist` / `commit_gist` with `root_id` revises an existing ROOT.
 
 **Detailed analysis is W3, not W2:** *“Analyze this paper in detail,” “deep read,”* or requests for concept extraction route to IntraDocWorker, which stages concepts for review and approval.
 

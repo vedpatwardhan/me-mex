@@ -41,6 +41,7 @@ def test_w5_reorg_preview_then_apply(client, store, project_scoped):
         },
     )
     assert r.json()["graph_write"] is False
+    assert r.json()["details"].get("approval_type") == "reorg"
     aid = r.json()["details"]["approval_id"]
     client.post(
         "/api/agent/resume",

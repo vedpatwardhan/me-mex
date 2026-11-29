@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.llm.schemas import WorkerRoute
+
 
 def apply_custom_fields_to_text(text: str, context_json: dict[str, Any] | None) -> str:
     """Append authoritative custom field values when present (02 §3)."""
@@ -57,6 +59,64 @@ def block_graph_writes_without_scope(introduction: str | None, worker: str) -> b
 
 _DIALOGUE_WORKERS = frozenset({"conversation", "scratch"})
 
+_SCOPE_ONBOARDING_HINTS = (
+    "project",
+    "scope",
+    "robotics",
+    "warehouse",
+    "manipulation",
+    "sim-to-real",
+    "sim to real",
+    "studies",
+    "research",
+    "focused on",
+    "recursive",
+)
+
+_SCOPE_REVISION_HINTS = (
+    "start over",
+    "small fix",
+    "correction",
+    "not robotics",
+    "project is",
+    "say ",
+    "replace",
+    "actually focused",
+)
+
+_SCOPE_ACK_PHRASES = (
+    "what is next",
+    "what's next",
+    "scope is done",
+    "scope was approved",
+    "scope proposal was approved",
+)
+
+_RETRIEVAL_HINTS = (
+    "what relates",
+    "highlight the",
+    "subgraph",
+    "in the graph",
+    "knowledge graph",
+)
+
+
+def _substantive_scope_onboarding(text: str) -> bool:
+    cleaned = (text or "").strip()
+    if len(cleaned) >= 80:
+        return True
+    if len(cleaned) < 35:
+        return False
+    lower = cleaned.casefold()
+    return any(hint in lower for hint in _SCOPE_ONBOARDING_HINTS)
+
+
+def _scope_revision_message(text: str) -> bool:
+    lower = (text or "").casefold()
+    if any(phrase in lower for phrase in _SCOPE_ACK_PHRASES):
+        return False
+    return any(hint in lower for hint in _SCOPE_REVISION_HINTS)
+
 
 def prioritize_project_scope_until_complete(
     introduction: str | None,
@@ -76,3 +136,67 @@ def prioritize_project_scope_until_complete(
     if block_graph_writes_without_scope(introduction, worker):
         return "project_scope"
     return worker
+
+
+def apply_p1_scope_routing(
+    decision: WorkerRoute,
+    *,
+    introduction: str | None,
+    effective_text: str,
+    context_json: dict[str, Any] | None,
+) -> tuple[WorkerRoute, str, bool]:
+    """P1 gate: redirect write workers, dispatch substantive scope onboarding, clear blocked flag."""
+    fields = (context_json or {}).get("custom_fields") or {}
+    worker = prioritize_project_scope_until_complete(introduction, decision.worker, context_json)
+    if worker != decision.worker:
+        decision = decision.model_copy(
+            update={
+                "worker": worker,
+                "intent": "scope_conversation",
+                "dispatch": True,
+            }
+        )
+    elif (
+        not project_scope_complete(introduction)
+        and decision.worker == "conversation"
+        and not fields.get("force_gist_commit")
+        and _substantive_scope_onboarding(effective_text)
+    ) or (
+        project_scope_complete(introduction)
+        and decision.worker == "conversation"
+        and not fields.get("force_gist_commit")
+        and _scope_revision_message(effective_text)
+    ):
+        candidate = (decision.content or effective_text or "").strip()
+        decision = decision.model_copy(
+            update={
+                "worker": "project_scope",
+                "intent": "scope_conversation",
+                "dispatch": True,
+                "content": candidate[:2000] or None,
+            }
+        )
+        worker = "project_scope"
+
+    scope_blocked = block_graph_writes_without_scope(introduction, worker)
+    if scope_blocked:
+        worker = "project_scope"
+        decision = decision.model_copy(
+            update={
+                "worker": worker,
+                "intent": "scope_conversation",
+                "dispatch": True,
+            }
+        )
+        scope_blocked = False
+    if (
+        project_scope_complete(introduction)
+        and worker == "conversation"
+        and not decision.dispatch
+        and any(hint in (effective_text or "").casefold() for hint in _RETRIEVAL_HINTS)
+    ):
+        decision = decision.model_copy(
+            update={"worker": "retrieval", "intent": "retrieval", "dispatch": True}
+        )
+        worker = "retrieval"
+    return decision, worker, scope_blocked

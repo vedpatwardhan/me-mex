@@ -257,13 +257,14 @@ def test_gist_worker_fetches_resolved_source_and_summarizes_extracted_text(
     assert "actual methods and results" in summarized[0]["text"]
     assert out["source_summary"] == "A concise, source-grounded summary of the May 2026 paper."
     assert out["source_url"] == fetched_urls[0]
-    assert out["graph_write"] is False
-    assert out["approval_id"]
-    approval = store.list_pending(project.id, "gist-source")[-1]
-    assert approval.approval_type == "gist_root"
-    assert approval.payload["title"] == "Paper from May 2026"
-    assert approval.payload["gist"] == out["source_summary"]
-    assert approval.payload["source_uri"] == fetched_urls[0]
+    assert out["graph_write"] is True
+    assert out.get("gist_saved") is True
+    assert not out.get("approval_id")
+    root_id = out["result"]["root_id"]
+    root = store.get_node(root_id)
+    assert root.title == "Paper from May 2026"
+    assert root.description == out["source_summary"]
+    assert root.source_uri == fetched_urls[0]
 
 
 def test_gist_worker_does_not_summarize_request_when_fetch_is_empty(store, project, monkeypatch):
@@ -335,9 +336,11 @@ def test_intradoc_uses_same_field_independent_source_resolution(store, project, 
     )
 
     assert fetched_urls == ["https://arxiv.org/pdf/2605.11550"]
-    assert out["approval_id"]
-    approval = store.list_pending(project.id, "intradoc-source")[-1]
-    staging_bundle = store.get_staging(approval.payload["staging_key"])
+    assert out.get("graph_write") is True
+    assert not out.get("approval_id")
+    staging_key = out.get("staging_key")
+    assert staging_key
+    staging_bundle = store.get_staging(staging_key)
     assert staging_bundle.pending_url == fetched_urls[0]
     assert staging_bundle.content_hash == "intradoc-content-hash"
     assert staging_bundle.concepts[0].title == "Actual paper concept"

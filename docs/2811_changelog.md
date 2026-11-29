@@ -2,7 +2,7 @@
 
 ## Summary
 
-Product voice is now **browser mic → Colab STT → transcript review → `POST /api/conversation/turn/stream` SSE → dock turn thread**. **LiveKit**, **`voice_worker/`**, and **agent TTS** are removed from the dev path. HITL approvals use **REST** (`POST /api/agent/resume`) only.
+Product voice is now **browser mic → Colab STT → transcript review → `POST /api/conversation/turn/stream` SSE → dock turn thread**. **LiveKit**, **`voice_worker/`**, and **agent TTS** are removed from the dev path. **Auto-commit:** gist, scope, link, and intra-doc writes land on worker success; **revert turn** is undo. **HITL:** only **reorg** uses dock confirm + `POST /api/agent/resume`.
 
 ## Superseded (do not follow for new work)
 
@@ -19,7 +19,7 @@ Product voice is now **browser mic → Colab STT → transcript review → `POST
 - `POST /api/conversation/turn/stream`, Supervisor dispatch, Colab STT + LLM
 - Dock turn thread (`dockStreamReducer`, `useDockState`)
 - `GET /api/agent/session/events` SSE (proactive / job updates)
-- HITL via `POST /api/agent/resume`
+- Reorg confirm via `POST /api/agent/resume` (other approval types return 410)
 
 ## New canonical flow
 

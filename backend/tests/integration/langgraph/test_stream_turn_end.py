@@ -2,7 +2,7 @@ import pytest
 
 
 @pytest.mark.asyncio
-async def test_astream_emits_turn_end(store, project_scoped, mock_vllm_chat):
+async def test_astream_emits_turn_end(store, project_scoped):
     from app.agents.graph import astream_agent_turn
 
     pid = project_scoped.id

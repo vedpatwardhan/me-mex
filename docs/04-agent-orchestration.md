@@ -4,7 +4,7 @@
 
 > **Canon:** [00-vision-and-principles.md](./00-vision-and-principles.md) §5–6, §8. **Graph rules:** [03-graph-and-memory.md](./03-graph-and-memory.md).
 
-**Voice:** plane 1 **Conversation** (dialogue only, no tools) on LiveKit; **WorkflowObserver** + **WorkflowAgent** for jobs and dock cards; **LangGraph workers** on dispatch only ([§2](#2-topology)). **LangGraph** orchestrates worker agents (LLM + decision model) and **deterministic tools** (Mongo, staging, dock). Conversation does **not** mutate Mongo—workers do, after HITL where required. **Gist**, **intra-doc**, **link/place**, and **reorg** are **separate** agent paths—not a v1 monolithic ingest.
+**Voice:** plane 1 **Conversation** (dialogue only, no tools) on LiveKit; **WorkflowObserver** + **WorkflowAgent** for jobs and dock cards; **LangGraph workers** on dispatch only ([§2](#2-topology)). **LangGraph** orchestrates worker agents (LLM + decision model) and **deterministic tools** (Mongo, staging, dock). Conversation does **not** mutate Mongo—workers do, with **auto-commit** on success; **reorg** remains the only HITL confirm gate. **Gist**, **intra-doc**, **link/place**, and **reorg** are **separate** agent paths—not a v1 monolithic ingest.
 
 ---
 
@@ -137,9 +137,9 @@ The module [`context_preprocessor.py`](../backend/app/agents/context_preprocesso
 
 1. **Checkpointer on root graph only** — Session **`thread_id`** holds conversation + **job ledger**; worker subgraphs checkpoint long steps so work can **park** without blocking voice.
 2. **Foreground always wins** — A new user turn routes the **user-facing** agent (Supervisor / Conversation) immediately. Long **background** workers **context-switch**: checkpoint, update `jobs`, **no OK required to pause** ([§12.5](#125-context-switching-foreground-vs-background)).
-3. **HITL only for graph writes** — Dock **pending approval** only when Mongo would change—`interrupt()` preview and/or `enqueue_pending_approval` ([02](./02-user-experience.md) §4.2). Most checkpoints are **not** approval prompts.
-4. **Writes after HITL** — Mutating tools resume only after you approve the matching dock item or voice token.
-5. **No implicit ingest** — summary intent must **not** call write tools without explicit command or approved item.
+3. **Reorg-only HITL** — Dock queue shows **reorg** confirm (`interrupt()` + `enqueue_pending_approval`); other writes auto-apply via [`artifact_commit`](../../backend/app/agents/artifact_commit.py) ([02](./02-user-experience.md) §4).
+4. **Undo** — **Revert turn** inverts journal effects; dismiss is not the primary undo for committed artifacts.
+5. **No implicit ingest from conversation** — only dispatched workers mutate Mongo; conversation prose never writes alone.
 6. **Barge-in** — Cancels **foreground** TTS/stream; **background jobs** keep running or move to `paused` unless you cancel the job.
 7. **Project scoping** — every tool validates `active_project_id`.
 8. **Status visibility** — `jobs` ledger + `list_pending_approvals`; ask “status of X?” without resuming background work.

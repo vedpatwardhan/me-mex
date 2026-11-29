@@ -1,9 +1,9 @@
 from app.db import ToolContext
-from app.models import NodeKind, Node, new_id
+from app.models import Node, NodeKind, new_id
 from app.tools import gist
 
 
-def test_w4_approve_creates_edges(client, store, project_scoped):
+def test_w4_auto_commit_creates_edges(client, store, project_scoped):
     pid = project_scoped.id
     ctx = ToolContext(project_id=pid, thread_id="x", store=store)
     root = gist.create_or_update_root_gist(ctx, title="R", gist="g")
@@ -18,7 +18,7 @@ def test_w4_approve_creates_edges(client, store, project_scoped):
     r = client.post(
         "/api/agent/turn",
         json={
-            "text": "connect this ROOT",
+            "text": "connect this ROOT to the Hub",
             "thread_id": "w4b",
             "context_json": {
                 "active_project_id": pid,
@@ -26,15 +26,7 @@ def test_w4_approve_creates_edges(client, store, project_scoped):
             },
         },
     )
-    aid = r.json()["details"]["approval_id"]
-    client.post(
-        "/api/agent/resume",
-        json={
-            "thread_id": "w4b",
-            "approval_id": aid,
-            "action": "approve",
-            "context_json": {"active_project_id": pid},
-        },
-    )
+    body = r.json()
+    assert body["graph_write"] is True
     neighbors = store.neighbors(root["root_id"])
     assert hub.id in neighbors or len(neighbors) > 0

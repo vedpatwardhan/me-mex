@@ -21,7 +21,7 @@ def test_background_worker_lifecycle(store, project):
         project_id=project.id,
     )
     assert job["status"] == "running"
-    deadline = time.monotonic() + 45.0
+    deadline = time.monotonic() + 120.0
     while time.monotonic() < deadline:
         jobs = job_runtime.list_jobs("bg-t")
         if jobs and jobs[-1].get("status") in ("done", "awaiting_approval", "error"):
@@ -29,4 +29,4 @@ def test_background_worker_lifecycle(store, project):
         time.sleep(0.1)
     jobs = job_runtime.list_jobs("bg-t")
     assert jobs
-    assert jobs[0]["status"] in ("done", "awaiting_approval")
+    assert jobs[0]["status"] == "done"

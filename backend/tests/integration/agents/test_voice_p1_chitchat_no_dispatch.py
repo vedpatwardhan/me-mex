@@ -3,7 +3,7 @@ from tests.sse_util import iter_sse_data
 
 
 @pytest.mark.dock_turn_plane
-def test_chitchat_empty_scope_no_scope_dispatch(client, empty_project, mock_vllm_chat):
+def test_chitchat_empty_scope_no_scope_dispatch(client, empty_project):
     ctx = {
         "dock_turn": True,
         "active_project_id": empty_project.id,

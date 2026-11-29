@@ -231,16 +231,13 @@ def _finish_job(job_id: str, output: dict[str, Any], *, project_id: str | None =
         job = _jobs.get(job_id)
         if not job or job.get("status") in {"cancelled", "deleted"}:
             return
+        awaiting = bool(output.get("approval_id")) and output.get("approval_type") == "reorg"
         job["status"] = (
-            "error"
-            if output.get("error")
-            else "awaiting_approval"
-            if output.get("approval_id")
-            else "done"
+            "error" if output.get("error") else "awaiting_approval" if awaiting else "done"
         )
         job["output"] = output
         job["progress"] = output.get("reply", "")
-        if output.get("approval_id"):
+        if awaiting and output.get("approval_id"):
             job["recommendation_id"] = output.get("approval_id")
             job["approval_id"] = output.get("approval_id")
         job_snapshot = dict(job)

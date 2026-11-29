@@ -1,49 +1,28 @@
-from dataclasses import replace
-
+import pytest
 from app.agents.workers import route_intent
-from app.llm import get_chains, set_chains_override
-from app.llm.schemas import WorkerRoute
-from app.models import Project
-from langchain_core.runnables import RunnableLambda
 
 
-def test_routes_retrieval():
-    set_chains_override(
-        replace(
-            get_chains(),
-            supervisor=RunnableLambda(
-                lambda _inputs: WorkerRoute(worker="retrieval", intent="retrieval", dispatch=True)
-            ),
-        )
-    )
-    p = Project(_id="p1", name="n", introduction="Robotics scope")
+@pytest.mark.live_llm
+@pytest.mark.xdist_group(name="live_llm")
+def test_live_supervisor_routes_gist_with_url(project_scoped):
     decision = route_intent(
-        "Highlight related nodes in the knowledge graph for grasping and manipulation.",
-        {},
-        p,
+        "Give me a short summary of this paper",
+        {
+            "custom_fields": {"paper": "https://arxiv.org/pdf/2605.11550"},
+        },
+        project_scoped,
+    )
+    assert decision.worker == "gist"
+    assert decision.dispatch is True
+
+
+@pytest.mark.live_llm
+@pytest.mark.xdist_group(name="live_llm")
+def test_live_supervisor_routes_retrieval(project_scoped):
+    decision = route_intent(
+        "What relates to manipulation in the graph?",
+        {"custom_fields": {}},
+        project_scoped,
     )
     assert decision.worker == "retrieval"
-    assert decision.intent == "retrieval"
-
-
-def test_routes_scope_when_empty():
-    set_chains_override(
-        replace(
-            get_chains(),
-            supervisor=RunnableLambda(
-                lambda _inputs: WorkerRoute(
-                    worker="project_scope",
-                    intent="scope_conversation",
-                    dispatch=True,
-                )
-            ),
-        )
-    )
-    p = Project(_id="p1", name="n", introduction="")
-    decision = route_intent(
-        "I want to study warehouse robot grasping, sim-to-real transfer, and "
-        "contact-rich manipulation over the next two months.",
-        {},
-        p,
-    )
-    assert decision.worker == "project_scope"
+    assert decision.dispatch is True

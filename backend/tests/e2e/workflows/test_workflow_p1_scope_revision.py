@@ -1,15 +1,10 @@
-"""P1 scope: incremental correction vs full replace."""
+"""P1 scope: incremental correction vs full replace (live agents, auto-commit)."""
 
-from dataclasses import replace
 from uuid import uuid4
 
 from app.agents import scope_proposal, session_plane
 from app.api import routes
-from app.llm import get_chains, set_chains_override
-from app.llm.schemas import ProjectScopeResult, WorkerRoute
-from app.models import PendingApproval
 from app.services.checkpoints import JsonCheckpointStore
-from langchain_core.runnables import RunnableLambda
 
 
 def test_p1_scope_incremental_correction_keeps_baseline(
@@ -25,41 +20,9 @@ def test_p1_scope_incremental_correction_keeps_baseline(
         "weights-based programming, distillation, and research papers."
     )
     thread_id = f"p1-incremental-{uuid4().hex}"
-    store.enqueue_approval(
-        PendingApproval(
-            _id="appr_inc",
-            project_id=empty_project.id,
-            thread_id=thread_id,
-            approval_type="project_scope",
-            title="Review",
-            payload={"proposed_introduction": baseline},
-        )
-    )
+    store.update_project_scope(empty_project.id, baseline)
     scope_proposal.update_scope_proposal(thread_id, baseline)
 
-    def reviser(inp):
-        import json
-
-        payload = json.loads(inp["payload"])
-        assert "RSI" in payload["baseline_proposal"]
-        assert payload["pending_scope_approval"] is True
-        assert payload["force_scope_rewrite"] is False
-        assert "revision_mode" not in payload
-        return ProjectScopeResult(
-            revision_mode="incremental",
-            proposed_introduction=payload["baseline_proposal"].replace(
-                "weights-based", "weight-based"
-            ),
-        )
-
-    route = WorkerRoute(worker="project_scope", intent="scope_conversation", dispatch=True)
-    set_chains_override(
-        replace(
-            get_chains(),
-            supervisor=RunnableLambda(lambda _inputs: route),
-            project_scope=RunnableLambda(reviser),
-        )
-    )
     response = client.post(
         "/api/agent/turn",
         json={
@@ -69,15 +32,10 @@ def test_p1_scope_incremental_correction_keeps_baseline(
         },
     )
     assert response.status_code == 200
-    assert response.json()["details"]["scope_revision_mode"] == "incremental"
-    approvals = client.get(
-        "/api/agent/approvals",
-        params={"project_id": empty_project.id, "thread_id": thread_id},
-    ).json()["items"]
-    proposal = approvals[-1]["payload"]["proposed_introduction"]
-    assert "weight-based" in proposal
-    assert "RSI" in proposal or "recursive" in proposal.lower()
-    assert len(approvals) == 1
+    assert response.json()["worker"] == "project_scope"
+    intro = store.get_project(empty_project.id).introduction or ""
+    assert "weight-based" in intro or "weights-based" in intro
+    assert "RSI" in intro or "recursive" in intro.lower()
 
 
 def test_p1_scope_full_replace(client, empty_project, store, tmpdir_checkpoint, monkeypatch):
@@ -88,31 +46,9 @@ def test_p1_scope_full_replace(client, empty_project, store, tmpdir_checkpoint, 
 
     baseline = "Robotics manipulation for warehouse picking."
     thread_id = f"p1-replace-{uuid4().hex}"
+    store.update_project_scope(empty_project.id, baseline)
     scope_proposal.update_scope_proposal(thread_id, baseline)
 
-    def replacer(inp):
-        import json
-
-        payload = json.loads(inp["payload"])
-        assert "Robotics manipulation" in payload["baseline_proposal"]
-        return ProjectScopeResult(
-            revision_mode="replace",
-            proposed_introduction="Computational biology: protein folding literature review.",
-        )
-
-    set_chains_override(
-        replace(
-            get_chains(),
-            supervisor=RunnableLambda(
-                lambda _inputs: WorkerRoute(
-                    worker="project_scope",
-                    intent="scope_conversation",
-                    dispatch=True,
-                )
-            ),
-            project_scope=RunnableLambda(replacer),
-        )
-    )
     response = client.post(
         "/api/agent/turn",
         json={
@@ -123,9 +59,5 @@ def test_p1_scope_full_replace(client, empty_project, store, tmpdir_checkpoint, 
     )
     assert response.status_code == 200
     assert response.json()["worker"] == "project_scope"
-    approvals = client.get(
-        "/api/agent/approvals",
-        params={"project_id": empty_project.id, "thread_id": thread_id},
-    ).json()["items"]
-    assert "biology" in approvals[-1]["payload"]["proposed_introduction"].lower()
-    assert "robotics" not in approvals[-1]["payload"]["proposed_introduction"].lower()
+    intro = (store.get_project(empty_project.id).introduction or "").lower()
+    assert "biology" in intro or "protein" in intro or "computational" in intro

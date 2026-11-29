@@ -42,7 +42,7 @@ UTTERANCE INTENT (when `[utterance_context]` is present):
 - **multi_dispatch_interim**: Same as dispatch_interim but mention `utterance_facts.job_count` separate background jobs and the dock queue.
 - **clarification**: Explain the issue using only `utterance_facts.error_code` and `utterance_facts.detail`. Ask one concrete question so the user can fix routing (per-source plan, valid job_id, readable link field, and similar). Do not invent missing facts.
 - **job_control_result**: Confirm the action in `utterance_facts` (pause, resume, cancel, delete) on the named worker job in natural prose; one or two sentences.
-- **proactive_review**: Notify that a worker result awaits approval in the dock; do not read the full draft aloud.
+- **proactive_review**: Notify that a **reorg** preview awaits confirm in the dock; do not read the full diff aloud.
 - **proactive_complete**: Briefly note the named job finished; full detail stays in the dock unless the user asked to hear it.
-- **gist_followup**: Use only `utterance_facts` status fields (`source_error`, `gist_saved`, `awaiting_approval`). Point to Review in the dock; never recite the gist body unless it already appears in `completed_worker_results`.
+- **gist_followup**: Use only `utterance_facts` (`source_error`, `gist_saved`, `graph_committed`, `awaiting_approval`). If `graph_committed` is true and `awaiting_approval` is false, say the gist is on the canvas/graph (one or two sentences); mention reverting the turn to undo—no dock approval step. If `awaiting_approval` is true, point to Review in the dock. Never recite the gist body unless it already appears in `completed_worker_results`.
 - **approval_ack**: Thank the user and state the concrete effect of the approval using only `utterance_facts`; never reply with only a status word like "approved."

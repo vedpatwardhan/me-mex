@@ -121,6 +121,76 @@ def supervisor_max_tokens(context: dict[str, Any] | None) -> int:
     return min(supervisor_completion_cap(), max(scaled, floor))
 
 
+_GIST_UTTERANCE_MARKERS = (
+    "summary",
+    "summarize",
+    "gist",
+    "overview",
+    "main findings",
+    "short summary",
+)
+
+
+_INTRADOC_UTTERANCE_MARKERS = ("deep read", "staging", "intradoc", "source analysis")
+
+
+def structural_raw_text_intradoc_fallback(
+    decision: WorkerRoute,
+    context: dict[str, Any] | None,
+    utterance: str,
+) -> WorkerRoute:
+    """When canvas raw_text + root_id are present and user asks for a deep read, dispatch intradoc."""
+    if decision.dispatch or decision.dispatch_tasks:
+        return decision
+    fields = (context or {}).get("custom_fields") or {}
+    raw = str(fields.get("raw_text") or "").strip()
+    root_id = fields.get("root_id")
+    if not raw or not root_id:
+        return decision
+    lower = (utterance or "").casefold()
+    if not any(marker in lower for marker in _INTRADOC_UTTERANCE_MARKERS):
+        return decision
+    return decision.model_copy(
+        update={
+            "worker": "intradoc",
+            "intent": "source_analysis",
+            "dispatch": True,
+            "root_id": str(root_id),
+            "source_error": None,
+        }
+    )
+
+
+def structural_single_url_gist_fallback(
+    decision: WorkerRoute,
+    context: dict[str, Any] | None,
+    utterance: str,
+) -> WorkerRoute:
+    """When Supervisor stayed in conversation but one URL field + gist intent, dispatch gist."""
+    if decision.dispatch or decision.dispatch_tasks or decision.multi_action:
+        return decision
+    if decision.worker != "conversation":
+        return decision
+    fields = (context or {}).get("custom_fields") or {}
+    rows = ordered_field_references(fields)
+    if len(rows) != 1:
+        return decision
+    lower = (utterance or "").casefold()
+    if not any(marker in lower for marker in _GIST_UTTERANCE_MARKERS):
+        return decision
+    field, ref = rows[0]
+    return decision.model_copy(
+        update={
+            "worker": "gist",
+            "intent": "source_summary",
+            "dispatch": True,
+            "source_field": field,
+            "source_reference": ref,
+            "source_error": None,
+        }
+    )
+
+
 def structural_multi_url_dispatch_fallback(
     decision: WorkerRoute,
     context: dict[str, Any] | None,
@@ -130,7 +200,12 @@ def structural_multi_url_dispatch_fallback(
         return decision
     fields = (context or {}).get("custom_fields") or {}
     rows = ordered_field_references(fields)
-    if len(rows) < 2 or not plan_incomplete(decision, context):
+    if len(rows) < 2 or decision.dispatch_tasks:
+        return decision
+    should_expand = plan_incomplete(decision, context) or (
+        len(rows) >= 2 and decision.worker == "conversation" and not decision.dispatch
+    )
+    if not should_expand:
         return decision
     tasks: list[DispatchTask] = []
     for index, (field, ref) in enumerate(rows):

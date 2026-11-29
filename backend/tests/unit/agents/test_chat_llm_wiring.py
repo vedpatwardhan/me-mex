@@ -1,6 +1,5 @@
-from app.agents.workers import route_intent
+import pytest
 from app.llm import get_chains
-from app.models import Project
 from app.prompts import _read_raw_prompt, load_prompt
 from langchain_core.prompts import ChatPromptTemplate
 
@@ -25,18 +24,7 @@ def test_intradoc_prompt_json_examples_compatible_with_chat_template():
         )
 
 
-def test_route_uses_langchain_supervisor():
-    p = Project(_id="p", name="t", introduction="scope")
-    assert (
-        route_intent(
-            "What relates to grasping in the knowledge graph? Highlight the subgraph.",
-            {},
-            p,
-        ).worker
-        == "retrieval"
-    )
-
-
+@pytest.mark.live_llm
 def test_intradoc_chain_invoke():
     analysis = get_chains().intradoc.invoke(
         {

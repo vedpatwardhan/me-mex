@@ -16,6 +16,8 @@ from app.agents.supervisor_plan_contract import (
     repair_job_control_targets,
     routing_binding_hints,
     structural_multi_url_dispatch_fallback,
+    structural_raw_text_intradoc_fallback,
+    structural_single_url_gist_fallback,
     supervisor_completion_floor,
     supervisor_max_tokens,
 )
@@ -27,10 +29,52 @@ from app.llm.budget import passage_chunk_size_chars
 from app.llm.schemas import WorkerRoute
 from app.services.decision_scorer import ScorerNode, get_decision_scorer
 from app.services.decision_trace_context import decision_trace_scope
-from app.tools import dock, gist, link, project, reorg, staging
+from app.tools import dock, gist, link, reorg, staging
 from app.tools import fetch as fetch_tool
 
 _log = logging.getLogger("memex.v2.workers")
+
+
+def _authoritative_custom_field_route(text: str, fields: dict[str, Any]) -> WorkerRoute | None:
+    """Prompt contract: force_* and promote_todo_id override Supervisor without an LLM call."""
+    if fields.get("force_gist_commit"):
+        source = resolve_source_reference(text, fields)
+        return WorkerRoute(
+            worker="gist",
+            intent="commit_gist",
+            dispatch=True,
+            title=fields.get("title"),
+            content=fields.get("gist"),
+            source_field=source.field_name or None,
+            source_reference=source.url or None,
+        )
+    if fields.get("force_scope_commit"):
+        return WorkerRoute(
+            worker="project_scope",
+            intent="scope_conversation",
+            dispatch=True,
+            content=fields.get("scope") or text,
+        )
+    todo_id = fields.get("promote_todo_id")
+    if todo_id:
+        return WorkerRoute(
+            worker="scratch",
+            intent="promote_todo",
+            dispatch=True,
+            target_id=str(todo_id),
+        )
+    raw = str(fields.get("raw_text") or "").strip()
+    root_id = fields.get("root_id")
+    if raw and root_id:
+        lower = text.casefold()
+        if any(marker in lower for marker in ("deep read", "staging", "intradoc")):
+            return WorkerRoute(
+                worker="intradoc",
+                intent="source_analysis",
+                dispatch=True,
+                root_id=str(root_id),
+            )
+    return None
 
 
 def _job_checkpoint(context: dict[str, Any] | None) -> None:
@@ -71,6 +115,9 @@ def route_intent(text: str, context: dict, project: Any) -> WorkerRoute:
         "multi_url_requires_dispatch_tasks": url_field_count >= 2,
     }
     routing_context["planning_contract"] = planning_contract
+    forced = _authoritative_custom_field_route(text, fields)
+    if forced is not None:
+        return forced
     payload = json.dumps(
         {
             "text": text,
@@ -96,14 +143,32 @@ def route_intent(text: str, context: dict, project: Any) -> WorkerRoute:
         )
     except Exception:  # noqa: BLE001 - routing failure must not swallow the conversation turn
         _log.exception("Supervisor routing failed; falling back to conversation-only")
-        return WorkerRoute(worker="conversation", intent="conversation", dispatch=False)
-    if isinstance(result, WorkerRoute):
-        decision = result.model_copy(update={"source_error": None})
+        decision = WorkerRoute(worker="conversation", intent="conversation", dispatch=False)
     else:
-        worker = str(result if isinstance(result, str) else result.worker)
+        if isinstance(result, WorkerRoute):
+            decision = result.model_copy(update={"source_error": None})
+        else:
+            worker = str(result if isinstance(result, str) else result.worker)
+            decision = WorkerRoute(
+                worker=worker,
+                dispatch=worker not in {"conversation"},
+            )
+
+    if fields.get("force_scope_commit"):
         decision = WorkerRoute(
-            worker=worker,
-            dispatch=worker not in {"conversation"},
+            worker="project_scope",
+            intent="scope_conversation",
+            dispatch=True,
+            content=fields.get("scope") or decision.content or text,
+        )
+
+    if fields.get("promote_todo_id"):
+        todo_id = str(fields["promote_todo_id"])
+        decision = WorkerRoute(
+            worker="scratch",
+            intent="promote_todo",
+            dispatch=True,
+            target_id=todo_id,
         )
 
     # A substantive scope proposal is itself the input to the approval workflow.
@@ -118,6 +183,8 @@ def route_intent(text: str, context: dict, project: Any) -> WorkerRoute:
         decision = decision.model_copy(update={"dispatch": True})
 
     decision = structural_multi_url_dispatch_fallback(decision, routing_context)
+    decision = structural_raw_text_intradoc_fallback(decision, routing_context, text)
+    decision = structural_single_url_gist_fallback(decision, routing_context, text)
     decision = repair_job_control_targets(decision, routing_context)
 
     needs_source = decision.intent in {"source_summary", "source_analysis"} or (
@@ -195,6 +262,63 @@ def gist_worker(ctx: ToolContext, text: str, context: dict) -> dict:
     _job_checkpoint(context)
     fields = context.get("custom_fields") or {}
     decision = context.get("supervisor_decision") or {}
+    intent = decision.get("intent")
+    if intent == "delete_root":
+        from app.tools import reorg as reorg_tools
+
+        root_id = decision.get("root_id") or fields.get("root_id")
+        if not root_id:
+            return {
+                "reply": "Select the ROOT paper to remove, or pass root_id in context.",
+                "graph_write": False,
+                "error": True,
+            }
+        try:
+            reorg_tools.delete_node(ctx, node_id=str(root_id))
+        except Exception as exc:  # noqa: BLE001 - surface store policy errors to the user
+            return {"reply": str(exc), "graph_write": False, "error": True}
+        turn_id = context.get("turn_id")
+        if turn_id:
+            from app.agents.turn_journal import append_turn_effect
+
+            append_turn_effect(
+                ctx.thread_id,
+                turn_id=str(turn_id),
+                kind="gist_root",
+                forward={"root_id": None},
+                inverse={"root_id": str(root_id)},
+            )
+        return {
+            "reply": "ROOT removed from the graph.",
+            "graph_write": True,
+            "root_id": str(root_id),
+        }
+    if intent in ("update_gist", "commit_gist"):
+        root_id = decision.get("root_id") or fields.get("root_id")
+        if root_id:
+            from app.agents.artifact_commit import apply_gist_root
+
+            gist_text = (
+                fields.get("gist") or decision.get("content") or decision.get("title") or text
+            ).strip()
+            title = decision.get("title") or fields.get("title") or "Untitled source"
+            committed = apply_gist_root(
+                ctx,
+                payload={
+                    "title": title,
+                    "gist": gist_text,
+                    "root_id": root_id,
+                    "source_uri": fields.get("url"),
+                },
+                thread_id=ctx.thread_id,
+                turn_id=context.get("turn_id"),
+            )
+            return {
+                "reply": committed.get("reply", "ROOT gist updated."),
+                "gist_saved": True,
+                "graph_write": True,
+                "result": committed.get("result"),
+            }
     proj = ctx.store.get_project(ctx.project_id)
     source = resolve_source_reference(
         text,
@@ -257,23 +381,9 @@ def gist_worker(ctx: ToolContext, text: str, context: dict) -> dict:
         gist_text = ""
 
     explicit_commit = decision.get("intent") == "commit_gist" or fields.get("force_gist_commit")
+    title = decision.get("title") or fields.get("title") or source_title or "Untitled source"
     if explicit_commit:
-        _job_checkpoint(context)
-        title = decision.get("title") or fields.get("title") or source_title or "Untitled source"
         gist_text = fields.get("gist") or decision.get("content") or gist_text or text
-        out = gist.create_or_update_root_gist(ctx, title=title, gist=gist_text)
-        uri = source.url or fields.get("url") or fields.get("arxiv_id")
-        if uri and out.get("root_id"):
-            gist.attach_source_uri(ctx, root_id=out["root_id"], uri=str(uri))
-        return {
-            "reply": "ROOT gist saved.",
-            "result": out,
-            "source_summary": gist_text,
-            "source_title": title,
-            "source_url": source.url,
-            "gist_saved": True,
-            "graph_write": True,
-        }
 
     if not gist_text:
         return {
@@ -283,24 +393,38 @@ def gist_worker(ctx: ToolContext, text: str, context: dict) -> dict:
         }
     title = source_title or "Untitled source"
     _job_checkpoint(context)
-    approval_id = dock.enqueue_pending_approval(
+    from app.agents.artifact_commit import apply_gist_root
+
+    existing_root_id = decision.get("root_id") or fields.get("root_id")
+    if not existing_root_id and source.url:
+        existing_root_id = next(
+            (
+                node.id
+                for node in ctx.store.list_nodes(ctx.project_id)
+                if node.node_kind.value == "ROOT" and node.source_uri == source.url
+            ),
+            None,
+        )
+    payload = {
+        "title": title,
+        "gist": gist_text,
+        "source_uri": source.url or fields.get("url") or fields.get("arxiv_id"),
+        "root_id": existing_root_id,
+    }
+    committed = apply_gist_root(
         ctx,
-        approval_type="gist_root",
-        title=f"Review gist: {title}",
-        payload={
-            "title": title,
-            "gist": gist_text,
-            "source_uri": source.url or fields.get("url") or fields.get("arxiv_id"),
-            "affinity_key": context.get("affinity_key"),
-        },
+        payload=payload,
+        thread_id=ctx.thread_id,
+        turn_id=context.get("turn_id"),
     )
     return {
-        "reply": "Gist ready for review in the dock. Approve it there to add it to the graph.",
+        "reply": committed.get("reply", "ROOT gist saved."),
         "source_summary": gist_text,
         "source_title": title,
         "source_url": source.url,
-        "approval_id": approval_id,
-        "graph_write": False,
+        "gist_saved": True,
+        "graph_write": True,
+        "result": committed.get("result"),
     }
 
 
@@ -409,19 +533,24 @@ def intradoc_worker(ctx: ToolContext, text: str, context: dict) -> dict:
         content_hash=content_hash,
     )
     _job_checkpoint(context)
-    approval_id = dock.enqueue_pending_approval(
+    from app.agents.artifact_commit import apply_intra_doc_staging
+
+    ctx_json = {**context, "custom_fields": fields}
+    committed = apply_intra_doc_staging(
         ctx,
-        approval_type="intra_doc_staging",
-        title="Review intra-doc staging",
-        payload={**key_out, "affinity_key": context.get("affinity_key")},
+        payload={**key_out, "root_id": root_id},
+        context_json=ctx_json,
+        thread_id=ctx.thread_id,
+        turn_id=context.get("turn_id"),
     )
     return {
-        "reply": "Staging ready for review.",
-        "approval_id": approval_id,
+        "reply": committed.get("reply", "Intra-document graph committed."),
         "source_url": url,
         "source_title": title,
         "doc_description": analysis.get("doc_description") or "",
-        "graph_write": False,
+        "graph_write": True,
+        "staging_key": key_out.get("staging_key"),
+        "result": committed,
     }
 
 
@@ -499,6 +628,49 @@ def link_place_worker(ctx: ToolContext, context: dict) -> dict:
     _job_checkpoint(context)
     fields = context.get("custom_fields") or {}
     decision = context.get("supervisor_decision") or {}
+    intent = decision.get("intent")
+    if intent in ("unlink", "update_link"):
+        from app.tools import reorg as reorg_tools
+
+        edge_id = decision.get("target_id") or fields.get("edge_id")
+        if not edge_id and intent == "unlink":
+            root_id = fields.get("root_id") or decision.get("root_id")
+            target_ids = decision.get("target_ids") or []
+            if not target_ids and decision.get("target_id"):
+                target_ids = [decision["target_id"]]
+            if root_id and target_ids:
+                for edge in ctx.store.list_edges(ctx.project_id):
+                    pair = {edge.source_id, edge.target_id}
+                    if root_id in pair and str(target_ids[0]) in pair:
+                        edge_id = edge.id
+                        break
+        if not edge_id:
+            return {
+                "reply": "I need an edge id or a ROOT + target pair to update or remove a link.",
+                "graph_write": False,
+                "error": True,
+            }
+        if intent == "unlink":
+            reorg_tools.remove_edge(ctx, edge_id=str(edge_id))
+            turn_id = context.get("turn_id")
+            if turn_id:
+                from app.agents.turn_journal import append_turn_effect
+
+                append_turn_effect(
+                    ctx.thread_id,
+                    turn_id=str(turn_id),
+                    kind="placement_edges",
+                    forward={"edge_ids": []},
+                    inverse={"edge_ids": [str(edge_id)]},
+                )
+            return {
+                "reply": "Connection removed from the graph.",
+                "graph_write": True,
+                "removed_edge_id": str(edge_id),
+            }
+        note = decision.get("content") or fields.get("edge_note") or ""
+        reorg_tools.update_edge_note(ctx, edge_id=str(edge_id), note=str(note))
+        return {"reply": "Connection note updated.", "graph_write": True, "edge_id": str(edge_id)}
     root_id = fields.get("root_id") or decision.get("root_id")
     if not root_id:
         selected_roots = [
@@ -581,20 +753,22 @@ def link_place_worker(ctx: ToolContext, context: dict) -> dict:
         }
 
     _job_checkpoint(context)
-    approval_id = dock.enqueue_pending_approval(
+    from app.agents.artifact_commit import apply_placement
+
+    placement_payload = {
+        "root_id": root.id,
+        "candidates": ranked[:5],
+    }
+    committed = apply_placement(
         ctx,
-        approval_type="placement",
-        title=f"Connect {root.title}?",
-        payload={
-            "root_id": root.id,
-            "candidates": ranked[:5],
-            "affinity_key": context.get("affinity_key"),
-        },
+        payload=placement_payload,
+        thread_id=ctx.thread_id,
+        turn_id=context.get("turn_id"),
     )
     return {
-        "reply": f"Placement proposal for {root.title} is ready for review.",
-        "approval_id": approval_id,
-        "graph_write": False,
+        "reply": committed.get("reply", f"Connected {root.title} in the graph."),
+        "graph_write": True,
+        "edges": committed.get("edges"),
     }
 
 
@@ -657,8 +831,9 @@ def reorg_recommend_worker(ctx: ToolContext, context: dict | None = None) -> dic
         payload=preview,
     )
     return {
-        "reply": "Reorg preview ready.",
+        "reply": "Reorg preview ready—confirm in the dock queue when you want to apply it.",
         "approval_id": approval_id,
+        "approval_type": "reorg",
         "graph_write": False,
     }
 
@@ -788,26 +963,15 @@ def job_control_worker(ctx: ToolContext, text: str, context: dict) -> dict:
 
 
 def project_scope_worker(ctx: ToolContext, text: str, context: dict | None = None) -> dict:
+    from app.agents.artifact_commit import apply_project_scope
     from app.agents.scope_proposal import (
         normalize_scope_result,
         project_scope_payload_json,
         update_scope_proposal,
-        upsert_project_scope_approval,
     )
 
     context = context or {}
     _job_checkpoint(context)
-    approval_id = context.get("approval_id")
-    if not approval_id:
-        pending_scopes = [
-            item
-            for item in ctx.store.list_pending(ctx.project_id, ctx.thread_id)
-            if item.approval_type == "project_scope"
-        ]
-        if pending_scopes:
-            approval_id = pending_scopes[-1].id
-    decision = context.get("supervisor_decision") or {}
-    fields = context.get("custom_fields") or {}
     payload = json.loads(project_scope_payload_json(ctx, text, context=context))
     _job_checkpoint(context)
     raw_result = get_chains().project_scope.invoke(
@@ -818,38 +982,24 @@ def project_scope_worker(ctx: ToolContext, text: str, context: dict | None = Non
     proposed = result.proposed_introduction.strip()
     if not proposed:
         return {
-            "reply": "I couldn't prepare a scope proposal yet. Please clarify what the project covers.",
+            "reply": "I couldn't prepare a scope update yet. Please clarify what the project covers.",
             "graph_write": False,
         }
 
     update_scope_proposal(ctx.thread_id, proposed)
-    if fields.get("force_scope_commit") and not context.get("turn_dispatch"):
-        _job_checkpoint(context)
-        project.update_project_scope(ctx, introduction=proposed)
-        return {
-            "reply": "Scope saved.",
-            "scope_revision_mode": result.revision_mode,
-            "graph_write": True,
-        }
-
-    save_requested = decision.get("intent") == "scope_save"
-    summary = (
-        "Scope proposal is in the dock—approve when ready."
-        if save_requested
-        else "Project scope proposal updated. Review it in the dock."
-    )
     _job_checkpoint(context)
-    aid = upsert_project_scope_approval(
-        ctx,
-        proposed_introduction=proposed,
-        approval_id=str(approval_id) if approval_id else None,
-        title="Review project scope (save requested)" if save_requested else "Review project scope",
+    committed = apply_project_scope(
+        store=ctx.store,
+        project_id=ctx.project_id,
+        thread_id=ctx.thread_id,
+        introduction=proposed,
+        turn_id=context.get("turn_id"),
     )
     return {
-        "reply": summary,
+        "reply": committed.get("reply", "Project scope updated."),
         "scope_revision_mode": result.revision_mode,
-        "graph_write": False,
-        "approval_id": aid,
+        "scope_committed": True,
+        "graph_write": True,
         "proposal_preview": proposed[:400],
-        "progress": summary,
+        "progress": committed.get("reply"),
     }
