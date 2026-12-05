@@ -1,6 +1,6 @@
 # User workflows
 
-> **Transport:** HTTP dock turn (STT + `POST /api/conversation/turn/stream`). See [2811_changelog.md](./2811_changelog.md).
+> **Transport:** Local HTTP STT + `POST /api/conversation/turn/stream`. See [2811_changelog.md](./2811_changelog.md).
 
 > **Canon:** [00-vision-and-principles.md](./00-vision-and-principles.md) §6. **Agents & tools:** [04-agent-orchestration.md](./04-agent-orchestration.md). **Dock UX:** [02-user-experience.md](./02-user-experience.md) §4.
 

@@ -10,7 +10,7 @@ The UI supports **voice-first research** with a **single knowledge graph** (v1-s
 
 | Area | v2 behavior |
 |------|-------------|
-| Voice | **LiveKit** mute/unmute; Colab Whisper base.en STT (CPU); Colab edge-tts |
+| Voice | **CaptureRail** mute/unmute; local **faster-whisper** `base.en` (CPU on dev backend); text-only dock replies |
 | Canvas | **One graph** per project; **color + label** by node kind (gist ROOT, deep ROOT, immutable concepts, mutable knowledge, insight, note, **ToDo**) |
 | Right dock | **Always on** — latest turn + **queue** (running/paused jobs, **reorg confirm** only, nudges) |
 | Precision | **Custom fields** on voice rail every turn |
@@ -198,9 +198,8 @@ Raw `context_json` edit; syncs with voice rail **custom fields**.
 
 | Layer | Choice |
 |-------|--------|
-| Voice transport | **LiveKit** |
-| STT | **Whisper base.en** (Colab CPU int8) |
-| TTS | **Kokoro** |
+| Voice transport | **CaptureRail** HTTP (local STT + dock SSE) |
+| STT | **Whisper base.en** (local backend CPU int8) |
 | LLM | **Ministral 3 8B** on Colab **vLLM** |
 
-**Agents local;** Ministral + reranker + STT/TTS on Colab **gateway**—[10 M1](./10-open-questions.md#6-resolved-decisions-locked), [05 §6](./05-models-and-runtime.md#6-runtime-topology-local-agents--colab-model-server).
+**Agents + STT local;** Ministral + reranker on Colab **gateway**—[05 §6](./05-models-and-runtime.md#6-runtime-topology-local-agents--colab-model-server).

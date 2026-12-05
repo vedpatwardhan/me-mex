@@ -1,9 +1,6 @@
-/** Normalize mic capture to 16 kHz mono WAV for Colab STT. */
+/** Browser Whisper helpers for LeftRail voiceService (16 kHz mono decode + normalize). */
 
 export const STT_TARGET_SAMPLE_RATE = 16_000;
-export const STT_MIN_DURATION_MS = 300;
-export const STT_MIN_PEAK = 0.008;
-export const STT_MIN_RMS = 0.002;
 export const STT_NORMALIZE_PEAK = 0.75;
 
 export type SttPrepareErrorCode = 'decode_failed' | 'too_short' | 'silent';
@@ -22,10 +19,6 @@ export type AudioLevels = {
   peak: number;
   rms: number;
   durationMs: number;
-};
-
-export type SttUploadPayload = AudioLevels & {
-  wavBlob: Blob;
 };
 
 function audioContextCtor(): typeof AudioContext {
@@ -52,14 +45,18 @@ export function analyzeLevels(samples: Float32Array, sampleRate: number): AudioL
   return { peak, rms, durationMs };
 }
 
+const MIN_NORMALIZE_PEAK = 0.01;
+const MAX_NORMALIZE_GAIN = 8;
+
 export function normalizePeakInPlace(samples: Float32Array, targetPeak = STT_NORMALIZE_PEAK): void {
   let maxVal = 0;
   for (let i = 0; i < samples.length; i++) {
     const a = Math.abs(samples[i]!);
     if (a > maxVal) maxVal = a;
   }
-  if (maxVal <= 0.001) return;
-  const scale = Math.min(targetPeak / maxVal, 20);
+  // Boosting silence/noise floor causes Whisper hallucinations ("thank you very much", "…").
+  if (maxVal < MIN_NORMALIZE_PEAK) return;
+  const scale = Math.min(targetPeak / maxVal, MAX_NORMALIZE_GAIN);
   for (let i = 0; i < samples.length; i++) {
     samples[i]! *= scale;
   }
@@ -95,75 +92,7 @@ export function encodePcm16Wav(samples: Float32Array, sampleRate: number): Blob 
   return new Blob([buffer], { type: 'audio/wav' });
 }
 
-function mergeFloatChunks(chunks: Float32Array[]): Float32Array {
-  const total = chunks.reduce((sum, c) => sum + c.length, 0);
-  const merged = new Float32Array(total);
-  let off = 0;
-  for (const chunk of chunks) {
-    merged.set(chunk, off);
-    off += chunk.length;
-  }
-  return merged;
-}
-
-export async function resampleMonoTo16k(
-  samples: Float32Array,
-  sampleRate: number,
-): Promise<Float32Array> {
-  if (samples.length === 0) {
-    return new Float32Array(0);
-  }
-  if (sampleRate === STT_TARGET_SAMPLE_RATE) {
-    return samples.slice();
-  }
-  const Ctor = audioContextCtor();
-  const ctx = new Ctor();
-  try {
-    const buf = ctx.createBuffer(1, samples.length, sampleRate);
-    buf.copyToChannel(samples, 0);
-    const frameCount = Math.max(1, Math.ceil((samples.length * STT_TARGET_SAMPLE_RATE) / sampleRate));
-    const offline = new OfflineAudioContext(1, frameCount, STT_TARGET_SAMPLE_RATE);
-    const source = offline.createBufferSource();
-    source.buffer = buf;
-    source.connect(offline.destination);
-    source.start(0);
-    const rendered = await offline.startRendering();
-    return rendered.getChannelData(0).slice();
-  } finally {
-    void ctx.close();
-  }
-}
-
-function assertSpeechLevels(levels: AudioLevels): void {
-  if (levels.durationMs < STT_MIN_DURATION_MS) {
-    throw new SttPrepareError('too_short', 'Recording is too short');
-  }
-  if (levels.peak < STT_MIN_PEAK || levels.rms < STT_MIN_RMS) {
-    throw new SttPrepareError('silent', 'No speech detected in recording');
-  }
-}
-
-export async function buildSttWavFromPcm(
-  samples: Float32Array,
-  sampleRate: number,
-): Promise<SttUploadPayload> {
-  const resampled = await resampleMonoTo16k(samples, sampleRate);
-  normalizePeakInPlace(resampled, STT_NORMALIZE_PEAK);
-  const levels = analyzeLevels(resampled, STT_TARGET_SAMPLE_RATE);
-  assertSpeechLevels(levels);
-  const wavBlob = encodePcm16Wav(resampled, STT_TARGET_SAMPLE_RATE);
-  if (import.meta.env.DEV) {
-    console.debug('[sttAudio] PCM capture', {
-      durationMs: Math.round(levels.durationMs),
-      peak: levels.peak.toFixed(4),
-      rms: levels.rms.toFixed(4),
-      wavBytes: wavBlob.size,
-      sourceSampleRate: sampleRate,
-    });
-  }
-  return { wavBlob, ...levels };
-}
-
+/** WebM → 16 kHz mono for in-browser Whisper (LeftRail). */
 export async function decodeBlobToMono16k(blob: Blob): Promise<Float32Array> {
   if (blob.size < 1) {
     throw new SttPrepareError('decode_failed', 'Recording is empty');
@@ -194,26 +123,4 @@ export async function decodeBlobToMono16k(blob: Blob): Promise<Float32Array> {
   source.start(0);
   const rendered = await offline.startRendering();
   return rendered.getChannelData(0).slice();
-}
-
-export async function prepareSttUpload(blob: Blob): Promise<SttUploadPayload> {
-  const samples = await decodeBlobToMono16k(blob);
-  normalizePeakInPlace(samples, STT_NORMALIZE_PEAK);
-  const levels = analyzeLevels(samples, STT_TARGET_SAMPLE_RATE);
-  assertSpeechLevels(levels);
-  const wavBlob = encodePcm16Wav(samples, STT_TARGET_SAMPLE_RATE);
-  if (import.meta.env.DEV) {
-    console.debug('[sttAudio] WebM decode upload', {
-      durationMs: Math.round(levels.durationMs),
-      peak: levels.peak.toFixed(4),
-      rms: levels.rms.toFixed(4),
-      webmBytes: blob.size,
-      wavBytes: wavBlob.size,
-    });
-  }
-  return { wavBlob, ...levels };
-}
-
-export function mergePcmChunks(chunks: Float32Array[]): Float32Array {
-  return mergeFloatChunks(chunks);
 }

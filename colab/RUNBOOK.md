@@ -1,6 +1,6 @@
 # Colab inference — operator runbook
 
-Bring up **remote inference** for Me-Mex v2 on a Colab GPU VM: **Ministral chat (vLLM)**, **BGE cross-encoder decision routing**, and (optional) **speech** — all behind **one HTTPS URL**.
+Bring up **remote inference** for Me-Mex v2 on a Colab GPU VM: **Ministral chat (vLLM)** and **BGE cross-encoder decision routing** behind **one HTTPS URL**. **Voice STT is local** on your Mac backend — not on Colab.
 
 **See also:** [TOPOLOGY.md](./TOPOLOGY.md) · [me_mex_inference_stack.ipynb](./me_mex_inference_stack.ipynb) · [docs/05-models-and-runtime.md](../docs/05-models-and-runtime.md)
 
@@ -12,7 +12,7 @@ Bring up **remote inference** for Me-Mex v2 on a Colab GPU VM: **Ministral chat 
 |------------|---------------|-------------------|-----------|
 | **Chat / tools** | vLLM `:8000` (GPU) | `POST …/v1/chat/completions` | `COLAB_INFERENCE_BASE_URL`, `CHAT_LLM_MODE=live` |
 | **Decision routing** | Gateway CPU (cross-encoder) | `POST …/v1/decision/score` | `DECISION_SCORER_MODE=live` |
-| **STT / TTS** (Phase 2) | `speech_sidecar` `:7861` | `POST …/stt/*`, `…/tts/*` | same `COLAB_INFERENCE_BASE_URL` |
+| **Voice STT** | *not on Colab* | `POST http://127.0.0.1:8000/api/voice/stt/transcribe` | local `faster-whisper` + ffmpeg |
 
 **Public entrypoint:** `inference_gateway` on **`:7860`**. Point cloudflared here — not at vLLM `:8000`.
 
@@ -22,7 +22,7 @@ Bring up **remote inference** for Me-Mex v2 on a Colab GPU VM: **Ministral chat 
 
 ## 2. Prerequisites
 
-**Colab:** GPU runtime (T4/L4); Hugging Face login for Ministral (notebook §2); `colab/` files on the VM (`inference_gateway.py`, `reranker_service.py`, `scoring_text.py`, `speech_sidecar.py`, `requirements-colab.txt`).
+**Colab:** GPU runtime (T4/L4); Hugging Face login for Ministral (notebook §2); `colab/` files on the VM (`inference_gateway.py`, `reranker_service.py`, `scoring_text.py`, `requirements-colab.txt`).
 
 **Mac:** `uv sync`; `backend/.env` from [`.env.example`](../backend/.env.example). Mongo only if you run full pytest/e2e — not required for gateway smoke alone.
 
@@ -37,14 +37,9 @@ cd /content/me-mex/colab   # or your clone path
 pip install -q -r requirements-colab.txt
 pip uninstall -y torchaudio 2>/dev/null || true
 
-# Speech (Phase 2): Whisper STT + edge-tts (ffmpeg for mp3→wav)
-apt-get -qq -y install ffmpeg
-pip install -q -r requirements-colab-speech.txt
 ```
 
-`curl -s http://127.0.0.1:7861/health` should show `"tts":"edge"`.
-
-Chat-only bring-up skips the speech block; gateway `/stt` `/tts` proxy will 502 until sidecar deps are installed.
+**Mac backend (voice STT):** `brew install ffmpeg`, `uv sync`, then `POST /api/voice/stt/transcribe` on port 8000.
 
 ---
 
@@ -57,28 +52,19 @@ On Colab you need **several long-running processes** on the same VM. They are **
 | # | Process | Port | Role |
 |---|---------|------|------|
 | **1** | **vLLM** | `8000` (localhost) | Ministral **chat** on GPU |
-| **2** | **inference_gateway** | `7860` | Proxies `/v1/chat/*` → vLLM; serves `/v1/decision/score` (**BGE reranker** loads inside this process on CPU); proxies `/stt/*` `/tts/*` → speech when enabled |
+| **2** | **inference_gateway** | `7860` | Proxies `/v1/chat/*` → vLLM; serves `/v1/decision/score` (**BGE reranker** loads inside this process on CPU) |
 | **3** | **cloudflared** | HTTPS | Tunnel from internet → **`7860` only** |
-
-**Phase 2 add a 4th process** (still one tunnel):
-
-| # | Process | Port | Role |
-|---|---------|------|------|
-| **4** | **speech_sidecar** | `7861` (localhost) | Whisper + edge-tts on CPU |
-
-“Four models” in the product spec = **chat (vLLM) + reranker (in gateway) + STT + TTS** — but **reranker is not a separate daemon**; only vLLM, gateway, speech (optional), and cloudflared are separate processes.
 
 ```text
 Internet ──cloudflared──► gateway :7860 ──┬── proxy ──► vLLM :8000 (GPU)
-                                         ├── BGE reranker (in-process CPU)
-                                         └── proxy ──► speech :7861 (optional)
+                                         └── BGE reranker (in-process CPU)
 ```
 
 **Blocking rule:** `vllm serve` and `uvicorn` **block the shell** in the foreground. Use **tmux windows**, **notebook background** (`&` / `Popen`), or **`tee` to log files** — Colab gives you **one** embedded terminal, not multiple tabs.
 
 ### 3.2 Canonical commands (copy-paste)
 
-Run from **`colab/`** on the Colab VM after §2 deps + HF login. **Order:** (1) vLLM → wait for `/v1/models` → (2) speech optional → (2b) gateway → (3) cloudflared.
+Run from **`colab/`** on the Colab VM after §2 deps + HF login. **Order:** (1) vLLM → wait for `/v1/models` → (2) gateway → (3) cloudflared. Voice STT runs on the **Mac backend**, not Colab.
 
 Append `2>&1 | tee -a logs/<name>.log` (see §3.3). Or use **§3.4** tmux/script to run the same commands.
 
@@ -113,25 +99,13 @@ curl -s http://127.0.0.1:8000/v1/models
 
 Set Mac/backend `LLM_MODEL_NAME=mistralai/Ministral-3-8B-Reasoning-2512` to match.
 
-#### (2a) Speech sidecar — optional Phase 1, required Phase 2 (`:7861`)
-
-```bash
-cd /content/me-mex/colab
-# STT stays on CPU (no vLLM VRAM). Defaults: base.en + int8; tune with env only:
-# export WHISPER_MODEL=base.en   # or small | Systran/faster-distil-whisper-medium.en
-# export WHISPER_DEVICE=cpu      # do not set cuda on L4 if vLLM owns the GPU
-# export WHISPER_BEAM_SIZE=5
-uvicorn speech_sidecar:app --host 127.0.0.1 --port 7861
-```
-
-#### (2b) Inference gateway — public HTTP surface + reranker (`:7860`)
+#### (2) Inference gateway — public HTTP surface + reranker (`:7860`)
 
 Start **after** vLLM is healthy. Proxies chat to `:8000`; serves `/v1/decision/score` on CPU.
 
 ```bash
 cd /content/me-mex/colab
 export VLLM_BASE=http://127.0.0.1:8000/v1
-export SPEECH_BASE=http://127.0.0.1:7861
 export BGE_RERANKER_MODEL=BAAI/bge-reranker-base
 export LLM_MODEL_NAME=mistralai/Ministral-3-8B-Reasoning-2512
 uvicorn inference_gateway:app --host 0.0.0.0 --port 7860
@@ -145,7 +119,7 @@ curl -s http://127.0.0.1:7860/health
 
 #### (3) cloudflared — tunnel to **gateway**, not vLLM
 
-v1 tunneled **`127.0.0.1:8000`** (vLLM only). v2 tunnels **`127.0.0.1:7860`** (gateway) so chat, `/v1/decision/score`, and speech share one hostname.
+v1 tunneled **`127.0.0.1:8000`** (vLLM only). v2 tunnels **`127.0.0.1:7860`** (gateway) so chat and `/v1/decision/score` share one hostname. Voice STT is on the **Mac backend**, not Colab.
 
 ```bash
 cd /content/me-mex/colab
@@ -167,8 +141,7 @@ Every long-running process should append to **`colab/logs/`** on the Colab VM (n
 | Log file | Process | Typical contents |
 |----------|---------|------------------|
 | `logs/vllm.log` | vLLM `:8000` | Model load, OOM, request errors |
-| `logs/gateway.log` | `inference_gateway` `:7860` | Uvicorn access log, reranker load, proxy errors to vLLM/speech |
-| `logs/speech.log` | `speech_sidecar` `:7861` | Whisper / edge-tts (Phase 2) |
+| `logs/gateway.log` | `inference_gateway` `:7860` | Uvicorn access log, reranker load, proxy errors to vLLM |
 | `logs/cloudflared.log` | cloudflared | **Public HTTPS URL** (`trycloudflare.com`), tunnel errors |
 
 Create the directory once per session:
@@ -187,13 +160,13 @@ some_long_running_command 2>&1 | tee -a logs/<name>.log
 **Follow logs** from a notebook cell or the tmux `logs` window. Create empty placeholders first so `tail -F` does not error while gateway/tunnel have not started yet (`gateway.log` / `cloudflared.log` appear only after their `sleep` windows):
 
 ```bash
-touch logs/vllm.log logs/gateway.log logs/speech.log logs/cloudflared.log
-tail -F logs/vllm.log logs/gateway.log logs/speech.log logs/cloudflared.log
+touch logs/vllm.log logs/gateway.log logs/cloudflared.log
+tail -F logs/vllm.log logs/gateway.log logs/cloudflared.log
 ```
 
 Download for offline debugging: Colab **Files** pane → `colab/logs/` → right-click → download. When reporting issues, attach the relevant `.log` snippets (startup through first error).
 
-### 3.4 Recommended: **tmux** (one Colab terminal, five windows)
+### 3.4 Recommended: **tmux** (one Colab terminal, four windows)
 
 Colab does **not** provide multiple terminal tabs. Use **tmux** so each process has its own window and **tee** writes `logs/*.log`.
 
@@ -202,10 +175,9 @@ Session name: **`me-mex-inference`**
 | Window | Starts | Log file |
 |--------|--------|----------|
 | `vllm` | vLLM on `:8000` | `logs/vllm.log` |
-| `speech` | speech sidecar `:7861` | `logs/speech.log` |
 | `gateway` | after ~90s, gateway `:7860` | `logs/gateway.log` |
 | `tunnel` | after ~120s, cloudflared → `:7860` | `logs/cloudflared.log` |
-| `logs` | `tail -F` on all four logs | — |
+| `logs` | `tail -F` on all three logs | — |
 
 #### 3.4a Fast path — helper script
 
@@ -232,7 +204,7 @@ SESSION=me-mex-inference
 apt-get update -qq && apt-get install -y -qq tmux
 cd "$COLAB_DIR"
 mkdir -p logs
-touch logs/vllm.log logs/gateway.log logs/speech.log logs/cloudflared.log
+touch logs/vllm.log logs/gateway.log logs/cloudflared.log
 tmux kill-session -t "$SESSION" 2>/dev/null || true
 
 # Window: vllm
@@ -246,17 +218,11 @@ tmux send-keys -t "${SESSION}:vllm" \
     --gpu-memory-utilization 0.95 --enable-prefix-caching \
     2>&1 | tee -a logs/vllm.log" C-m
 
-# Window: speech
-tmux new-window -t "$SESSION" -n speech
-tmux send-keys -t "${SESSION}:speech" \
-  "cd ${COLAB_DIR} && uvicorn speech_sidecar:app --host 127.0.0.1 --port 7861 \
-    2>&1 | tee -a logs/speech.log" C-m
-
 # Window: gateway (waits for vLLM load)
 tmux new-window -t "$SESSION" -n gateway
 tmux send-keys -t "${SESSION}:gateway" \
   "sleep 90 && cd ${COLAB_DIR} && \
-    export VLLM_BASE=http://127.0.0.1:8000/v1 SPEECH_BASE=http://127.0.0.1:7861 \
+    export VLLM_BASE=http://127.0.0.1:8000/v1 \
     BGE_RERANKER_MODEL=BAAI/bge-reranker-base \
     LLM_MODEL_NAME=mistralai/Ministral-3-8B-Reasoning-2512 && \
     uvicorn inference_gateway:app --host 0.0.0.0 --port 7860 \
@@ -273,7 +239,7 @@ tmux send-keys -t "${SESSION}:tunnel" \
 # Window: tail logs
 tmux new-window -t "$SESSION" -n logs
 tmux send-keys -t "${SESSION}:logs" \
-  "cd ${COLAB_DIR} && tail -F logs/vllm.log logs/gateway.log logs/speech.log logs/cloudflared.log" C-m
+  "cd ${COLAB_DIR} && tail -F logs/vllm.log logs/gateway.log logs/cloudflared.log" C-m
 
 tmux attach -t "$SESSION"
 ```
@@ -286,24 +252,23 @@ tmux attach -t me-mex-inference
 
 Copy the tunnel URL from the **`tunnel`** window or `logs/cloudflared.log` → Mac `COLAB_INFERENCE_BASE_URL=…` (§4).
 
-#### 3.4c Spin up tmux — interactive (five windows by hand)
+#### 3.4c Spin up tmux — interactive (four windows by hand)
 
 Use this if you want to start **gateway** only after `curl -s http://127.0.0.1:8000/v1/models` succeeds (skip fixed `sleep`).
 
 ```bash
 apt-get update -qq && apt-get install -y -qq tmux
 cd /content/me-mex/colab && mkdir -p logs
-touch logs/vllm.log logs/gateway.log logs/speech.log logs/cloudflared.log
+touch logs/vllm.log logs/gateway.log logs/cloudflared.log
 tmux new -s me-mex-inference
 ```
 
 Inside tmux:
 
 1. **Window 0** — paste **§3.2 (1) vLLM** and append: `2>&1 | tee -a logs/vllm.log`. Wait until models load (or run `curl` from another Colab cell).
-2. `Ctrl-b` `c` — new window; `Ctrl-b` `,` → rename to `speech`. Run **§3.2 (2a)** + `2>&1 | tee -a logs/speech.log`.
-3. `Ctrl-b` `c` → rename `gateway`. Run **§3.2 (2b)** + `2>&1 | tee -a logs/gateway.log`.
-4. `Ctrl-b` `c` → rename `tunnel`. Run **§3.2 (3)** + `2>&1 | tee -a logs/cloudflared.log`.
-5. `Ctrl-b` `c` → rename `logs`. Run §3.3 `touch` + `tail -F` (or `tail -F` only if all four files already exist).
+2. `Ctrl-b` `c` → rename `gateway`. Run **§3.2 (2)** + `2>&1 | tee -a logs/gateway.log`.
+3. `Ctrl-b` `c` → rename `tunnel`. Run **§3.2 (3)** + `2>&1 | tee -a logs/cloudflared.log`.
+4. `Ctrl-b` `c` → rename `logs`. Run §3.3 `touch` + `tail -F`.
 
 #### 3.4d tmux controls (Colab terminal)
 
@@ -324,10 +289,9 @@ Open **[me_mex_inference_stack.ipynb](./me_mex_inference_stack.ipynb)**. Prefer 
 |-------|---------|----------------|
 | §0–§2 | Setup | `mkdir -p logs`, deps, HF login |
 | §5 | vLLM | `vllm … &` + wait loop → also redirect: `… 2>&1 \| tee -a logs/vllm.log &` |
-| §6 | Speech | sidecar → `logs/speech.log` |
-| §7 | Gateway | after vLLM ready → `logs/gateway.log` |
-| §8 | Tunnel | cloudflared → `logs/cloudflared.log` (URL appears here) |
-| §9 | Smoke | Public HTTP checks |
+| §6 | Gateway | after vLLM ready → `logs/gateway.log` |
+| §7 | Tunnel | cloudflared → `logs/cloudflared.log` (URL appears here) |
+| §8 | Smoke | Public HTTP checks |
 
 For day-to-day ops with readable history, **§3.4 tmux** is usually easier than editing notebook `Popen` calls.
 
@@ -355,7 +319,8 @@ LLM_TIMEOUT=180
 Set **only the tunnel origin** (no `/v1`). The backend appends paths:
 
 - `{base}/v1/chat/completions`, `{base}/v1/decision/score`
-- `{base}/stt/*`, `{base}/tts/*` (Phase 2 voice)
+
+Voice STT: local Mac `POST /api/voice/stt/transcribe` (not Colab).
 
 `LLM_MODEL_NAME` must match the weights vLLM is serving.
 
@@ -387,24 +352,9 @@ curl -sS -X POST "https://YOUR_SUBDOMAIN.trycloudflare.com/v1/decision/score" \
 
 Expect `relevance_probs` with keys `a` and `b`, probabilities summing ≈ 1.
 
-### Speech (Phase 2) — STT / TTS via same tunnel host
+### Voice STT (Mac backend)
 
-```bash
-# TTS smoke
-curl -sS -X POST "https://YOUR_SUBDOMAIN.trycloudflare.com/tts/synthesize" \
-  -H "Content-Type: application/json" \
-  -d '{"text":"Me-Mex speech smoke test.","voice":"af"}' \
-  -o /tmp/me-mex-tts.wav && file /tmp/me-mex-tts.wav
-```
-
-STT: `POST …/stt/transcribe` with multipart field `audio` (short `.wav`).
-
-If `speech.log` shows `TypeError: open() got an unexpected keyword argument 'metadata_errors'`, upgrade PyAV and restart the sidecar:
-
-```bash
-pip install -U 'av>=12.0.0'
-# restart uvicorn speech_sidecar on :7861
-```
+Colab does **not** host STT/TTS. On the Mac: `brew install ffmpeg`, `uv sync`, dev stack up, then `POST http://127.0.0.1:8000/api/voice/stt/transcribe` with multipart `audio` (WebM from the UI is fine). See [README.md](../README.md) smoke table.
 
 ### Backend (Mac)
 
@@ -467,25 +417,22 @@ Optional thresholds: `data/decision_training/eval_gate.json`.
 | File | Purpose |
 |------|---------|
 | [me_mex_inference_stack.ipynb](./me_mex_inference_stack.ipynb) | Operator notebook |
-| [inference_gateway.py](./inference_gateway.py) | vLLM proxy, `/v1/decision/score`, speech proxy |
+| [inference_gateway.py](./inference_gateway.py) | vLLM proxy + `/v1/decision/score` |
 | [reranker_service.py](./reranker_service.py) | Cross-encoder scoring |
 | [scoring_text.py](./scoring_text.py) | Pair text formatting |
-| [speech_sidecar.py](./speech_sidecar.py) | Whisper + edge-tts |
 | [requirements-colab.txt](./requirements-colab.txt) | Core pip pins (vLLM, gateway) |
-| [requirements-colab-speech.txt](./requirements-colab-speech.txt) | Speech sidecar pip pins |
 | [TOPOLOGY.md](./TOPOLOGY.md) | Architecture diagram |
 | [start_inference_tmux.sh](./start_inference_tmux.sh) | tmux session + `logs/*.log` via `tee` |
 | `logs/` | Runtime log directory on Colab (gitignored `*.log`) |
 
 ---
 
-## 10. Phase 2 voice (local + Colab)
+## 10. Voice rail (Mac + Colab LLM)
 
 | Step | Where |
 |------|--------|
-| STT/TTS weights | Colab `speech_sidecar` + tunnel (`COLAB_INFERENCE_BASE_URL` on Mac) |
-| WebRTC | Local LiveKit Docker `:7880` |
-| Bridge | `voice_worker/voice_agent/worker.py` (mic → STT → backend SSE → TTS) |
-| UI | Frontend `CaptureRail` + `RecommendationsDock` |
+| STT | Mac backend `faster-whisper` — `POST /api/voice/stt/transcribe` |
+| Chat / reranker | Colab gateway — `COLAB_INFERENCE_BASE_URL` (no `/stt` or `/tts`) |
+| UI | `CaptureRail` → review transcript → `POST /api/conversation/turn/stream` |
 
-Same tunnel host as `COLAB_INFERENCE_BASE_URL`. LiveKit stays local. Notebook §10.
+See [2811_changelog.md](../docs/2811_changelog.md) and [12-demo-runbook.md](../docs/12-demo-runbook.md).

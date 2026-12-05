@@ -1,8 +1,16 @@
 import { pipeline, env } from '@xenova/transformers';
 
-// Enable browser caching for Whisper model assets
+import { STT_MIC_AUDIO_CONSTRAINTS } from '../utils/micConstraints';
+import {
+  decodeBlobToMono16k,
+  normalizePeakInPlace,
+  STT_TARGET_SAMPLE_RATE,
+} from '../utils/sttAudio';
+
 env.allowLocalModels = false;
 env.useBrowserCache = true;
+
+const RECORDER_TIMESLICE_MS = 250;
 
 class VoiceService {
   private transcriber: any = null;
@@ -10,8 +18,9 @@ class VoiceService {
   private audioChunks: Blob[] = [];
   private isTranscriberLoading = false;
   private isPrewarmed = false;
-
-  /** Initialize Whisper-Base English Speech-to-Text Pipeline */
+  private levelAnimationId: number | null = null;
+  /** Max time-domain amplitude seen while recording (0–128, Web Audio byte wave). */
+  private peakMicLevel = 0;
   async initSTT() {
     if (this.transcriber || this.isTranscriberLoading) return;
     this.isTranscriberLoading = true;
@@ -20,14 +29,13 @@ class VoiceService {
       this.transcriber = await pipeline('automatic-speech-recognition', 'Xenova/whisper-base.en');
       this.isPrewarmed = true;
       console.log('[VoiceService] Whisper-base.en loaded successfully.');
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('[VoiceService] Failed to load whisper-base.en:', err);
     } finally {
       this.isTranscriberLoading = false;
     }
   }
 
-  /** Prewarm STT model in the background on app start */
   async prewarm(): Promise<void> {
     if (this.isPrewarmed || this.isTranscriberLoading) return;
     console.log('[VoiceService] Pre-warming Whisper STT model in background...');
@@ -42,53 +50,130 @@ class VoiceService {
     return !!this.transcriber;
   }
 
-  /** Start Microphone Audio Recording */
+  /** Decode + normalize WebM from MediaRecorder (shared with dock rail). */
+  async samplesFromWebmBlob(audioBlob: Blob): Promise<Float32Array> {
+    const channelData = await decodeBlobToMono16k(audioBlob);
+    normalizePeakInPlace(channelData, 0.75);
+    if (import.meta.env.DEV) {
+      console.log(
+        `[VoiceService] ${STT_TARGET_SAMPLE_RATE}Hz samples: ${channelData.length}, peak after normalize`,
+      );
+    }
+    return channelData;
+  }
+
+  /** Browser Whisper on a finished WebM clip (dock fallback when Colab returns junk). */
+  async transcribeWebmBlob(audioBlob: Blob): Promise<string> {
+    try {
+      const channelData = await this.samplesFromWebmBlob(audioBlob);
+      if (!this.transcriber) {
+        await this.initSTT();
+      }
+      if (!this.transcriber) {
+        return '';
+      }
+      console.log('[VoiceService] Transcribing with browser Whisper-base.en...');
+      const output = await this.transcriber(channelData, {
+        language: 'en',
+        task: 'transcribe',
+        condition_on_previous_text: false,
+        return_timestamps: false,
+      });
+      const text = typeof output === 'string' ? output : output.text || '';
+      console.log('[VoiceService] Transcription result:', text);
+      return text.trim();
+    } catch (err) {
+      console.error('[VoiceService] STT transcription failed:', err);
+      return '';
+    }
+  }
+
+  cancelRecording(): void {
+    if (this.levelAnimationId !== null) {
+      cancelAnimationFrame(this.levelAnimationId);
+      this.levelAnimationId = null;
+    }
+    if (this.mediaRecorder && this.mediaRecorder.state !== 'inactive') {
+      try {
+        if (typeof this.mediaRecorder.requestData === 'function') {
+          this.mediaRecorder.requestData();
+        }
+        this.mediaRecorder.stop();
+      } catch {
+        /* ignore */
+      }
+    }
+    this.mediaRecorder?.stream.getTracks().forEach((track) => track.stop());
+    this.mediaRecorder = null;
+    this.audioChunks = [];
+  }
+
+  isRecording(): boolean {
+    return this.mediaRecorder?.state === 'recording';
+  }
+
   async startRecording(onAudioLevel?: (level: number) => void): Promise<boolean> {
     try {
+      if (this.mediaRecorder?.state === 'recording') {
+        return true;
+      }
+      this.cancelRecording();
+      this.peakMicLevel = 0;
+
       const stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-          sampleRate: 44100,
-        },
+        audio: STT_MIC_AUDIO_CONSTRAINTS,
       });
       this.audioChunks = [];
 
-      // AudioContext for live visualizer audio metering
-      const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
+      const audioCtx = new (window.AudioContext || (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext)();
       const source = audioCtx.createMediaStreamSource(stream);
       const analyser = audioCtx.createAnalyser();
-      analyser.fftSize = 256;
+      analyser.fftSize = 1024;
       source.connect(analyser);
 
-      const bufferLength = analyser.frequencyBinCount;
-      const dataArray = new Uint8Array(bufferLength);
+      const bufferLength = analyser.fftSize;
+      const timeDomain = new Uint8Array(bufferLength);
+      const freqDomain = new Uint8Array(analyser.frequencyBinCount);
 
       const checkLevel = () => {
         if (!this.mediaRecorder || this.mediaRecorder.state !== 'recording') {
-          audioCtx.close();
+          void audioCtx.close();
+          this.levelAnimationId = null;
           return;
         }
-        analyser.getByteFrequencyData(dataArray);
-        let sum = 0;
+        analyser.getByteTimeDomainData(timeDomain);
+        let wavePeak = 0;
         for (let i = 0; i < bufferLength; i++) {
-          sum += dataArray[i];
+          const v = Math.abs(timeDomain[i]! - 128);
+          if (v > wavePeak) wavePeak = v;
         }
-        const avg = sum / bufferLength;
-        if (onAudioLevel) onAudioLevel(avg);
-        requestAnimationFrame(checkLevel);
+        if (wavePeak > this.peakMicLevel) this.peakMicLevel = wavePeak;
+
+        analyser.getByteFrequencyData(freqDomain);
+        let sum = 0;
+        for (let i = 0; i < freqDomain.length; i++) {
+          sum += freqDomain[i]!;
+        }
+        const avg = sum / freqDomain.length;
+        onAudioLevel?.(avg);
+        this.levelAnimationId = requestAnimationFrame(checkLevel);
       };
 
-      this.mediaRecorder = new MediaRecorder(stream, { mimeType: 'audio/webm;codecs=opus' });
+      const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+        ? 'audio/webm;codecs=opus'
+        : undefined;
+      this.mediaRecorder = mimeType
+        ? new MediaRecorder(stream, { mimeType })
+        : new MediaRecorder(stream);
       this.mediaRecorder.ondataavailable = (event) => {
         if (event.data.size > 0) {
           this.audioChunks.push(event.data);
         }
       };
 
-      this.mediaRecorder.start(100);
+      this.mediaRecorder.start(RECORDER_TIMESLICE_MS);
       checkLevel();
+      console.log('[VoiceService] Recording started.');
       return true;
     } catch (err) {
       console.error('[VoiceService] Failed to start microphone recording:', err);
@@ -96,81 +181,56 @@ class VoiceService {
     }
   }
 
-  /** Stop Recording, resample to 16kHz Mono Float32Array, and transcribe via Whisper */
-  async stopRecordingAndTranscribe(): Promise<string> {
+  getPeakMicLevel(): number {
+    return this.peakMicLevel;
+  }
+
+  async stopRecordingAndGetBlob(): Promise<Blob | null> {
     return new Promise((resolve) => {
-      if (!this.mediaRecorder) {
-        resolve('');
+      const recorder = this.mediaRecorder;
+      if (!recorder || recorder.state === 'inactive') {
+        this.cancelRecording();
+        resolve(null);
         return;
       }
 
-      this.mediaRecorder.onstop = async () => {
-        try {
-          const audioBlob = new Blob(this.audioChunks, { type: 'audio/webm' });
-          const arrayBuffer = await audioBlob.arrayBuffer();
+      const stream = recorder.stream;
 
-          // Decode using AudioContext to raw PCM
-          const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
-          const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
-
-          // Xenova whisper expects 16,000 Hz single-channel Float32Array
-          const targetSampleRate = 16000;
-          const offlineCtx = new OfflineAudioContext(
-            1,
-            Math.ceil(audioBuffer.duration * targetSampleRate),
-            targetSampleRate
-          );
-
-          const source = offlineCtx.createBufferSource();
-          source.buffer = audioBuffer;
-          source.connect(offlineCtx.destination);
-          source.start(0);
-
-          const resampledBuffer = await offlineCtx.startRendering();
-          const channelData = resampledBuffer.getChannelData(0);
-
-          // Calculate max amplitude and normalize audio if peak is low
-          let maxVal = 0;
-          for (let i = 0; i < channelData.length; i++) {
-            const abs = Math.abs(channelData[i]);
-            if (abs > maxVal) maxVal = abs;
-          }
-          console.log(`[VoiceService] 16kHz resampled samples: ${channelData.length}, Peak volume: ${maxVal.toFixed(4)}`);
-
-          if (maxVal > 0.001) {
-            const scale = Math.min(0.75 / maxVal, 20.0);
-            for (let i = 0; i < channelData.length; i++) {
-              channelData[i] *= scale;
-            }
-          }
-
-          if (!this.transcriber) {
-            await this.initSTT();
-          }
-
-          if (this.transcriber) {
-            console.log('[VoiceService] Transcribing audio with Whisper-base.en...');
-            const output = await this.transcriber(channelData, {
-              language: 'en',
-              task: 'transcribe',
-              condition_on_previous_text: false,
-              return_timestamps: false,
-            });
-            const text = typeof output === 'string' ? output : output.text || '';
-            console.log('[VoiceService] Transcription result:', text);
-            resolve(text.trim());
-          } else {
-            resolve('');
-          }
-        } catch (err) {
-          console.error('[VoiceService] STT transcription failed:', err);
-          resolve('');
+      recorder.onstop = () => {
+        if (this.levelAnimationId !== null) {
+          cancelAnimationFrame(this.levelAnimationId);
+          this.levelAnimationId = null;
         }
+        const mimeType = recorder.mimeType || 'audio/webm';
+        const chunkCount = this.audioChunks.length;
+        const audioBlob = new Blob(this.audioChunks, { type: mimeType });
+        this.audioChunks = [];
+        stream.getTracks().forEach((track) => track.stop());
+        this.mediaRecorder = null;
+        console.log(
+          `[VoiceService] Stop recording. chunks=${chunkCount} bytes=${audioBlob.size} mime=${mimeType}`,
+        );
+        resolve(audioBlob.size > 0 ? audioBlob : null);
       };
 
-      this.mediaRecorder.stop();
-      this.mediaRecorder.stream.getTracks().forEach((track) => track.stop());
+      try {
+        if (typeof recorder.requestData === 'function') {
+          recorder.requestData();
+        }
+        recorder.stop();
+      } catch {
+        this.cancelRecording();
+        resolve(null);
+      }
     });
+  }
+
+  async stopRecordingAndTranscribe(): Promise<string> {
+    const audioBlob = await this.stopRecordingAndGetBlob();
+    if (!audioBlob) {
+      return '';
+    }
+    return this.transcribeWebmBlob(audioBlob);
   }
 }
 

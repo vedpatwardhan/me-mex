@@ -6,7 +6,6 @@ import { useSpeechSegmentTimer } from '../hooks/useSpeechSegmentTimer';
 import type { DockTurnContext, VoiceSessionState } from '../services/dockTurnTypes';
 import {
   abortVoiceTurn,
-  MicCaptureSession,
   streamVoiceConversation,
   subscribeSessionEvents,
   transcribeAudio,
@@ -19,7 +18,7 @@ import {
   parseCustomFields,
 } from '../utils/dockUtils';
 import { flattenDockEvents } from '../utils/dockStreamReducer';
-import { SttPrepareError } from '../utils/sttAudio';
+import { UtteranceRecorder } from '../services/utteranceRecorder';
 
 type Props = {
   projectId?: string;
@@ -124,7 +123,6 @@ export const CaptureRail: React.FC<Props> = ({
   const [voiceError, setVoiceError] = useState<string | null>(null);
   const [sttDraft, setSttDraft] = useState<string | null>(null);
   const [sessionActive, setSessionActive] = useState(false);
-  const micRef = useRef<MicCaptureSession | null>(null);
   const sessionEventsRef = useRef<ReturnType<typeof subscribeSessionEvents> | null>(null);
   const turnAbortRef = useRef<AbortController | null>(null);
   const activeTurnIdRef = useRef<string | null>(null);
@@ -134,6 +132,7 @@ export const CaptureRail: React.FC<Props> = ({
   const resetFieldsAfterTurnRef = useRef(false);
   const submittedTurnStartedRef = useRef(false);
   const micBusyRef = useRef(false);
+  const recorderRef = useRef(new UtteranceRecorder());
   const [connecting, setConnecting] = useState(false);
   const setVoiceStateRef = useRef(setState);
   useEffect(() => {
@@ -250,48 +249,42 @@ export const CaptureRail: React.FC<Props> = ({
     });
   }, [projectId, threadId, handleDockStreamEvent]);
 
-  const runSttOnBlob = useCallback(
-    async (blob: Blob) => {
+  const finishSttReview = useCallback((text: string) => {
+    setSttDraft(text);
+    setVoiceError(null);
+    setVoiceStateRef.current('Reviewing');
+    setMuted(true);
+  }, []);
+
+  const runSttOnUtterance = useCallback(
+    async (utteranceBlob: Blob) => {
       emitDock({ type: 'stt_pending' });
       setVoiceStateRef.current('Transcribing');
       try {
-        const { text } = await transcribeAudio(blob);
-        if (!text) {
+        const { text } = await transcribeAudio(utteranceBlob);
+        const trimmed = text.trim();
+        if (!trimmed) {
           emitDock({ type: 'stt_failed', reason: 'stt_empty' });
           setVoiceError(
-            'Colab returned an empty transcript—try a shorter clip or end and restart the session.',
+            `No speech detected (${utteranceBlob.size} bytes recorded). Unmute while Listening, speak clearly, then mute.`,
           );
           setVoiceStateRef.current('Muted');
           return;
         }
-        setSttDraft(text);
-        setVoiceError(null);
-        setVoiceStateRef.current('Reviewing');
-        setMuted(true);
+        finishSttReview(trimmed);
       } catch (err) {
-        if (err instanceof SttPrepareError) {
-          const reason = err.code === 'decode_failed' ? 'decode_failed' : 'no_speech';
-          emitDock({ type: 'stt_failed', reason });
-          const message =
-            err.code === 'decode_failed'
-              ? 'Could not read microphone audio; end session and start again.'
-              : 'No speech in that recording—unmute, speak, then mute to send.';
-          setVoiceError(message);
-          setVoiceStateRef.current('Muted');
-          return;
-        }
         const raw = err instanceof Error ? err.message : 'stt_error';
-        const reason = raw === 'speech_disabled' ? 'speech_disabled' : 'stt_error';
+        const reason = raw === 'stt_unavailable' ? 'stt_unavailable' : 'stt_error';
         emitDock({ type: 'stt_failed', reason });
-        const message =
-          reason === 'speech_disabled'
-            ? 'Speech service is not configured (Colab URL).'
-            : 'Transcription failed. Check backend / Colab and try again.';
-        setVoiceError(message);
+        setVoiceError(
+          reason === 'stt_unavailable'
+            ? 'Local speech model unavailable (check backend logs, ffmpeg, and uv sync).'
+            : 'Transcription failed. Is the backend running on port 8000?',
+        );
         setVoiceStateRef.current('Muted');
       }
     },
-    [emitDock],
+    [emitDock, finishSttReview],
   );
 
   const sendReviewedTurn = useCallback(
@@ -337,7 +330,7 @@ export const CaptureRail: React.FC<Props> = ({
   useEffect(() => {
     return () => {
       sessionEventsRef.current?.stop();
-      micRef.current?.dispose();
+      recorderRef.current.dispose();
       turnAbortRef.current?.abort();
     };
   }, []);
@@ -354,17 +347,12 @@ export const CaptureRail: React.FC<Props> = ({
     try {
       setState('Thinking');
       ensureSessionEvents();
-      micRef.current = new MicCaptureSession();
-      await micRef.current.start();
       setSessionActive(true);
-      setState('Listening');
-      setMuted(false);
-      onMuteToggle?.(false);
-      const ctx = contextForWorker(false);
-      if (!projectIntroduction?.trim()) {
-        ctx.custom_fields = { ...ctx.custom_fields, force_project_scope: '1' };
-      }
-      onContext?.(ctx);
+      setState('Muted');
+      mutedRef.current = true;
+      setMuted(true);
+      onMuteToggle?.(true);
+      onContext?.(contextForWorker(true));
     } catch (err) {
       const raw = err instanceof Error ? err.message : 'Voice setup failed';
       const message =
@@ -375,8 +363,7 @@ export const CaptureRail: React.FC<Props> = ({
       setState('Muted');
       setMuted(true);
       setSessionActive(false);
-      micRef.current?.dispose();
-      micRef.current = null;
+      recorderRef.current.dispose();
       onMuteToggle?.(true);
     } finally {
       setConnecting(false);
@@ -386,22 +373,41 @@ export const CaptureRail: React.FC<Props> = ({
   const setMicMuted = async (micMuted: boolean) => {
     if (!sessionActive || micBusyRef.current) return;
     if (state === 'Transcribing') return;
+    if (
+      !micMuted &&
+      (state === 'Processing' || state === 'Streaming' || state === 'Thinking')
+    ) {
+      setVoiceError('Wait for the assistant reply to finish, then unmute to record.');
+      return;
+    }
     const ctx = contextForWorker(micMuted);
     onContext?.(ctx);
     setVoiceError(null);
+    const wasListening = !mutedRef.current;
+    const endingUtterance = micMuted && wasListening;
+    mutedRef.current = micMuted;
     setMuted(micMuted);
-    const endingUtterance = micMuted && !muted;
     setState(micMuted ? (endingUtterance ? 'Transcribing' : 'Muted') : 'Listening');
     onMuteToggle?.(micMuted);
 
-    if (endingUtterance && micRef.current) {
+    if (endingUtterance) {
       micBusyRef.current = true;
       try {
-        const blob = await micRef.current.stop();
-        await runSttOnBlob(blob);
+        if (!recorderRef.current.isRecording()) {
+          emitDock({ type: 'stt_failed', reason: 'no_speech' });
+          setVoiceError('Mic was not open—unmute until Listening, speak, then mute.');
+          setState('Muted');
+          return;
+        }
+        const utteranceBlob = await recorderRef.current.stop();
+        await runSttOnUtterance(utteranceBlob);
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Could not capture audio';
+        if (message === 'Nothing recorded' || message === 'Not recording') {
+          emitDock({ type: 'stt_failed', reason: 'no_speech' });
+        }
         setVoiceError(message);
+        recorderRef.current.dispose();
         setState('Muted');
       } finally {
         micBusyRef.current = false;
@@ -409,8 +415,7 @@ export const CaptureRail: React.FC<Props> = ({
     } else if (!micMuted) {
       micBusyRef.current = true;
       try {
-        if (!micRef.current) micRef.current = new MicCaptureSession();
-        await micRef.current.start();
+        await recorderRef.current.start();
       } catch (err) {
         const message = err instanceof Error ? err.message : 'Could not open mic';
         setVoiceError(message);
@@ -433,8 +438,7 @@ export const CaptureRail: React.FC<Props> = ({
     turnAbortRef.current?.abort();
     turnAbortRef.current = null;
     activeTurnIdRef.current = null;
-    micRef.current?.dispose();
-    micRef.current = null;
+    recorderRef.current.dispose();
     setSessionActive(false);
     setState('Muted');
     setMuted(true);

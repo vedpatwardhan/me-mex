@@ -2,7 +2,7 @@
 
 > **Canon:** [00-vision-and-principles.md](./00-vision-and-principles.md) §8. **Decision usage:** [04-agent-orchestration.md](./04-agent-orchestration.md). **Retrieval analysis:** [../reports/2026-11-18-retrieval-methods.md](../reports/2026-11-18-retrieval-methods.md).
 
-v2 runs **four remote models** on one Colab **inference gateway**—**Ministral 3 8B** (vLLM chat/tools), **cross-encoder reranker** (decision routing), **Whisper base.en** (CPU int8 in speech sidecar), **edge-tts** (Colab Python 3.13)—behind a single HTTPS URL. **LangGraph agents**, LiveKit, MongoDB, and **checkpoint JSON** run **locally**; workers call Colab over HTTP. **No fine-tuning** is required to ship P2–P4 routing; bootstrap JSONL and live traces support **eval** and **optional** reranker fine-tune later.
+v2 runs **Ministral 3 8B** (vLLM chat/tools) and a **cross-encoder reranker** (decision routing) on one Colab **inference gateway** behind a single HTTPS URL. **Whisper base.en** STT runs **locally** on the dev backend (`faster-whisper`, CPU int8). **LangGraph agents**, MongoDB, and **checkpoint JSON** run **locally**; chat/reranker call Colab over HTTP.
 
 **Not shipped:** generative JSON or chat-LLM hops for decision routing; LoRA-on-Ministral decision adapter; untrained logprob-only routing ([09-phasing.md](./09-phasing.md)).
 
@@ -14,11 +14,9 @@ v2 runs **four remote models** on one Colab **inference gateway**—**Ministral 
 |-------|--------|-------------------|
 | Graph DB | **MongoDB** | — |
 | Chat / agents LLM | `mistralai/Ministral-3-8B-Instruct-2512` via **vLLM** (`/v1`) | Required before interactive agents |
-| **Decision routing** | **Off-the-shelf cross-encoder reranker** on gateway (`POST /v1/decision/score`)—e.g. `BAAI/bge-reranker-base` | Same Colab stack as STT/TTS; **CPU**; no generative hop |
-| STT | **Whisper base.en** (`faster-whisper`, CPU **int8**; optional `small` / HF distil) | Colab speech sidecar — **does not use GPU** with `WHISPER_DEVICE=cpu` |
-| TTS | **edge-tts** (Colab) | Colab speech sidecar (see `colab/speech_sidecar.py`) |
-| VAD | Silero or LiveKit | — |
-| Voice + agent | **LiveKit** + LangGraph | — |
+| **Decision routing** | **Off-the-shelf cross-encoder reranker** on gateway (`POST /v1/decision/score`)—e.g. `BAAI/bge-reranker-base` | **CPU** on Colab gateway |
+| STT | **Whisper base.en** (`faster-whisper`, CPU **int8**) | **Local FastAPI** `POST /api/voice/stt/transcribe` |
+| Voice + agent | **CaptureRail** + LangGraph | — |
 
 Config: FP8 / `--enable-auto-tool-choice` / `--tool-call-parser mistral` as in v1 Colab setup.
 
@@ -122,18 +120,14 @@ Until then, `query_nodes_by_embedding` may remain a stub; keyword search remains
 ## 5. Speech pipeline
 
 ```
-LiveKit room (browser mic)
-  → Silero VAD (local agent worker, CPU)
-  → Whisper base.en (STT, Colab speech sidecar, CPU int8)
-  → LangGraph turn (text + context_json, local backend)
-  → edge-tts (TTS, Colab)
+Browser mic (CaptureRail)
+  → MediaRecorder WebM
+  → POST /api/voice/stt/transcribe (local faster-whisper, CPU int8, ffmpeg for WebM)
+  → review transcript → POST /api/conversation/turn/stream
+  → Colab vLLM dialogue tokens in dock (text only)
 ```
 
-Utterances end on Silero **end-of-speech** (~550 ms trailing silence by default) or **flush on mute** (push-to-talk). Tunables: `VOICE_VAD`, `VOICE_MIN_SILENCE_MS`, `VOICE_MIN_UTTERANCE_MS` on the worker — see [voice_worker/.env.example](../voice_worker/.env.example).
-
-Barge-in cancels **foreground** stream mid-utterance.
-
-**Hosting:** **Single Colab VM**—vLLM on GPU; **Whisper + Kokoro + reranker on CPU** via gateway/sidecar ([10 M1](./10-open-questions.md#6-resolved-decisions-locked)). Local LiveKit + agents unchanged.
+Push-to-talk: **unmute** to record, **mute** to transcribe. Cap: `VITE_VOICE_MAX_UTTERANCE_MS` (default 60s) on the rail timer.
 
 ---
 
@@ -143,18 +137,15 @@ Barge-in cancels **foreground** stream mid-utterance.
 
 ```
 [Local — your machine]
-  ├── React UI + LiveKit client
-  ├── FastAPI (graph CRUD, REST agent turns)
+  ├── React UI (voice rail + dock + canvas)
+  ├── FastAPI (graph CRUD, local STT, REST/SSE agent turns)
   ├── MongoDB (knowledge graph)
-  ├── backend/data/checkpoints/   # LangGraph JSON per thread_id
-  ├── LiveKit + LangGraph agent worker (HTTP → Colab gateway)
-  └── Mock DecisionScorer in CI; live HTTP to gateway in dev/prod
+  └── backend/data/checkpoints/   # LangGraph JSON per thread_id
 
-[Colab — one L4 VM]
+[Colab — one GPU VM]
   inference_gateway :7860  (public via cloudflared)
     ├── proxy /v1/*  →  vLLM :8000  (Ministral 3 8B, GPU)
-    ├── POST /v1/decision/score  →  cross-encoder reranker (CPU)
-    └── proxy STT/TTS  →  speech_sidecar :7861 (Whisper + edge-tts, CPU)
+    └── POST /v1/decision/score  →  cross-encoder reranker (CPU)
 ```
 
 vLLM runs in a **separate process** on the GPU; CPU models do not compete for 8B VRAM.

@@ -37,7 +37,7 @@ export const SpeechSegmentIndicator: React.FC<Props> = ({ timer, visible }) => {
         <span className="text-[10px] uppercase tracking-wide text-slate-400">Mic open</span>
       </div>
       <p className="mt-1 text-[11px] text-slate-400">
-        Mute when finished — that sends the turn (not silence).
+        Mute when finished to transcribe; review the text, then Send.
       </p>
       <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-800/80">
         <div

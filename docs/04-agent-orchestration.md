@@ -1,6 +1,6 @@
 # Agent orchestration
 
-> **Transport canon (2025-11):** Browser mic → HTTP STT → reviewed text → `POST /api/conversation/turn/stream` → SSE tokens out. See [2811_changelog.md](./2811_changelog.md). Sections below that describe LiveKit/STT→TTS are **legacy** unless marked otherwise.
+> **Transport canon:** Browser mic → **local** `POST /api/voice/stt/transcribe` (faster-whisper) → reviewed text → `POST /api/conversation/turn/stream` → SSE tokens (Colab vLLM). See [2811_changelog.md](./2811_changelog.md). LiveKit / Colab STT→TTS sections below are **legacy**.
 
 > **Canon:** [00-vision-and-principles.md](./00-vision-and-principles.md) §5–6, §8. **Graph rules:** [03-graph-and-memory.md](./03-graph-and-memory.md).
 

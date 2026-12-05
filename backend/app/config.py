@@ -41,7 +41,7 @@ class Settings:
     def DB_NAME(self) -> str:
         return os.getenv("DB_NAME", "me-mex")
 
-    # Remote inference — one gateway host; code appends /v1 or /stt|/tts paths
+    # Remote inference — one gateway host; code appends /v1 (chat) and /v1/decision/score paths
     @property
     def COLAB_INFERENCE_BASE_URL(self) -> str:
         return colab_inference_base_url()

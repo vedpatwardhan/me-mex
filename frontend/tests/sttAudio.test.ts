@@ -52,10 +52,20 @@ describe('analyzeLevels', () => {
     expect(levels.rms).toBe(0);
   });
 
+  it('does not boost near-silence (avoids Whisper noise hallucinations)', () => {
+    const samples = new Float32Array(800);
+    for (let i = 0; i < samples.length; i++) {
+      samples[i] = 0.0005 * Math.sin((2 * Math.PI * i) / 80);
+    }
+    normalizePeakInPlace(samples, 0.75);
+    const levels = analyzeLevels(samples, STT_TARGET_SAMPLE_RATE);
+    expect(levels.peak).toBeLessThan(0.002);
+  });
+
   it('boosts quiet audio toward the normalize target', () => {
     const samples = new Float32Array(800);
     for (let i = 0; i < samples.length; i++) {
-      samples[i] = 0.01 * Math.sin((2 * Math.PI * i) / 80);
+      samples[i] = 0.04 * Math.sin((2 * Math.PI * i) / 80);
     }
     normalizePeakInPlace(samples, 0.75);
     const levels = analyzeLevels(samples, STT_TARGET_SAMPLE_RATE);

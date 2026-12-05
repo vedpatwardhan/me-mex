@@ -118,6 +118,8 @@ Marker **`dock_turn_plane`** (default CI; HTTP/SSE only, no LiveKit room).
 
 | Contract | Test module |
 |----------|-------------|
+| Local STT upload route | `test_voice_stt_route.py` (mock `local_stt`; optional live skip) |
+| `transcribeAudio` → local API | `frontend/tests/dockTurnClient.test.ts` |
 | Conversation no tools on voice | `test_conversation_turn_stream.py` |
 | Async dispatch off hot path | `test_turn_dispatch_enqueued.py` |
 | Dispatched source jobs use Conversation interim acks (no source URLs in prompt; no speculative paper claims in reply); normal Conversation receives only completed source results and no source-URL fields | `test_dock_turn_source_gist_flow.py`, `test_conversation_turn_stream.py`, `test_session_briefing.py` |

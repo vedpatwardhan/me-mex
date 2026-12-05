@@ -1,6 +1,6 @@
 # Me-Mex (v2)
 
-> **Dock turn transport:** [docs/2811_changelog.md](./docs/2811_changelog.md) (HTTP STT + turn stream; not LiveKit).
+> **Dock turn transport:** [docs/2811_changelog.md](./docs/2811_changelog.md) (local STT + HTTP turn stream; Colab = LLM only).
 
 **Me-Mex** is a dock-first **external memory** for research: a MongoDB knowledge graph, LangGraph agents, and human-in-the-loop approvals—so you can gist papers, deep-read into concepts, link ROOTs to hubs, and reorganize topology **without** silent auto-ingest.
 
@@ -87,8 +87,8 @@ Manual tunnel smoke (replace with your `trycloudflare` host):
 
 ```bash
 curl -sS "https://YOUR_HOST.trycloudflare.com/health"
-curl -sS -X POST "https://YOUR_HOST.trycloudflare.com/tts/synthesize" \
-  -H 'Content-Type: application/json' -d '{"text":"ok"}' -o /tmp/tts.wav
+curl -sS -X POST "http://127.0.0.1:8000/api/voice/stt/transcribe" \
+  -F "audio=@/path/to/clip.webm"
 ```
 
 Marker details: [docs/11-testing.md](./docs/11-testing.md), `backend/pytest.ini`.
@@ -110,96 +110,70 @@ me-mex/
       services/         # llm_gateway, decision_scorer, checkpoints, …
     tests/              # unit, integration, e2e
   frontend/             # voice rail + recommendations dock + canvas
-  voice_worker/         # LiveKit voice process (package voice_agent)
-  colab/                # gateway, vLLM, speech, training scripts
+  colab/                # vLLM + inference gateway + reranker
 ```
 
-**Naming:**
+**Voice STT prerequisites (local):** `brew install ffmpeg`, `uv sync` (installs `faster-whisper`).
 
 | Path / API | Meaning |
 |------------|---------|
-| `voice_worker/` + `voice_agent` | Separate **LiveKit** process (mic, STT/TTS, room data channel) |
+| `backend/app/services/local_stt.py` | **faster-whisper** on Mac CPU for voice rail |
 | `backend/app/agents/` | **LangGraph** orchestration inside FastAPI |
-| `/api/agent/*` | REST **agent turn** API (not the LiveKit package name) |
+| `/api/agent/*` | REST **agent turn** API |
+| `/api/voice/stt/transcribe` | Multipart `audio` → `{ text, language }` |
 
 ---
 
-## Phase 2 runtime topology
+## Runtime topology
 
-WebRTC stays **local**; model weights stay on **Colab** (same `trycloudflare` host as Phase 1).
+**Local Mac:** UI, FastAPI (STT + agents), MongoDB. **Colab VM:** vLLM + inference gateway (chat `/v1/*`, reranker `/v1/decision/score`) via one tunnel URL.
 
 ```mermaid
 flowchart TB
   subgraph local [Local_Mac]
-    UI[React_v2_UI]
-    LK[LiveKit_server]
-    WK[voice_worker]
+    UI[React_UI]
     API[FastAPI_backend]
+    STT[faster_whisper_CPU]
     MG[(MongoDB)]
-    CP[checkpoints_JSON]
-    UI <-->|audio_data| LK
-    WK <-->|room| LK
-    UI -->|REST_graph| API
-    WK -->|HTTP_SSE| API
-    LangGraph[LangGraph_root_graph] --> Workers
-    Workers --> Tools[deterministic_tools]
-    Tools --> MG
-    LangGraph --> CP
+    UI -->|WebM_STT| API
+    API --> STT
+    UI -->|turn_stream_SSE| API
     API --> MG
   end
   subgraph colab [Colab_VM]
     CF[cloudflared]
     GW[inference_gateway_7860]
     CF --> GW
-    GW --> VLLM[vLLM_8000_GPU]
+    GW --> VLLM[vLLM_GPU]
     GW --> RERANK[BGE_CPU]
-    GW --> SP[speech_sidecar_7861]
   end
-  WK -->|HTTPS| CF
-  API -->|optional_REST_turns| CF
+  API -->|HTTPS_v1_chat| CF
 ```
 
 | Env | Example |
 |-----|---------|
-| `COLAB_INFERENCE_BASE_URL` | `https://YOUR_HOST.trycloudflare.com` (chat `/v1/…`, speech `/stt` `/tts` on same host) |
+| `COLAB_INFERENCE_BASE_URL` | `https://YOUR_HOST.trycloudflare.com` (LLM `/v1/…` + `/v1/decision/score` only) |
 
 ---
 
-## Local dev stack (Phase 2)
+## Local dev stack
 
-1. **MongoDB** — `mongodb://localhost:27017` (dev `me-mex`, tests `test-me-mex` or per-xdist `test-me-mex-gw0`). Full dev wipe (graph, dock, session checkpoints, trace logs → global + genesis only): `./scripts/reset-workspace.sh -y` then restart backend and voice_worker.
-2. **Colab** — [colab/RUNBOOK.md](./colab/RUNBOOK.md) tmux stack (vLLM + gateway + speech + tunnel).
-3. **Backend** — `uv run uvicorn main:app --app-dir backend --reload --port 8000`
-4. **LiveKit server (Docker, local SFU):**
+1. **MongoDB** — `mongodb://localhost:27017`. Wipe: `./scripts/reset-workspace.sh -y` then restart backend.
+2. **ffmpeg** — `brew install ffmpeg` (for WebM → WAV in local STT).
+3. **Colab** — [colab/RUNBOOK.md](./colab/RUNBOOK.md) tmux stack (vLLM + gateway + tunnel; no speech sidecar).
+4. **Backend** — `uv sync` then `./scripts/dev-stack.sh` or `uv run uvicorn main:app --app-dir backend --reload --port 8000`
+5. **Frontend** — `cd frontend && npm install && npm run dev` (`VITE_API_BASE_URL=http://127.0.0.1:8000`).
 
-```bash
-docker run --rm -p 7880:7880 -p 7881:7881 -p 7882:7882/udp \
-  -e LIVEKIT_KEYS="devkey: secret" \
-  livekit/livekit-server --dev
-```
+**Voice path:** browser mic → `POST /api/voice/stt/transcribe` (local) → review → `POST /api/conversation/turn/stream` → Colab LLM tokens in dock.
 
-Set in gitignored `backend/.env`: `LIVEKIT_URL=ws://localhost:7880`, `LIVEKIT_API_KEY=devkey`, `LIVEKIT_API_SECRET=secret`, plus Colab URLs.
-
-5. **Voice worker** — from repo root (same venv as backend): `PYTHONPATH=backend:voice_worker uv run python -m voice_agent.worker dev` (or `./scripts/dev-stack.sh`)
-
-6. **Frontend** — `cd frontend && npm install && npm run dev` (`VITE_API_BASE_URL=http://127.0.0.1:8000`).
-
-**Voice path:** browser ↔ local LiveKit ↔ `voice_agent` worker ↔ Colab STT/TTS + backend `/api/conversation/turn/stream` (and optional worker dispatch).
-
-**Verify:** `curl http://localhost:8000/api/livekit/token -X POST -H 'Content-Type: application/json' -d '{"room":"me-mex","identity":"dev"}'`
-
-**Voice VAD** (local Silero on the voice worker): default `VOICE_VAD=silero`; optional `VOICE_MIN_SILENCE_MS` (550), `VOICE_MIN_UTTERANCE_MS`, `VOICE_MAX_UTTERANCE_MS`. Legacy RMS: `VOICE_VAD=rms` — see [voice_worker/.env.example](./voice_worker/.env.example).
-
-**Voice E2E smoke** (one sentence, stay connected ~60s after you stop speaking):
+**Voice E2E smoke:**
 
 | Check | Where |
 |-------|--------|
-| `STT utterance (Xs, …)` with X ≥ ~2 and sensible text | `.dev-stack/logs/voice_worker.log` |
-| `dock_turn reply_len=…` and no `dock_turn failed` / `TTS failed` | `voice_worker.log` |
-| `POST /api/conversation/turn/stream` with no trailing ASGI `ERROR` | `backend.log` |
-| `POST /stt/transcribe` 200 | Colab `speech.log` / `gateway.log` |
+| `POST /api/voice/stt/transcribe` 200 with sensible `text` | browser network tab or curl |
+| First STT may load Whisper weights | `backend.log` |
+| `POST /api/conversation/turn/stream` SSE tokens | `backend.log` |
 | `POST /v1/chat/completions` 200 | Colab `gateway.log` / `vllm.log` |
-| `POST /tts/synthesize` 200 (if TTS enabled) | Colab `speech.log` / `gateway.log` |
 
 ---
 

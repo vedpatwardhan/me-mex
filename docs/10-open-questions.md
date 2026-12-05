@@ -93,7 +93,7 @@ Add new open items inline in §1–4 as implementation discovers gaps.
 
 | ID | Decision |
 |----|----------|
-| **M1 STT/TTS + GPU** | **Colab (one VM):** **inference gateway** — Ministral 3 8B **vLLM** (GPU), **cross-encoder reranker** + Whisper + Kokoro (**CPU**). **Local:** LangGraph agents, LiveKit, Mongo, checkpoint JSON, UI. Single public URL for chat, `decision/score`, STT/TTS. |
+| **M1 STT + GPU** | **Colab (one VM):** **inference gateway** — Ministral 3 8B **vLLM** (GPU) + **cross-encoder reranker** (CPU). **Local:** Whisper STT (`faster-whisper` on FastAPI), LangGraph agents, Mongo, checkpoint JSON, UI. Tunnel URL = chat + `decision/score` only (no Colab STT/TTS). |
 | **M3 Bootstrap dataset** | Build decision JSONL by **joining tier files** (`overall_insights`, `deeper_read_notes`, …) → `query_node` / `frontier` / **`label_relevance`** for **eval** and optional reranker fine-tune—not an isolated “parenthetical parser” problem. |
 | **M4 Placement UX** | **Suggest-only** for v2 focus—ranked candidates in dock; **no** auto-propose edge diff above threshold; revisit visual “factory” later. |
 
