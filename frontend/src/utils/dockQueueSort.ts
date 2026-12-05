@@ -1,5 +1,16 @@
 import type { DockItem } from '../components/RecommendationsDock';
 
+export const OPEN_JOB_STATUSES = new Set(['running', 'paused', 'awaiting_approval']);
+const TERMINAL_JOB_STATUSES = new Set(['done', 'error', 'cancelled']);
+
+export function isTerminalJobStatus(status: unknown): boolean {
+  return TERMINAL_JOB_STATUSES.has(String(status || ''));
+}
+
+export function isOpenJobStatus(status: unknown): boolean {
+  return OPEN_JOB_STATUSES.has(String(status || 'running'));
+}
+
 const CLASS_ORDER: Record<DockItem['className'], number> = {
   approval: 0,
   job: 1,
@@ -29,20 +40,31 @@ export function sortQueueItems(items: DockItem[]): DockItem[] {
   });
 }
 
+type JobHistoryRef = { job_id: string; status?: string };
+
 export function reconcileQueueItems(
-  approvals: DockItem[],
+  apiItems: DockItem[],
   nudges: DockItem[],
   streamItems: DockItem[],
+  jobHistory: JobHistoryRef[] = [],
 ): DockItem[] {
-  const jobs = streamItems.filter(
-    (i) =>
-      i.className === 'job' &&
-      i.approvalResolution !== 'approve' &&
-      i.approvalResolution !== 'dismiss',
+  const terminalHistoryIds = new Set(
+    jobHistory.filter((row) => isTerminalJobStatus(row.status)).map((row) => row.job_id),
   );
+  const apiJobIds = new Set(
+    apiItems.filter((i) => i.className === 'job').map((item) => item.id),
+  );
+  const streamJobs = streamItems.filter((i) => {
+    if (i.className !== 'job') return false;
+    if (i.approvalResolution === 'approve' || i.approvalResolution === 'dismiss') return false;
+    if (isTerminalJobStatus(i.jobStatus)) return false;
+    if (terminalHistoryIds.has(i.id)) return false;
+    if (apiJobIds.has(i.id)) return false;
+    return isOpenJobStatus(i.jobStatus);
+  });
   const other = streamItems.filter((i) => i.className !== 'job' && i.className !== 'approval');
   const byId = new Map<string, DockItem>();
-  for (const list of [approvals, nudges, other, jobs]) {
+  for (const list of [apiItems, nudges, other, streamJobs]) {
     for (const item of list) {
       const key = `${item.className}:${item.id}`;
       byId.set(key, { ...(byId.get(key) || {}), ...item });

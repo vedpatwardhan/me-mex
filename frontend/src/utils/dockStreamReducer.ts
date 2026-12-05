@@ -1,6 +1,13 @@
 import type { DockItem } from '../components/RecommendationsDock';
 import { formatApprovalReview } from './approvalPreview';
-import { dedupeApprovalJobs, sortQueueItems } from './dockQueueSort';
+import {
+  dedupeApprovalJobs,
+  isOpenJobStatus,
+  isTerminalJobStatus,
+  sortQueueItems,
+} from './dockQueueSort';
+
+export { isTerminalJobStatus } from './dockQueueSort';
 
 export type DockTurn = {
   turnId: string;
@@ -55,12 +62,6 @@ export function flattenDockEvents(ev: Record<string, unknown>): Record<string, u
     return (ev.events as Record<string, unknown>[]).flatMap(flattenDockEvents);
   }
   return [ev];
-}
-
-const TERMINAL_JOB_STATUSES = new Set(['done', 'error', 'cancelled']);
-
-export function isTerminalJobStatus(status: unknown): boolean {
-  return TERMINAL_JOB_STATUSES.has(String(status || ''));
 }
 
 export function isTerminalJobUpdate(ev: Record<string, unknown>): boolean {
@@ -138,6 +139,9 @@ function upsertApproval(items: DockItem[], ev: Record<string, unknown>): DockIte
 }
 
 function upsertJob(items: DockItem[], job: Record<string, unknown>): DockItem[] {
+  if (isTerminalJobStatus(job.status)) {
+    return removeJobFromQueue(items, job);
+  }
   const jobId = (job.job_id as string) || `job-${job.worker || 'task'}`;
   const approvalId =
     (job.approval_id as string) ||
@@ -205,8 +209,12 @@ export function applyStreamEvent(
   }
   if (type === 'custom') {
     const jobPatch = ev.job as Record<string, unknown> | undefined;
-    if (jobPatch) return { ...state, items: upsertJob(state.items, jobPatch) };
-    return state;
+    if (!jobPatch) return state;
+    if (isTerminalJobStatus(jobPatch.status)) {
+      return { ...state, items: removeJobFromQueue(state.items, jobPatch) };
+    }
+    if (!isOpenJobStatus(jobPatch.status)) return state;
+    return { ...state, items: upsertJob(state.items, jobPatch) };
   }
   // Proactive notices (e.g. an approval is ready) are status updates, not
   // assistant transcript content for the latest conversational turn.
@@ -304,6 +312,7 @@ export function applyStreamEvent(
     if (reply) next = { ...next, latestReply: reply };
     let items = next.items;
     for (const job of (ev.jobs as Record<string, unknown>[]) || []) {
+      if (!isOpenJobStatus(job.status)) continue;
       items = upsertJob(items, job);
     }
     const details = ev.details as

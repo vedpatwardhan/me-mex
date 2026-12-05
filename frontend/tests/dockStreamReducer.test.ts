@@ -60,6 +60,18 @@ describe('dockStreamReducer', () => {
     expect(deleted.items).toEqual([]);
   });
 
+  it('drops stale stream jobs when job history shows terminal status', () => {
+    const items = reconcileQueueItems([], [], [
+      {
+        id: 'job-link',
+        className: 'job',
+        title: 'Connect to Genesis',
+        jobStatus: 'running',
+      },
+    ], [{ job_id: 'job-link', status: 'done' }]);
+    expect(items).toEqual([]);
+  });
+
   it('does not restore a job after its approval has been resolved', () => {
     const items = reconcileQueueItems([], [], [
       {

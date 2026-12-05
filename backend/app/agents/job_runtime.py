@@ -56,10 +56,17 @@ def _sleep_s() -> float:
         return 0.0
 
 
+_OPEN_JOB_STATUSES = frozenset({"running", "paused", "awaiting_approval"})
+
+
 def list_jobs(thread_id: str) -> list[dict[str, Any]]:
     with _registry_lock:
         ids = list(_by_thread.get(thread_id, []))
         return [dict(_jobs[jid]) for jid in ids if jid in _jobs]
+
+
+def list_open_jobs(thread_id: str) -> list[dict[str, Any]]:
+    return [job for job in list_jobs(thread_id) if job.get("status") in _OPEN_JOB_STATUSES]
 
 
 def park_active_jobs(thread_id: str) -> list[dict[str, Any]]:

@@ -176,7 +176,7 @@ async def astream_conversation_turn(
             "dispatched": False,
             "worker_kind": "conversation",
             "details": {"route": route},
-            "jobs": job_runtime.list_jobs(thread_id),
+            "jobs": job_runtime.list_open_jobs(thread_id),
         }
 
     if decision.source_error == "link_resolution":
@@ -509,11 +509,7 @@ async def astream_conversation_turn(
         persisted_custom_fields=persisted_url_fields_for_checkpoint(fields),
     )
 
-    jobs = [
-        job
-        for job in job_runtime.list_jobs(thread_id)
-        if job.get("status") in {"running", "paused", "awaiting_approval"}
-    ]
+    jobs = job_runtime.list_open_jobs(thread_id)
     approval_id = None
     for j in jobs:
         if j.get("status") != "awaiting_approval":

@@ -41,14 +41,21 @@ export function useDockState(
   const refreshDebounce = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const refreshApprovals = useCallback(async () => {
-    const [approvals, jobs, nudges] = await Promise.all([
+    const [approvals, jobs, nudges, historyRows] = await Promise.all([
       fetchApprovals(projectId, threadId),
       fetchJobs(projectId, threadId),
       fetchNudges(projectId),
+      fetchJobHistory(threadId),
     ]);
     setStreamState((s) => ({
       ...s,
-      items: reconcileQueueItems([...approvals, ...jobs], nudges, s.items),
+      jobHistory: historyRows,
+      items: reconcileQueueItems(
+        [...approvals, ...jobs],
+        nudges,
+        s.items,
+        historyRows,
+      ),
     }));
     return approvals;
   }, [projectId, threadId]);

@@ -236,17 +236,13 @@ def list_approvals(
     return {"items": items}
 
 
-_OPEN_AGENT_JOB_STATUSES = frozenset({"running", "paused", "awaiting_approval"})
-
-
 @router.get("/agent/jobs")
 def list_agent_jobs(project_id: str, thread_id: str):
     return {
         "items": [
             job
-            for job in job_runtime.list_jobs(thread_id)
+            for job in job_runtime.list_open_jobs(thread_id)
             if job.get("project_id") == project_id
-            and job.get("status") in _OPEN_AGENT_JOB_STATUSES
             and job.get("approval_resolution") not in {"approve", "dismiss"}
         ]
     }
