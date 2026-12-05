@@ -159,6 +159,8 @@ async def voice_stt_transcribe(audio: Annotated[UploadFile, File()]):
         raise HTTPException(400, str(e)) from e
     except RuntimeError as e:
         raise HTTPException(503, str(e)) from e
+    except Exception as e:
+        raise HTTPException(503, f"STT failed: {e}") from e
 
 
 @router.post("/conversation/turn/stream")

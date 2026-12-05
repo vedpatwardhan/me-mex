@@ -113,7 +113,7 @@ me-mex/
   colab/                # vLLM + inference gateway + reranker
 ```
 
-**Voice STT prerequisites (local):** `brew install ffmpeg`, `uv sync` (installs `faster-whisper`).
+**Voice STT prerequisites (local):** `brew install ffmpeg`, `uv sync` (installs `faster-whisper`; pins **PyAV 12–18** — faster-whisper 1.2.1 is incompatible with PyAV 19+).
 
 | Path / API | Meaning |
 |------------|---------|

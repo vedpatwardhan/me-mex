@@ -276,11 +276,13 @@ export const CaptureRail: React.FC<Props> = ({
         const raw = err instanceof Error ? err.message : 'stt_error';
         const reason = raw === 'stt_unavailable' ? 'stt_unavailable' : 'stt_error';
         emitDock({ type: 'stt_failed', reason });
-        setVoiceError(
+        const detail =
           reason === 'stt_unavailable'
             ? 'Local speech model unavailable (check backend logs, ffmpeg, and uv sync).'
-            : 'Transcription failed. Is the backend running on port 8000?',
-        );
+            : raw.startsWith('stt_error:')
+              ? `Transcription failed (HTTP ${raw.slice('stt_error:'.length)}). Check backend logs.`
+              : 'Transcription failed (cannot reach backend or request failed). Is port 8000 up?';
+        setVoiceError(detail);
         setVoiceStateRef.current('Muted');
       }
     },
