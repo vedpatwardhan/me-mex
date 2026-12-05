@@ -6,6 +6,7 @@ import {
   flattenDockEvents,
   isGraphWriteEvent,
   isScopeCommittedEvent,
+  isTerminalJobUpdate,
 } from '../src/utils/dockStreamReducer';
 import { reconcileQueueItems } from '../src/utils/dockQueueSort';
 
@@ -26,10 +27,34 @@ describe('dockStreamReducer', () => {
     expect(s.items.find((i) => i.id === 'job-1')?.jobStatus).toBe('running');
   });
 
+  it('evicts terminal job_update from the queue', () => {
+    const running = applyStreamEvent(emptyDockStreamState(), {
+      type: 'job_update',
+      job: { job_id: 'job-gist', label: 'Paper gist', status: 'running', worker: 'gist' },
+    });
+    const done = applyStreamEvent(running, {
+      type: 'job_update',
+      job: {
+        job_id: 'job-gist',
+        label: 'Paper gist',
+        status: 'done',
+        worker: 'gist',
+        output: { graph_write: true },
+      },
+    });
+    expect(done.items).toEqual([]);
+    expect(
+      isTerminalJobUpdate({
+        type: 'job_update',
+        job: { status: 'done', worker: 'gist' },
+      }),
+    ).toBe(true);
+  });
+
   it('removes a job row when the user deletes it', () => {
     const withJob = applyStreamEvent(emptyDockStreamState(), {
       type: 'job_update',
-      job: { job_id: 'job-delete', label: 'Background gist', status: 'cancelled', worker: 'gist' },
+      job: { job_id: 'job-delete', label: 'Background gist', status: 'running', worker: 'gist' },
     });
     const deleted = applyStreamEvent(withJob, { type: 'job_delete', job_id: 'job-delete' });
     expect(deleted.items).toEqual([]);
@@ -48,16 +73,42 @@ describe('dockStreamReducer', () => {
     expect(items).toEqual([]);
   });
 
-  it('keeps completed non-approval jobs removable from the queue', () => {
-    const items = reconcileQueueItems([], [], [
-      {
-        id: 'job-readonly-retrieval',
-        className: 'job',
-        title: 'Graph retrieval',
-        jobStatus: 'done',
+  it('evicts terminal intradoc errors from the queue', () => {
+    const s = applyStreamEvent(emptyDockStreamState(), {
+      type: 'job_update',
+      job: {
+        job_id: 'job-intradoc',
+        worker: 'intradoc',
+        status: 'error',
+        output: { graph_write: false, error: true },
       },
-    ]);
-    expect(items.map((item) => item.id)).toEqual(['job-readonly-retrieval']);
+    });
+    expect(s.items).toEqual([]);
+  });
+
+  it('recognizes auto-committed scope on job_update', () => {
+    const ev = {
+      type: 'job_update',
+      job: {
+        worker: 'project_scope',
+        status: 'done',
+        output: { scope_committed: true, graph_write: true },
+      },
+    };
+    expect(isScopeCommittedEvent(ev)).toBe(true);
+    expect(applyStreamEvent(emptyDockStreamState(), ev).items).toEqual([]);
+  });
+
+  it('recognizes gist graph_write on job_update', () => {
+    const ev = {
+      type: 'job_update',
+      job: {
+        worker: 'gist',
+        status: 'done',
+        output: { graph_write: true },
+      },
+    };
+    expect(isGraphWriteEvent(ev)).toBe(true);
   });
 
   it('ignores worker_progress for latestReply', () => {
@@ -151,19 +202,19 @@ describe('dockStreamReducer', () => {
     expect(row?.reviewMarkdown).toContain('My scope');
   });
 
-  it('upserts approval on job_update awaiting_approval and hides duplicate job', () => {
+  it('upserts approval on job_update awaiting_approval for reorg and hides duplicate job', () => {
     const s = applyStreamEvent(emptyDockStreamState(), {
       type: 'job_update',
       job: {
-        job_id: 'job-scope',
-        label: 'Project scope',
+        job_id: 'job-reorg',
+        label: 'Reorganize graph',
         status: 'awaiting_approval',
-        worker: 'project_scope',
+        worker: 'reorg',
         approval_id: 'appr_abc',
       },
     });
     expect(s.items.some((i) => i.id === 'appr_abc' && i.className === 'approval')).toBe(true);
-    expect(s.items.some((i) => i.id === 'job-scope' && i.className === 'job')).toBe(false);
+    expect(s.items.some((i) => i.id === 'job-reorg' && i.className === 'job')).toBe(false);
   });
 
   it('turn_end jobs with approval_id create approval row', () => {

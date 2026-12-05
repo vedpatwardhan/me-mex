@@ -2,6 +2,7 @@ import time
 from uuid import uuid4
 
 import pytest
+from app.agents import job_runtime
 from tests.sse_util import iter_sse_data
 
 pytestmark = pytest.mark.dock_turn_plane
@@ -57,20 +58,25 @@ def test_substantive_scope_turn_auto_commits_without_define_scope_command(
     assert end["dispatched"] is True
 
     deadline = time.monotonic() + 120.0
-    jobs = []
+    scope_job = None
+    intro = ""
     while time.monotonic() < deadline:
-        jobs = client.get(
-            "/api/agent/jobs",
-            params={"project_id": empty_project.id, "thread_id": thread_id},
-        ).json()["items"]
-        scope_jobs = [j for j in jobs if j.get("worker") == "project_scope"]
+        scope_jobs = [
+            j for j in job_runtime.list_jobs(thread_id) if j.get("worker") == "project_scope"
+        ]
         if scope_jobs and scope_jobs[0].get("status") == "done":
-            break
+            scope_job = scope_jobs[0]
+            refreshed = client.get(f"/api/projects/{empty_project.id}")
+            intro = (refreshed.json().get("introduction") or "").strip()
+            if len(intro) >= 80:
+                break
         time.sleep(0.05)
-    assert jobs
-    scope_job = next(j for j in jobs if j.get("worker") == "project_scope")
+    assert scope_job is not None
     assert scope_job["status"] == "done"
     assert scope_job["output"].get("scope_committed") is True
-    refreshed = client.get(f"/api/projects/{empty_project.id}")
-    intro = (refreshed.json().get("introduction") or "").strip()
     assert len(intro) >= 80
+    queued = client.get(
+        "/api/agent/jobs",
+        params={"project_id": empty_project.id, "thread_id": thread_id},
+    ).json()["items"]
+    assert queued == []

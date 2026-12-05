@@ -57,13 +57,42 @@ export function flattenDockEvents(ev: Record<string, unknown>): Record<string, u
   return [ev];
 }
 
+const TERMINAL_JOB_STATUSES = new Set(['done', 'error', 'cancelled']);
+
+export function isTerminalJobStatus(status: unknown): boolean {
+  return TERMINAL_JOB_STATUSES.has(String(status || ''));
+}
+
+export function isTerminalJobUpdate(ev: Record<string, unknown>): boolean {
+  if (ev.type !== 'job_update') return false;
+  const job = ev.job as Record<string, unknown> | undefined;
+  return Boolean(job && isTerminalJobStatus(job.status));
+}
+
+function jobFromEvent(ev: Record<string, unknown>): Record<string, unknown> | undefined {
+  return ev.job as Record<string, unknown> | undefined;
+}
+
+function jobOutputFromEvent(ev: Record<string, unknown>): Record<string, unknown> | undefined {
+  const job = jobFromEvent(ev);
+  return job?.output as Record<string, unknown> | undefined;
+}
+
 export function isScopeCommittedEvent(ev: Record<string, unknown>): boolean {
   const details = ev.details as Record<string, unknown> | undefined;
-  return (
+  if (
     ev.type === 'turn_end' &&
     (details?.scope_committed === true ||
       (details?.status === 'approved' && details?.approval_type === 'project_scope'))
-  );
+  ) {
+    return true;
+  }
+  if (ev.type !== 'job_update') return false;
+  const job = jobFromEvent(ev);
+  const output = jobOutputFromEvent(ev);
+  if (!job || job.status !== 'done') return false;
+  if (output?.scope_committed === true) return true;
+  return job.worker === 'project_scope' && output?.graph_write === true;
 }
 
 export function isGraphWriteEvent(ev: Record<string, unknown>): boolean {
@@ -136,6 +165,20 @@ function upsertJob(items: DockItem[], job: Record<string, unknown>): DockItem[] 
   return finalizeItems(next);
 }
 
+function removeJobFromQueue(items: DockItem[], job: Record<string, unknown>): DockItem[] {
+  const jobId = String(job.job_id || '');
+  const approvalId = String(job.approval_id || job.recommendation_id || '');
+  return finalizeItems(
+    items.filter((item) => {
+      if (jobId && item.id === jobId && item.className === 'job') return false;
+      if (jobId && item.linkedJobId === jobId) return false;
+      if (approvalId && item.id === approvalId && item.className === 'approval') return false;
+      if (approvalId && item.approvalId === approvalId) return false;
+      return true;
+    }),
+  );
+}
+
 export function resetTurnState(state: DockStreamState, userText?: string): DockStreamState {
   return {
     ...state,
@@ -177,7 +220,11 @@ export function applyStreamEvent(
   }
   if (type === 'job_update') {
     const jobPatch = ev.job as Record<string, unknown> | undefined;
-    if (jobPatch) return { ...state, items: upsertJob(state.items, jobPatch) };
+    if (!jobPatch) return state;
+    if (isTerminalJobStatus(jobPatch.status)) {
+      return { ...state, items: removeJobFromQueue(state.items, jobPatch) };
+    }
+    return { ...state, items: upsertJob(state.items, jobPatch) };
   }
   if (type === 'job_delete') {
     const jobId = String(ev.job_id || '');

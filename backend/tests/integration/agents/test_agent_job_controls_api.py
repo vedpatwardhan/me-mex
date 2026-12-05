@@ -79,4 +79,4 @@ def test_job_list_does_not_requeue_approved_jobs(client, project):
         params={"project_id": project.id, "thread_id": thread_id},
     ).json()["items"]
 
-    assert [item["job_id"] for item in items] == ["job-readonly-retrieval"]
+    assert items == []

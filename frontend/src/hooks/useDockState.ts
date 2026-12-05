@@ -20,6 +20,8 @@ import {
   flattenDockEvents,
   isGraphWriteEvent,
   isScopeCommittedEvent,
+  isTerminalJobStatus,
+  isTerminalJobUpdate,
   resetTurnState,
 } from '../utils/dockStreamReducer';
 
@@ -125,13 +127,17 @@ export function useDockState(
           void reconcilePendingApprovals();
           void refreshJobHistory();
         }
+        if (type === 'job_update' && isTerminalJobUpdate(event)) {
+          void refreshJobHistory();
+        }
         if (type === 'turn_reverted') onGraphCommitted?.();
         const shouldRefresh =
           type === 'turn_end' ||
           type === 'recommendation' ||
           type === 'approval' ||
           type === 'awaiting_approval' ||
-          (type === 'job_update' && job?.status === 'awaiting_approval');
+          (type === 'job_update' &&
+            (job?.status === 'awaiting_approval' || isTerminalJobStatus(job?.status)));
         if (shouldRefresh) scheduleRefreshApprovals();
       }
     },
