@@ -50,10 +50,24 @@ export async function transcribeAudio(
   }
   const form = new FormData();
   form.append('audio', webmBlob, 'utterance.webm');
-  const res = await fetch(`${API_BASE}/api/voice/stt/transcribe`, {
-    method: 'POST',
-    body: form,
-  });
+  const timeoutMs = 120_000;
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}/api/voice/stt/transcribe`, {
+      method: 'POST',
+      body: form,
+      signal: controller.signal,
+    });
+  } catch (err) {
+    if (err instanceof Error && err.name === 'AbortError') {
+      throw new Error('stt_error:timeout');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeoutId);
+  }
   if (res.status === 503) {
     throw new Error('stt_unavailable');
   }

@@ -124,6 +124,7 @@ export const CaptureRail: React.FC<Props> = ({
   const micBusyRef = useRef(false);
   const recorderRef = useRef(new UtteranceRecorder());
   const setVoiceStateRef = useRef(setState);
+  const handleDockStreamEventRef = useRef<(ev: Record<string, unknown>) => void>(() => {});
   useEffect(() => {
     setVoiceStateRef.current = setState;
   });
@@ -231,6 +232,8 @@ export const CaptureRail: React.FC<Props> = ({
     [emitDock, onContext, muted, contextForWorker],
   );
 
+  handleDockStreamEventRef.current = handleDockStreamEvent;
+
   useEffect(() => {
     if (!projectId) {
       sessionEventsRef.current?.stop();
@@ -239,14 +242,13 @@ export const CaptureRail: React.FC<Props> = ({
     }
     sessionEventsRef.current?.stop();
     sessionEventsRef.current = subscribeSessionEvents(projectId, threadId, (ev) => {
-      handleDockStreamEvent(ev);
+      handleDockStreamEventRef.current(ev);
     });
-    onContext?.(contextForWorker(mutedRef.current));
     return () => {
       sessionEventsRef.current?.stop();
       sessionEventsRef.current = null;
     };
-  }, [projectId, threadId, handleDockStreamEvent, contextForWorker, onContext]);
+  }, [projectId, threadId]);
 
   const finishSttReview = useCallback((text: string) => {
     setSttDraft(text);
@@ -278,9 +280,11 @@ export const CaptureRail: React.FC<Props> = ({
         const detail =
           reason === 'stt_unavailable'
             ? 'Local speech model unavailable (check backend logs, ffmpeg, and uv sync).'
-            : raw.startsWith('stt_error:')
-              ? `Transcription failed (HTTP ${raw.slice('stt_error:'.length)}). Check backend logs.`
-              : 'Transcription failed (cannot reach backend or request failed). Is port 8000 up?';
+            : raw === 'stt_error:timeout'
+              ? 'Transcription timed out (120s). Restart the backend if it is stuck loading Whisper or closing old connections.'
+              : raw.startsWith('stt_error:')
+                ? `Transcription failed (HTTP ${raw.slice('stt_error:'.length)}). Check backend logs.`
+                : 'Transcription failed (cannot reach backend or request failed). Is port 8000 up?';
         setVoiceError(detail);
         setVoiceStateRef.current('Muted');
       }
@@ -371,7 +375,7 @@ export const CaptureRail: React.FC<Props> = ({
         if (!recorderRef.current.isRecording()) {
           emitDock({ type: 'stt_failed', reason: 'no_speech' });
           setVoiceError('Mic was not open—unmute until Listening, speak, then mute.');
-          setState('Muted');
+          setVoiceStateRef.current('Muted');
           return;
         }
         const utteranceBlob = await recorderRef.current.stop();
