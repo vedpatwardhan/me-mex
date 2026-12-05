@@ -65,7 +65,7 @@ curl -X POST http://localhost:8000/api/agent/turn \
 
 ## Testing
 
-Requires **MongoDB** on `localhost:27017` and a reachable **`COLAB_INFERENCE_BASE_URL`** in committed **`backend/.env.test`** (`CHAT_LLM_MODE=live`, `DECISION_SCORER_MODE=live`). Pytest sets `TESTING=1` and loads that file—no conftest override to stub/mock.
+Requires **MongoDB** on `localhost:27017` and **`backend/.env.test`** (copy from **`backend/.env.test.example`**) with a reachable **`COLAB_INFERENCE_BASE_URL`** (`CHAT_LLM_MODE=live`, `DECISION_SCORER_MODE=live`). Pytest sets `TESTING=1` and loads that file—no conftest override to stub/mock.
 
 From repo root (`me-mex/`):
 
