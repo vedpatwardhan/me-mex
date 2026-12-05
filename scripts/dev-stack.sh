@@ -19,6 +19,8 @@ PID_FILE="${STATE_DIR}/pids.env"
 BACKEND_PORT="${BACKEND_PORT:-8000}"
 FRONTEND_PORT="${FRONTEND_PORT:-3000}"
 
+SHUTTING_DOWN=0
+
 mkdir -p "${LOG_DIR}"
 
 log() { printf '[dev-stack] %s\n' "$*"; }
@@ -44,6 +46,53 @@ port_in_use() {
   fi
 }
 
+kill_port_listeners() {
+  local port="$1"
+  command -v lsof >/dev/null 2>&1 || return 0
+  local pids
+  pids="$(lsof -tiTCP:"${port}" -sTCP:LISTEN 2>/dev/null || true)"
+  [[ -n "${pids}" ]] || return 0
+  log "Releasing port ${port}"
+  # shellcheck disable=SC2086
+  kill -TERM ${pids} 2>/dev/null || true
+  sleep 0.4
+  # shellcheck disable=SC2086
+  kill -KILL ${pids} 2>/dev/null || true
+}
+
+kill_tree() {
+  local pid="$1"
+  [[ -n "${pid}" ]] || return 0
+  if ! kill -0 "${pid}" 2>/dev/null; then
+    return 0
+  fi
+  if command -v pgrep >/dev/null 2>&1; then
+    local child
+    while IFS= read -r child; do
+      [[ -n "${child}" ]] && kill_tree "${child}"
+    done < <(pgrep -P "${pid}" 2>/dev/null || true)
+  fi
+  kill -TERM "${pid}" 2>/dev/null || true
+}
+
+reap_pid() {
+  local pid="$1"
+  [[ -n "${pid}" ]] || return 0
+  local tries=0
+  while kill -0 "${pid}" 2>/dev/null && (( tries < 30 )); do
+    sleep 0.2
+    tries=$((tries + 1))
+  done
+  if kill -0 "${pid}" 2>/dev/null; then
+    kill_tree "${pid}"
+    kill -KILL "${pid}" 2>/dev/null || true
+    if command -v pkill >/dev/null 2>&1; then
+      pkill -KILL -P "${pid}" 2>/dev/null || true
+    fi
+  fi
+  wait "${pid}" 2>/dev/null || true
+}
+
 kill_pidfile() {
   [[ -f "${PID_FILE}" ]] || return 0
   # shellcheck disable=SC1090
@@ -53,11 +102,13 @@ kill_pidfile() {
     pid="${!key:-}"
     if [[ -n "${pid}" ]] && kill -0 "${pid}" 2>/dev/null; then
       log "Stopping ${key} (pid ${pid})"
-      kill "${pid}" 2>/dev/null || true
-      wait "${pid}" 2>/dev/null || true
+      kill_tree "${pid}"
+      reap_pid "${pid}"
     fi
   done
   rm -f "${PID_FILE}"
+  kill_port_listeners "${BACKEND_PORT}"
+  kill_port_listeners "${FRONTEND_PORT}"
 }
 
 warn_mongo_docker() {
@@ -101,7 +152,7 @@ start_frontend() {
   (
     cd "${ROOT}/frontend"
     export VITE_API_BASE_URL="${VITE_API_BASE_URL:-http://127.0.0.1:${BACKEND_PORT}}"
-    exec npm run dev -- --host 127.0.0.1 --port "${FRONTEND_PORT}"
+    exec ./node_modules/.bin/vite --host 127.0.0.1 --port "${FRONTEND_PORT}"
   ) >>"${LOG_DIR}/frontend.log" 2>&1 &
   echo "frontend=$!" >>"${PID_FILE}"
   log "Frontend http://127.0.0.1:${FRONTEND_PORT} (log: ${LOG_DIR}/frontend.log)"
@@ -119,11 +170,17 @@ wait_for_backend() {
 }
 
 shutdown_all() {
+  if (( SHUTTING_DOWN )); then
+    exit 130
+  fi
+  SHUTTING_DOWN=1
   log "Shutting down…"
   kill_pidfile
+  exit 0
 }
 
 cmd_stop() {
+  SHUTTING_DOWN=1
   kill_pidfile
   log "Stopped."
 }
@@ -152,7 +209,21 @@ cmd_start() {
   log "Tail logs: tail -f ${LOG_DIR}/*.log"
   log "Press Ctrl+C to stop all services."
 
-  wait
+  # Sleep in a subshell job so Ctrl+C hits this script's trap (not bare `wait` on background PIDs).
+  while (( ! SHUTTING_DOWN )); do
+    if [[ -f "${PID_FILE}" ]]; then
+      # shellcheck disable=SC1090
+      source "${PID_FILE}"
+      local any_alive=0
+      [[ -n "${backend:-}" ]] && kill -0 "${backend}" 2>/dev/null && any_alive=1
+      [[ -n "${frontend:-}" ]] && kill -0 "${frontend}" 2>/dev/null && any_alive=1
+      if (( any_alive == 0 )); then
+        log "Services exited"
+        shutdown_all
+      fi
+    fi
+    sleep 1
+  done
 }
 
 main() {
@@ -160,7 +231,7 @@ main() {
   case "${cmd}" in
     start) cmd_start ;;
     stop) cmd_stop ;;
-    restart) cmd_stop; cmd_start ;;
+    restart) cmd_stop; SHUTTING_DOWN=0; cmd_start ;;
     -h | --help)
       sed -n '2,9p' "$0"
       ;;

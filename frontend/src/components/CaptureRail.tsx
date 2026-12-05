@@ -19,6 +19,7 @@ import {
   parseCustomFields,
 } from '../utils/dockUtils';
 import { flattenDockEvents } from '../utils/dockStreamReducer';
+import { SttPrepareError } from '../utils/sttAudio';
 
 type Props = {
   projectId?: string;
@@ -132,6 +133,7 @@ export const CaptureRail: React.FC<Props> = ({
   mutedRef.current = muted;
   const resetFieldsAfterTurnRef = useRef(false);
   const submittedTurnStartedRef = useRef(false);
+  const micBusyRef = useRef(false);
   const [connecting, setConnecting] = useState(false);
   const setVoiceStateRef = useRef(setState);
   useEffect(() => {
@@ -250,18 +252,15 @@ export const CaptureRail: React.FC<Props> = ({
 
   const runSttOnBlob = useCallback(
     async (blob: Blob) => {
-      if (blob.size < 400) {
-        setVoiceError('No speech detected. Unmute and try again.');
-        setVoiceStateRef.current('Muted');
-        return;
-      }
       emitDock({ type: 'stt_pending' });
       setVoiceStateRef.current('Transcribing');
       try {
         const { text } = await transcribeAudio(blob);
         if (!text) {
-          emitDock({ type: 'stt_failed', reason: 'no_speech' });
-          setVoiceError('No speech detected. Unmute and try again.');
+          emitDock({ type: 'stt_failed', reason: 'stt_empty' });
+          setVoiceError(
+            'Colab returned an empty transcript—try a shorter clip or end and restart the session.',
+          );
           setVoiceStateRef.current('Muted');
           return;
         }
@@ -270,6 +269,17 @@ export const CaptureRail: React.FC<Props> = ({
         setVoiceStateRef.current('Reviewing');
         setMuted(true);
       } catch (err) {
+        if (err instanceof SttPrepareError) {
+          const reason = err.code === 'decode_failed' ? 'decode_failed' : 'no_speech';
+          emitDock({ type: 'stt_failed', reason });
+          const message =
+            err.code === 'decode_failed'
+              ? 'Could not read microphone audio; end session and start again.'
+              : 'No speech in that recording—unmute, speak, then mute to send.';
+          setVoiceError(message);
+          setVoiceStateRef.current('Muted');
+          return;
+        }
         const raw = err instanceof Error ? err.message : 'stt_error';
         const reason = raw === 'speech_disabled' ? 'speech_disabled' : 'stt_error';
         emitDock({ type: 'stt_failed', reason });
@@ -374,7 +384,8 @@ export const CaptureRail: React.FC<Props> = ({
   };
 
   const setMicMuted = async (micMuted: boolean) => {
-    if (!sessionActive) return;
+    if (!sessionActive || micBusyRef.current) return;
+    if (state === 'Transcribing') return;
     const ctx = contextForWorker(micMuted);
     onContext?.(ctx);
     setVoiceError(null);
@@ -384,6 +395,7 @@ export const CaptureRail: React.FC<Props> = ({
     onMuteToggle?.(micMuted);
 
     if (endingUtterance && micRef.current) {
+      micBusyRef.current = true;
       try {
         const blob = await micRef.current.stop();
         await runSttOnBlob(blob);
@@ -391,8 +403,11 @@ export const CaptureRail: React.FC<Props> = ({
         const message = err instanceof Error ? err.message : 'Could not capture audio';
         setVoiceError(message);
         setState('Muted');
+      } finally {
+        micBusyRef.current = false;
       }
     } else if (!micMuted) {
+      micBusyRef.current = true;
       try {
         if (!micRef.current) micRef.current = new MicCaptureSession();
         await micRef.current.start();
@@ -401,6 +416,8 @@ export const CaptureRail: React.FC<Props> = ({
         setVoiceError(message);
         setMuted(true);
         setState('Muted');
+      } finally {
+        micBusyRef.current = false;
       }
     }
   };
@@ -608,7 +625,12 @@ function MotionButtons({
     <div className="flex flex-col gap-2">
       <button
         type="button"
-        disabled={connecting || state === 'Processing' || state === 'Streaming'}
+        disabled={
+          connecting ||
+          state === 'Processing' ||
+          state === 'Streaming' ||
+          state === 'Transcribing'
+        }
         onClick={onToggleMute}
         className={`flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-white transition disabled:opacity-60 ${
           live

@@ -15,9 +15,13 @@ Run: uvicorn speech_sidecar:app --host 127.0.0.1 --port 7861
 
 from __future__ import annotations
 
+import logging
 import os
+import subprocess
 import tempfile
 from typing import Literal
+
+_log = logging.getLogger(__name__)
 
 from fastapi import FastAPI, File, UploadFile
 from fastapi.responses import JSONResponse, Response
@@ -101,6 +105,46 @@ async def _synthesize_tts(text: str, voice: str, speed: float) -> bytes:
     return _mp3_bytes_to_wav(bytes(mp3))
 
 
+def _prepare_whisper_input(data: bytes, suffix: str) -> tuple[str, list[str]]:
+    """Write upload to disk; normalize WebM to 16 kHz mono WAV when possible."""
+    if not suffix.startswith("."):
+        suffix = f".{suffix}"
+    cleanup: list[str] = []
+    with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
+        tmp.write(data)
+        in_path = tmp.name
+    cleanup.append(in_path)
+
+    if suffix != ".webm":
+        return in_path, cleanup
+
+    out_path = f"{in_path}.16k.wav"
+    proc = subprocess.run(
+        [
+            "ffmpeg",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-y",
+            "-i",
+            in_path,
+            "-ac",
+            "1",
+            "-ar",
+            "16000",
+            out_path,
+        ],
+        capture_output=True,
+        check=False,
+    )
+    if proc.returncode == 0 and os.path.isfile(out_path) and os.path.getsize(out_path) > 44:
+        cleanup.append(out_path)
+        return out_path, cleanup
+    if os.path.isfile(out_path):
+        os.unlink(out_path)
+    return in_path, cleanup
+
+
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok", "stt": STT_MODEL, "tts": "edge"}
@@ -112,10 +156,10 @@ async def transcribe(audio: UploadFile = File(...)) -> JSONResponse:  # noqa: B0
     suffix = ".wav"
     if audio.filename and "." in audio.filename:
         suffix = "." + audio.filename.rsplit(".", 1)[-1].lower()
-    with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
-        tmp.write(data)
-        path = tmp.name
+    path, cleanup_paths = _prepare_whisper_input(data, suffix)
     language = None
+    text = ""
+    whisper_input = os.path.basename(path)
     try:
         model = _get_whisper()
         segments, info = model.transcribe(
@@ -126,7 +170,18 @@ async def transcribe(audio: UploadFile = File(...)) -> JSONResponse:  # noqa: B0
         language = getattr(info, "language", None)
         text = " ".join(s.text.strip() for s in segments).strip()
     finally:
-        os.unlink(path)
+        for p in cleanup_paths:
+            try:
+                os.unlink(p)
+            except OSError:
+                pass
+    if not text and len(data) > 1000:
+        _log.warning(
+            "STT empty transcript (%d bytes, suffix=%s, whisper_input=%s)",
+            len(data),
+            suffix,
+            whisper_input,
+        )
     return JSONResponse({"text": text, "language": language})
 
 

@@ -40,4 +40,5 @@ Cancel turn: AbortController on stream + POST /api/conversation/turn/abort
 
 ## Follow-up
 
-Optional later pass: fold this changelog into `04-agent-orchestration.md` (deferred).
+- **Dock STT:** Voice rail captures **float32 PCM** via Web Audio (not MediaRecorder WebM), normalizes peak, and uploads **16 kHz mono WAV** before `POST /api/voice/stt/transcribe` (aligned with the old in-browser `voiceService` decode/normalize path, but STT stays on Colab). Colab `speech_sidecar` still ffmpeg-normalizes `.webm` fallbacks and logs empty transcripts on large inputs.
+- Optional later pass: fold this changelog into `04-agent-orchestration.md` (deferred).
