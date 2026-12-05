@@ -4,6 +4,8 @@
 **Project:** Me-Mex (`me-mex`)  
 **Scope:** Capture rail STT, backend inference split, Colab operator docs
 
+> **Superseded (same day):** Sections 4–5 below describe an intermediate dock path (client WAV / server ffmpeg / kwargs tuning) that was **removed**. **Current product:** raw WebM upload → [`local_stt.py`](../backend/app/services/local_stt.py) `transcribe(path, beam_size=1)` only. See [`docs/2811_changelog.md`](../docs/2811_changelog.md) follow-up (2025-12).
+
 ---
 
 ## 1. Executive summary

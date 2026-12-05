@@ -54,7 +54,6 @@ export function normalizePeakInPlace(samples: Float32Array, targetPeak = STT_NOR
     const a = Math.abs(samples[i]!);
     if (a > maxVal) maxVal = a;
   }
-  // Boosting silence/noise floor causes Whisper hallucinations ("thank you very much", "…").
   if (maxVal < MIN_NORMALIZE_PEAK) return;
   const scale = Math.min(targetPeak / maxVal, MAX_NORMALIZE_GAIN);
   for (let i = 0; i < samples.length; i++) {

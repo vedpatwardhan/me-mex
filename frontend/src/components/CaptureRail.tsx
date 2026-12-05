@@ -465,7 +465,7 @@ export const CaptureRail: React.FC<Props> = ({
           </span>
           <div>
             <h2 className="text-sm font-semibold tracking-tight">Voice rail</h2>
-            <p className="text-[11px] text-slate-500">Colab STT · text replies in dock</p>
+            <p className="text-[11px] text-slate-500">Local STT · text replies in dock</p>
           </div>
         </div>
       </header>

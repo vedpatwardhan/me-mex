@@ -113,7 +113,7 @@ me-mex/
   colab/                # vLLM + inference gateway + reranker
 ```
 
-**Voice STT prerequisites (local):** `brew install ffmpeg`, `uv sync` (installs `faster-whisper`; pins **PyAV 12–18** — faster-whisper 1.2.1 is incompatible with PyAV 19+).
+**Voice STT prerequisites (local):** `uv sync` from repo root (`faster-whisper`; pin **PyAV 12–18** in `pyproject.toml`). Dock uploads **raw WebM** from MediaRecorder; faster-whisper decodes via PyAV. Optional: `WHISPER_MODEL=tiny` if `base.en` misbehaves on your mic.
 
 | Path / API | Meaning |
 |------------|---------|
@@ -159,10 +159,9 @@ flowchart TB
 ## Local dev stack
 
 1. **MongoDB** — `mongodb://localhost:27017`. Wipe: `./scripts/reset-workspace.sh -y` then restart backend.
-2. **ffmpeg** — `brew install ffmpeg` (for WebM → WAV in local STT).
-3. **Colab** — [colab/RUNBOOK.md](./colab/RUNBOOK.md) tmux stack (vLLM + gateway + tunnel; no speech sidecar).
-4. **Backend** — `uv sync` then `./scripts/dev-stack.sh` or `uv run uvicorn main:app --app-dir backend --reload --port 8000`
-5. **Frontend** — `cd frontend && npm install && npm run dev` (`VITE_API_BASE_URL=http://127.0.0.1:8000`).
+2. **Colab** — [colab/RUNBOOK.md](./colab/RUNBOOK.md) tmux stack (vLLM + gateway + tunnel; no speech sidecar).
+3. **Backend** — `uv sync` then `./scripts/dev-stack.sh` or `uv run uvicorn main:app --app-dir backend --reload --port 8000`
+4. **Frontend** — `cd frontend && npm install && npm run dev` (`VITE_API_BASE_URL=http://127.0.0.1:8000`).
 
 **Voice path:** browser mic → `POST /api/voice/stt/transcribe` (local) → review → `POST /api/conversation/turn/stream` → Colab LLM tokens in dock.
 

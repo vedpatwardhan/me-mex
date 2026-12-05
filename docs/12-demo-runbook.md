@@ -293,7 +293,7 @@ If REST works but voice fails, focus debugging on LiveKit + `voice_worker.log` b
 
 | Symptom | Likely cause | Where to look |
 |---------|--------------|---------------|
-| No STT / empty utterance | Muted too soon or local STT/ffmpeg/model issue | `backend.log`; `brew install ffmpeg`; first STT downloads Whisper; unmute → speak → mute |
+| No STT / empty utterance | Muted too soon or model/mic issue | `backend.log`; network tab shows `utterance.webm`; try `WHISPER_MODEL=tiny`; unmute → speak → mute |
 | Long monologue cut off | `VOICE_MAX_UTTERANCE_MS` (default **60s**) — Silero drops audio after cap | Voice rail **segment timer** turns amber ~85%, red at cap — **mute & unmute** for the next clip; optional `VOICE_MAX_UTTERANCE_MS` in `voice_worker/.env` |
 | Dock never streams | Worker ↔ backend SSE | `voice_worker.log` (`turn_bridge`), `backend.log` |
 | Rerank / retrieval errors | Gateway `decision/score` | `gateway.log`; run `-m vllm` test |

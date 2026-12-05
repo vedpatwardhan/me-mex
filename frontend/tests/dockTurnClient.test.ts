@@ -15,13 +15,17 @@ describe('transcribeAudio', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
 
-    const blob = new Blob([new Uint8Array([1, 2, 3])], { type: 'audio/webm' });
-    const result = await transcribeAudio(blob);
+    const webm = new Blob([new Uint8Array([1, 2, 3])], { type: 'audio/webm' });
+    const result = await transcribeAudio(webm);
 
     expect(result.text).toBe('hello there');
     expect(result.sttSource).toBe('local');
     expect(fetchMock).toHaveBeenCalledOnce();
     const url = String(fetchMock.mock.calls[0]![0]);
     expect(url).toContain('/api/voice/stt/transcribe');
+    const form = fetchMock.mock.calls[0]![1]?.body as FormData;
+    const uploaded = form.get('audio') as Blob;
+    expect(uploaded).toBeInstanceOf(Blob);
+    expect(uploaded.type).toBe('audio/webm');
   });
 });

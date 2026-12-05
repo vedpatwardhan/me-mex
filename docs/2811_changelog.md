@@ -39,7 +39,9 @@ Cancel turn: AbortController on stream + POST /api/conversation/turn/abort
 - **Removed:** `pytest.mark.livekit`, `voice_worker/tests/`, Colab speech sidecar from product path
 - **Kept:** `dock_turn_plane`, `test_conversation_turn_stream.py`, `dockStreamReducer.test.ts`, `test_voice_stt_route.py`
 
-## Follow-up (2026-12)
+## Follow-up (2025-12)
 
-- **Dock STT:** [`utteranceRecorder.ts`](../frontend/src/services/utteranceRecorder.ts) + [`local_stt.py`](../backend/app/services/local_stt.py) — WebM upload, ffmpeg + `base.en` int8 on dev machine; session starts **muted**; unmute to record.
+- **Dock STT (canonical):** [`utteranceRecorder.ts`](../frontend/src/services/utteranceRecorder.ts) → raw **WebM** → [`local_stt.py`](../backend/app/services/local_stt.py) (`faster-whisper`, `transcribe(path, beam_size=1)` defaults). No client WAV re-encode, no server ffmpeg subprocess, no Colab STT.
+- Session starts **muted**; unmute while Listening → speak → mute → review → send.
+- Troubleshooting empty STT: set `WHISPER_MODEL=tiny` in backend env; see [README.md](../README.md).
 - Optional later pass: fold this changelog into `04-agent-orchestration.md` (deferred).

@@ -354,7 +354,7 @@ Expect `relevance_probs` with keys `a` and `b`, probabilities summing ≈ 1.
 
 ### Voice STT (Mac backend)
 
-Colab does **not** host STT/TTS. On the Mac: `brew install ffmpeg`, `uv sync`, dev stack up, then `POST http://127.0.0.1:8000/api/voice/stt/transcribe` with multipart `audio` (WebM from the UI is fine). See [README.md](../README.md) smoke table.
+Colab does **not** host STT/TTS. On the Mac: `uv sync`, dev stack up, then `POST http://127.0.0.1:8000/api/voice/stt/transcribe` with multipart `audio` (WebM from the UI). See [README.md](../README.md) smoke table.
 
 ### Backend (Mac)
 

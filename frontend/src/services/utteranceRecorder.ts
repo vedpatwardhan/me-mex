@@ -4,9 +4,7 @@
  * Not shared with LeftRail voiceService.
  */
 
-import { STT_MIC_AUDIO_CONSTRAINTS } from '../utils/micConstraints';
-
-/** Omit timeslice so stop() yields one WebM cluster (more reliable decode/ffmpeg). */
+/** Omit timeslice so stop() yields one WebM cluster on mute. */
 
 function pickMimeType(): string | undefined {
   if (MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) {
@@ -30,7 +28,7 @@ export class UtteranceRecorder {
   async start(): Promise<void> {
     this.dispose();
     this.stream = await navigator.mediaDevices.getUserMedia({
-      audio: STT_MIC_AUDIO_CONSTRAINTS,
+      audio: true,
     });
     const track = this.stream.getAudioTracks()[0];
     if (import.meta.env.DEV && track) {

@@ -122,7 +122,7 @@ Until then, `query_nodes_by_embedding` may remain a stub; keyword search remains
 ```
 Browser mic (CaptureRail)
   → MediaRecorder WebM
-  → POST /api/voice/stt/transcribe (local faster-whisper, CPU int8, ffmpeg for WebM)
+  → POST /api/voice/stt/transcribe (raw WebM; local faster-whisper, CPU int8)
   → review transcript → POST /api/conversation/turn/stream
   → Colab vLLM dialogue tokens in dock (text only)
 ```
