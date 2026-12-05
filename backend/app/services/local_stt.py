@@ -6,6 +6,7 @@ import asyncio
 import logging
 import os
 import tempfile
+import time
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +16,10 @@ STT_MODEL = os.getenv("WHISPER_MODEL", "base.en")
 STT_DEVICE = os.getenv("WHISPER_DEVICE", "cpu")
 STT_COMPUTE = os.getenv("WHISPER_COMPUTE", "int8")
 STT_BEAM_SIZE = max(1, int(os.getenv("WHISPER_BEAM_SIZE", "1")))
+# Opt-in: set WHISPER_STT_SAVE_DIR (e.g. .dev-stack/stt-captures) to keep uploads for debugging.
+STT_SAVE_DIR = os.getenv("WHISPER_STT_SAVE_DIR", "").strip()
+# Peak-normalize decoded mic audio below this (browser WebM can decode very quiet).
+STT_NORM_BELOW_PEAK = float(os.getenv("WHISPER_STT_NORM_BELOW_PEAK", "0.15"))
 
 _whisper_model = None
 _load_error: str | None = None
@@ -44,8 +49,33 @@ def _get_whisper():
         ) from exc
 
 
+def _maybe_save_upload(data: bytes, suffix: str) -> Path | None:
+    if not STT_SAVE_DIR:
+        return None
+    out_dir = Path(STT_SAVE_DIR).expanduser()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    out_path = out_dir / f"utterance-{int(time.time() * 1000)}{suffix}"
+    out_path.write_bytes(data)
+    _log.info("STT debug save %s (%d bytes)", out_path, len(data))
+    return out_path
+
+
+def _prepare_waveform(tmp_path: str):
+    import numpy as np
+    from faster_whisper import decode_audio
+
+    audio = decode_audio(tmp_path)
+    peak = float(np.max(np.abs(audio))) if audio.size else 0.0
+    rms = float(np.sqrt(np.mean(audio.astype(np.float64) ** 2))) if audio.size else 0.0
+    if 0.0 < peak < STT_NORM_BELOW_PEAK:
+        audio = (audio * (0.95 / peak)).astype(np.float32)
+        peak = float(np.max(np.abs(audio)))
+    return audio, peak, rms
+
+
 def _transcribe_sync(data: bytes, filename: str) -> dict[str, Any]:
     suffix = Path(filename or "utterance.webm").suffix or ".webm"
+    _maybe_save_upload(data, suffix)
     with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
         tmp.write(data)
         tmp_path = tmp.name
@@ -53,9 +83,12 @@ def _transcribe_sync(data: bytes, filename: str) -> dict[str, Any]:
     language = None
     text = ""
     duration_sec = -1.0
+    peak = 0.0
+    rms = 0.0
     try:
+        audio, peak, rms = _prepare_waveform(tmp_path)
         model = _get_whisper()
-        segments, info = model.transcribe(tmp_path, beam_size=STT_BEAM_SIZE)
+        segments, info = model.transcribe(audio, beam_size=STT_BEAM_SIZE)
         language = getattr(info, "language", None)
         duration_sec = getattr(info, "duration", -1.0) or -1.0
         text = " ".join(seg.text.strip() for seg in segments).strip()
@@ -64,11 +97,13 @@ def _transcribe_sync(data: bytes, filename: str) -> dict[str, Any]:
 
     if not text and len(data) > 1000:
         _log.warning(
-            "STT empty transcript (%d bytes, suffix=%s, duration=%.2fs, lang=%s)",
+            "STT empty transcript (%d bytes, suffix=%s, duration=%.2fs, lang=%s, peak=%.4f, rms=%.4f)",
             len(data),
             suffix,
             duration_sec,
             language,
+            peak,
+            rms,
         )
     return {"text": text, "language": language}
 
