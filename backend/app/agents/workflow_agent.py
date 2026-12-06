@@ -51,7 +51,7 @@ def run_workflow_agent(
             "label": label,
             "approval_id": str(approval_id),
         }
-    elif status == "done" and worker != "project_scope":
+    elif status == "done":
         proactive_meta = {
             "kind": "complete",
             "worker": worker,

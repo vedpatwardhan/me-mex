@@ -11,6 +11,7 @@ from app.agents import job_runtime
 from app.agents.briefing import SessionBriefing
 from app.agents.context_preprocessor import project_scope_complete
 from app.agents.conversation_utterance import (
+    EMERGENCY_FALLBACK,
     UtteranceIntent,
     build_conversation_turn,
     invoke_conversation_utterance,
@@ -330,6 +331,58 @@ def _gist_followup_utterance(
     )
 
 
+def _should_worker_completion_followup(job: dict[str, Any], worker_output: dict[str, Any]) -> bool:
+    if job.get("status") != "done":
+        return False
+    if worker_output.get("error"):
+        return False
+    worker = str(job.get("worker") or job.get("kind") or "")
+    if worker in {"gist", "conversation", "job_control"}:
+        return False
+    if worker_output.get("scope_committed"):
+        return True
+    return bool(worker_output.get("graph_write"))
+
+
+def _worker_completion_followup_utterance(
+    *,
+    project_id: str,
+    thread_id: str,
+    job: dict[str, Any],
+    worker_output: dict[str, Any],
+) -> str:
+    worker = str(job.get("worker") or job.get("kind") or "task")
+    if worker == "project_scope" and worker_output.get("scope_committed"):
+        return (
+            "Your project scope is saved. "
+            "Share a paper or link when you want to start building the knowledge graph."
+        )
+    if worker == "intradoc" and worker_output.get("graph_write"):
+        return (
+            "The deep read finished and the intra-doc graph was committed. "
+            "Revert the turn if you want to undo it."
+        )
+    if worker == "link" and worker_output.get("graph_write"):
+        return "Link placement is on the graph now. Revert the turn if you want to undo it."
+    facts: dict[str, Any] = {
+        "worker": worker,
+        "label": job.get("label"),
+        "job_id": job.get("job_id"),
+        "graph_committed": bool(worker_output.get("graph_write")),
+        "scope_committed": bool(worker_output.get("scope_committed")),
+    }
+    line = _observer_conversation_line(
+        project_id=project_id,
+        thread_id=thread_id,
+        intent=UtteranceIntent.PROACTIVE_COMPLETE,
+        utterance_facts=facts,
+    )
+    if line and line != EMERGENCY_FALLBACK:
+        return line
+    label = str(job.get("label") or worker).strip() or "Background job"
+    return f"{label} finished. Check the dock for details."
+
+
 def _proactive_utterance(
     *,
     project_id: str,
@@ -361,9 +414,10 @@ def observer_ingest_job(
     jid = job.get("job_id")
     snippet = (worker_output.get("reply") or "")[:400]
     wa = run_workflow_agent(job=job, worker_output=worker_output)
-    gist_followup = None
+    assistant_followup: str | None = None
+    worker_name = str(job.get("worker") or job.get("kind") or "")
     if (
-        (job.get("worker") or job.get("kind")) == "gist"
+        worker_name == "gist"
         and job.get("status") in {"done", "awaiting_approval"}
         and (
             worker_output.get("source_summary")
@@ -371,7 +425,14 @@ def observer_ingest_job(
             or worker_output.get("error")
         )
     ):
-        gist_followup = _gist_followup_utterance(
+        assistant_followup = _gist_followup_utterance(
+            project_id=project_id,
+            thread_id=thread_id,
+            job=job,
+            worker_output=worker_output,
+        )
+    elif _should_worker_completion_followup(job, worker_output):
+        assistant_followup = _worker_completion_followup_utterance(
             project_id=project_id,
             thread_id=thread_id,
             job=job,
@@ -388,8 +449,8 @@ def observer_ingest_job(
             state["last_worker_result_snippet"] = snippet
         state["recommendation_cards"] = wa.get("recommendation_cards") or []
         state["proactive_script"] = wa.get("proactive_script") or ""
-        if gist_followup:
-            state["last_worker_result_snippet"] = gist_followup[:400]
+        if assistant_followup:
+            state["last_worker_result_snippet"] = assistant_followup[:400]
 
     if job.get("status") == "done" and worker_output.get("graph_write"):
         record_recent_graph_change(
@@ -405,26 +466,25 @@ def observer_ingest_job(
         thread_id,
         {"type": "job_update", "job": job, "source": "observer"},
     )
-    if gist_followup:
-        append_transcript_turn(thread_id, role="assistant", text=gist_followup)
+    if assistant_followup:
+        append_transcript_turn(thread_id, role="assistant", text=assistant_followup)
         publish_session_event(
             thread_id,
             {
                 "type": "assistant_followup",
                 "job_id": jid,
-                "worker": "gist",
-                "text": gist_followup,
+                "worker": worker_name,
+                "text": assistant_followup,
             },
         )
     proactive_meta = wa.get("proactive_meta")
-    worker = job.get("worker") or job.get("kind") or ""
     should_proactive = bool(proactive_meta) and (
         (
             job.get("status") == "awaiting_approval"
             and (worker_output.get("approval_id") or job.get("approval_id"))
-            and not gist_followup
+            and not assistant_followup
         )
-        or (job.get("status") == "done" and worker != "project_scope" and not gist_followup)
+        or (job.get("status") == "done" and not assistant_followup)
     )
     if should_proactive:
         proactive = _proactive_utterance(
