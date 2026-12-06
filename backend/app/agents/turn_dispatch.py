@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+from app.agents.job_chain_resolve import link_route_awaits_predecessor_root
 from app.errors import NotFoundError
 from app.llm.schemas import WorkerRoute
 
@@ -168,19 +169,28 @@ def _build_link_target_ids(
             target_ids.append(str(decision.root_id))
     for target_id in decision.target_ids or []:
         node_id = str(target_id)
+        if not node_id or node_id == root_id:
+            continue
         node = candidates.get(node_id)
-        if node and node_id != root_id and node.get("node_kind") not in {"CONCEPT_I", "ROOT"}:
+        if node and node.get("node_kind") in {"CONCEPT_I", "ROOT"}:
+            continue
+        if node_id not in target_ids:
             target_ids.append(node_id)
 
     if decision.target_id:
         target_id = str(decision.target_id)
-        node = candidates.get(target_id)
-        if node and target_id != root_id and node.get("node_kind") != "CONCEPT_I":
-            target_ids.append(target_id)
+        if target_id and target_id != root_id and target_id not in target_ids:
+            node = candidates.get(target_id)
+            if not node or node.get("node_kind") != "CONCEPT_I":
+                target_ids.append(target_id)
 
     for node_id in selected_ids:
+        if not node_id or node_id == root_id or node_id in target_ids:
+            continue
         node = candidates.get(node_id)
-        if node and node_id != root_id and node.get("node_kind") != "CONCEPT_I":
+        if node and node.get("node_kind") == "CONCEPT_I":
+            continue
+        if node:
             target_ids.append(node_id)
     return list(dict.fromkeys(target_ids))
 
@@ -225,6 +235,15 @@ def normalize_link_decision(
 
     if root_id:
         return decision.model_copy(update={"root_id": root_id, "target_ids": target_ids})
+
+    if link_route_awaits_predecessor_root(decision) and target_ids:
+        return decision.model_copy(
+            update={
+                "root_id": None,
+                "target_ids": target_ids,
+                "dispatch": decision.dispatch,
+            }
+        )
 
     clarification = _link_clarification_message(candidates, current_source, [])
     return decision.model_copy(

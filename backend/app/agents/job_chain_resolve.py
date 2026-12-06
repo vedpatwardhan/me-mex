@@ -6,34 +6,15 @@ from typing import Any
 
 from app.llm.schemas import WorkerRoute
 
-_CHAIN_PHRASES = (
-    "when done",
-    "once done",
-    "when it finishes",
-    "when that finishes",
-    "after it completes",
-    "after the gist",
-    "after gist",
-    "when the gist",
-)
-
 
 def _open_jobs(jobs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     open_statuses = {"running", "paused", "pending", "awaiting_approval"}
     return [j for j in jobs if j.get("status") in open_statuses]
 
 
-def infer_blockers_from_utterance(
-    effective_text: str,
-    jobs: list[dict[str, Any]],
-) -> list[str]:
-    lower = (effective_text or "").casefold()
-    if not any(phrase in lower for phrase in _CHAIN_PHRASES):
-        return []
-    active = [j for j in _open_jobs(jobs) if j.get("status") in {"running", "paused"}]
-    if len(active) == 1:
-        return [str(active[0]["job_id"])]
-    return []
+def link_route_awaits_predecessor_root(route: WorkerRoute) -> bool:
+    """True when ROOT may be filled from a chained / blocked predecessor (e.g. gist commit)."""
+    return bool(route.defer or route.after_job_ids or route.after_affinity_keys)
 
 
 def resolve_blocked_by_job_ids(
@@ -56,8 +37,6 @@ def resolve_blocked_by_job_ids(
                 break
     if fallback_job_id:
         blockers.append(str(fallback_job_id))
-    inferred = infer_blockers_from_utterance(effective_text, jobs)
-    blockers.extend(inferred)
     seen: set[str] = set()
     ordered: list[str] = []
     for jid in blockers:

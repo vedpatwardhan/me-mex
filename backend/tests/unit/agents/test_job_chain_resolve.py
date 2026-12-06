@@ -1,15 +1,26 @@
 from app.agents.job_chain_resolve import (
-    infer_blockers_from_utterance,
+    link_route_awaits_predecessor_root,
     resolve_blocked_by_job_ids,
     should_create_pending_job,
 )
 from app.llm.schemas import WorkerRoute
 
 
-def test_infer_blockers_single_running_gist():
-    jobs = [{"job_id": "j1", "status": "running", "worker": "gist"}]
-    ids = infer_blockers_from_utterance("link this after the gist finishes", jobs)
-    assert ids == ["j1"]
+def test_link_route_awaits_predecessor_root():
+    assert link_route_awaits_predecessor_root(
+        WorkerRoute(worker="link", intent="link", dispatch=True, defer=True)
+    )
+    assert link_route_awaits_predecessor_root(
+        WorkerRoute(
+            worker="link",
+            intent="link",
+            dispatch=True,
+            after_job_ids=["job_1"],
+        )
+    )
+    assert not link_route_awaits_predecessor_root(
+        WorkerRoute(worker="link", intent="link", dispatch=True)
+    )
 
 
 def test_resolve_after_affinity_by_worker_name():

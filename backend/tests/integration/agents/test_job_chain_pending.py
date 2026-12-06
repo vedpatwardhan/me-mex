@@ -8,7 +8,7 @@ import time
 import pytest
 from app.agents import conversation_turn as conversation_turn_mod
 from app.agents import job_runtime, workers
-from app.llm.schemas import WorkerRoute
+from app.llm.schemas import DispatchTask, WorkerRoute
 from app.services.checkpoints import JsonCheckpointStore
 from tests.sse_util import iter_sse_data
 
@@ -94,6 +94,10 @@ def test_dock_turn_creates_pending_link_while_gist_running(
                 "active_project_id": project_scoped.id,
                 "project_id": project_scoped.id,
                 "custom_fields": {"root_id": "root_chain_src"},
+                "graph_candidates": [
+                    {"id": "root_chain_src", "title": "Paper", "node_kind": "ROOT"},
+                    {"id": "hub_chain_dst", "title": "Hub", "node_kind": "CONCEPT_M"},
+                ],
             },
         },
     )
@@ -148,6 +152,7 @@ def test_pending_link_auto_starts_when_gist_finishes(
         "link_place_worker",
         lambda _ctx, _context: {"reply": "placement ok", "graph_write": False},
     )
+    monkeypatch.setattr(session_plane, "observer_ingest_job", lambda *_a, **_k: None)
 
     pending = job_runtime.create_pending_job(
         thread_id=thread_id,
@@ -202,3 +207,200 @@ def test_pending_link_auto_starts_when_gist_finishes(
 
     # Ensure scheduler used the patched link worker (not a live gateway call).
     assert gist["worker"] == "gist"
+
+
+@pytest.mark.xdist_group(name="job_chain_pending")
+def test_same_turn_dispatch_tasks_creates_running_gist_and_pending_link(
+    client, project_scoped, tmpdir_checkpoint, monkeypatch
+):
+    """Ingest + link in one turn via supervisor dispatch_tasks (no utterance heuristics)."""
+    from app.agents import session_plane
+
+    monkeypatch.setattr(
+        session_plane,
+        "_checkpoint",
+        JsonCheckpointStore(str(tmpdir_checkpoint)),
+    )
+
+    thread_id = "chain-same-turn-gist-link"
+    paper = "https://arxiv.org/pdf/2610.38568"
+
+    async def fake_resolve_turn_route_async(**_kwargs):
+        return (
+            WorkerRoute(
+                worker="conversation",
+                intent="conversation",
+                dispatch=False,
+                multi_action=True,
+                dispatch_tasks=[
+                    DispatchTask(
+                        worker="gist",
+                        intent="source_summary",
+                        dispatch=True,
+                        source_field="paper",
+                        source_reference=paper,
+                    ),
+                    DispatchTask(
+                        worker="link",
+                        intent="link",
+                        dispatch=True,
+                        target_ids=["genesis_global"],
+                    ),
+                ],
+            ),
+            f"summary and link\npaper={paper}",
+            False,
+        )
+
+    async def fake_astream_conversation_utterance(*_args, **_kwargs):
+        yield "Queued gist and link."
+
+    orig_dispatch = job_runtime.dispatch_background_worker
+
+    def stub_dispatch_background_worker(*, worker_kind, **kwargs):
+        if worker_kind != "gist":
+            return orig_dispatch(worker_kind=worker_kind, **kwargs)
+        job_id = job_runtime.new_job_id()
+        record = job_runtime._new_job_record(
+            job_id,
+            worker_kind,
+            kwargs["thread_id"],
+            kwargs.get("project_id") or kwargs["ctx"].project_id,
+            kwargs.get("text") or "",
+            kwargs.get("plan").affinity_key if kwargs.get("plan") else f"gist:{project_scoped.id}",
+        )
+        with job_runtime._registry_lock:
+            job_runtime._jobs[job_id] = record
+            job_runtime._by_thread.setdefault(kwargs["thread_id"], []).append(job_id)
+        return record
+
+    monkeypatch.setattr(
+        conversation_turn_mod,
+        "resolve_turn_route_async",
+        fake_resolve_turn_route_async,
+    )
+    monkeypatch.setattr(
+        conversation_turn_mod,
+        "astream_conversation_utterance",
+        fake_astream_conversation_utterance,
+    )
+    monkeypatch.setattr(
+        job_runtime,
+        "dispatch_background_worker",
+        stub_dispatch_background_worker,
+    )
+
+    response = client.post(
+        "/api/conversation/turn/stream",
+        json={
+            "text": "Summarize this paper and connect it to Genesis.",
+            "thread_id": thread_id,
+            "context_json": {
+                "dock_turn": True,
+                "active_project_id": project_scoped.id,
+                "project_id": project_scoped.id,
+                "custom_fields": {"paper": paper},
+                "graph_candidates": [
+                    {"id": "genesis_global", "title": "Genesis", "node_kind": "CONCEPT_M"},
+                ],
+            },
+        },
+    )
+    assert response.status_code == 200
+    chunks = list(iter_sse_data(response))
+    pending_custom = [
+        c for c in chunks if c.get("type") == "custom" and c.get("source") == "pending"
+    ]
+    assert len(pending_custom) == 1
+    pending_job = pending_custom[0]["job"]
+    assert pending_job["worker"] == "link"
+    assert pending_job["status"] == "pending"
+    running = [j for j in job_runtime.list_open_jobs(thread_id) if j.get("worker") == "gist"]
+    assert len(running) == 1
+    assert running[0]["status"] == "running"
+    assert running[0]["job_id"] in (pending_job.get("blocked_by_job_ids") or [])
+
+
+@pytest.mark.xdist_group(name="job_chain_pending")
+def test_follow_up_link_after_running_gist_creates_pending_without_paper_root(
+    client, project_scoped, tmpdir_checkpoint, monkeypatch
+):
+    """Second turn: link + after_job_ids while gist has not committed ROOT yet."""
+    from app.agents import session_plane
+
+    monkeypatch.setattr(
+        session_plane,
+        "_checkpoint",
+        JsonCheckpointStore(str(tmpdir_checkpoint)),
+    )
+
+    thread_id = "chain-follow-up-genesis"
+    paper = "https://arxiv.org/pdf/2610.38568"
+    gist = _seed_running_gist(thread_id=thread_id, project_id=project_scoped.id)
+    gist_id = gist["job_id"]
+
+    async def fake_resolve_turn_route_async(**_kwargs):
+        return (
+            WorkerRoute(
+                worker="link",
+                intent="link",
+                dispatch=True,
+                source_field="paper",
+                source_reference=paper,
+                root_id="genesis_global",
+                target_ids=["genesis_global"],
+                after_job_ids=[gist_id],
+            ),
+            f"connect to Genesis\npaper={paper}",
+            False,
+        )
+
+    async def fake_astream_conversation_utterance(*_args, **_kwargs):
+        yield "Link queued after gist."
+
+    monkeypatch.setattr(
+        conversation_turn_mod,
+        "resolve_turn_route_async",
+        fake_resolve_turn_route_async,
+    )
+    monkeypatch.setattr(
+        conversation_turn_mod,
+        "astream_conversation_utterance",
+        fake_astream_conversation_utterance,
+    )
+
+    response = client.post(
+        "/api/conversation/turn/stream",
+        json={
+            "text": "Connect this paper to the Genesis node.",
+            "thread_id": thread_id,
+            "context_json": {
+                "dock_turn": True,
+                "active_project_id": project_scoped.id,
+                "project_id": project_scoped.id,
+                "custom_fields": {"paper": paper},
+                "graph_candidates": [
+                    {"id": "genesis_global", "title": "Genesis", "node_kind": "CONCEPT_M"},
+                ],
+                "routing_memory": {
+                    "current_source": {
+                        "worker": "gist",
+                        "source_url": paper,
+                        "title": "A-RSI",
+                        "root_id": "",
+                    },
+                },
+            },
+        },
+    )
+    assert response.status_code == 200
+    chunks = list(iter_sse_data(response))
+    pending_custom = [
+        c for c in chunks if c.get("type") == "custom" and c.get("source") == "pending"
+    ]
+    assert len(pending_custom) == 1
+    pending_job = pending_custom[0]["job"]
+    assert pending_job["worker"] == "link"
+    assert gist_id in (pending_job.get("blocked_by_job_ids") or [])
+    end = next(c for c in chunks if c.get("type") == "turn_end")
+    assert end.get("dispatched") is True

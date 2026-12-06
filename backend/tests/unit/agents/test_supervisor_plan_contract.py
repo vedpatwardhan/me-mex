@@ -87,6 +87,30 @@ def test_should_append_reply_only_with_tasks_and_executable():
     assert should_append_supervisor_reply(clarify_only, had_executable_tasks=True) is False
 
 
+def test_structural_multi_action_expansion_builds_gist_and_link_tasks():
+    from app.agents.supervisor_plan_contract import structural_multi_action_dispatch_expansion
+
+    decision = WorkerRoute(
+        worker="gist",
+        intent="source_summary",
+        dispatch=True,
+        multi_action=True,
+        source_field="paper",
+        source_reference="https://arxiv.org/pdf/2610.38568",
+        target_ids=["genesis_global"],
+    )
+    ctx = {
+        "graph_candidates": [
+            {"id": "genesis_global", "title": "Genesis", "node_kind": "CONCEPT_M"},
+        ],
+    }
+    out = structural_multi_action_dispatch_expansion(decision, ctx)
+    assert len(out.dispatch_tasks) == 2
+    assert out.dispatch_tasks[0].worker == "gist"
+    assert out.dispatch_tasks[1].worker == "link"
+    assert out.dispatch_tasks[1].target_ids == ["genesis_global"]
+
+
 def test_structural_multi_url_fallback_builds_three_tasks():
     from app.agents.supervisor_plan_contract import structural_multi_url_dispatch_fallback
 

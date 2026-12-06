@@ -47,6 +47,7 @@ from app.agents.turn_journal import (
 from app.agents.worker_registry import worker_handler
 from app.config import settings
 from app.db import ToolContext, get_store
+from app.llm.schemas import WorkerRoute
 
 _log = logging.getLogger("memex.v2.dock_turn")
 
@@ -259,7 +260,21 @@ async def astream_conversation_turn(
             yield ev
         return
 
-    dispatch_decisions = expanded.decisions
+    dispatch_decisions: list[WorkerRoute] = []
+    from app.agents.turn_dispatch import normalize_link_decision
+
+    for sub in expanded.decisions:
+        if sub.worker == "link" and sub.intent == "link":
+            sub = normalize_link_decision(sub, routing_context, utterance=effective_text)
+            if sub.source_error == "link_resolution":
+                async for ev in clarify_and_end(
+                    error_code="link_resolution",
+                    detail={"message": str(sub.content or "")},
+                    route="link_clarification",
+                ):
+                    yield ev
+                return
+        dispatch_decisions.append(sub)
     from app.agents.workers import job_control_worker
 
     job_control_results: list[dict[str, Any]] = []

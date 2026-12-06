@@ -259,6 +259,91 @@ def structural_multi_url_dispatch_fallback(
     )
 
 
+def structural_multi_action_dispatch_expansion(
+    decision: WorkerRoute,
+    context: dict[str, Any] | None,
+) -> WorkerRoute:
+    """When multi_action is set but dispatch_tasks is empty, expand from structured route fields."""
+    if decision.dispatch_tasks:
+        return decision
+    if not decision.multi_action:
+        return decision
+
+    candidates = {
+        str(node.get("id")): node
+        for node in ((context or {}).get("graph_candidates") or [])
+        if node.get("id")
+    }
+
+    def link_target_ids() -> list[str]:
+        targets: list[str] = []
+        for raw_id in decision.target_ids or []:
+            node_id = str(raw_id)
+            if node_id not in targets:
+                targets.append(node_id)
+        if decision.target_id:
+            node_id = str(decision.target_id)
+            if node_id not in targets:
+                targets.append(node_id)
+        misplaced = decision.root_id
+        if misplaced:
+            node = candidates.get(str(misplaced))
+            if node and node.get("node_kind") not in {"ROOT", "CONCEPT_I"}:
+                node_id = str(misplaced)
+                if node_id not in targets:
+                    targets.append(node_id)
+        return targets
+
+    tasks: list[DispatchTask] = []
+    if decision.worker in {"gist", "intradoc"} and decision.dispatch:
+        tasks.append(
+            DispatchTask(
+                worker=decision.worker,
+                intent=decision.intent,
+                dispatch=True,
+                source_field=decision.source_field,
+                source_reference=decision.source_reference,
+                title=decision.title,
+                content=decision.content,
+            )
+        )
+        targets = link_target_ids()
+        link_root: str | None = None
+        if (
+            decision.root_id
+            and candidates.get(str(decision.root_id), {}).get("node_kind") == "ROOT"
+        ):
+            link_root = str(decision.root_id)
+        if targets:
+            tasks.append(
+                DispatchTask(
+                    worker="link",
+                    intent="link",
+                    dispatch=True,
+                    root_id=link_root,
+                    target_ids=targets,
+                    defer=decision.defer,
+                    after_job_ids=list(decision.after_job_ids or []) or None,
+                    after_affinity_keys=list(decision.after_affinity_keys or []) or None,
+                )
+            )
+
+    if len(tasks) < 2:
+        return decision
+
+    return decision.model_copy(
+        update={
+            "worker": "conversation",
+            "intent": "conversation",
+            "dispatch": False,
+            "dispatch_tasks": tasks,
+            "multi_action": True,
+            "reply": decision.reply,
+            "source_error": None,
+        }
+    )
+
+
 def should_append_supervisor_reply(decision: WorkerRoute, *, had_executable_tasks: bool) -> bool:
     """Narrow clarify only when tasks were dispatched and reply supplements partial plan."""
     if not had_executable_tasks or not decision.reply:

@@ -122,6 +122,43 @@ def test_link_does_not_fall_back_to_an_older_root_for_unrooted_current_source():
 
 
 @pytest.mark.dock_turn_plane
+def test_link_defers_root_resolution_when_blocked_after_running_gist():
+    """Follow-up link while gist runs: after_job_ids, no paper ROOT yet."""
+    gist_job_id = "job_b653b88ba179"
+    decision = WorkerRoute(
+        worker="link",
+        intent="link",
+        dispatch=True,
+        source_field="paper",
+        source_reference="https://arxiv.org/pdf/2610.38568",
+        root_id="genesis_global",
+        target_ids=["genesis_global"],
+        after_job_ids=[gist_job_id],
+    )
+    context = {
+        "graph_candidates": [
+            {"id": "genesis_global", "title": "Genesis", "node_kind": "CONCEPT_M"},
+        ],
+        "routing_memory": {
+            "current_source": {
+                "worker": "gist",
+                "source_url": "https://arxiv.org/pdf/2610.38568",
+                "title": "A-RSI",
+                "root_id": "",
+            },
+        },
+    }
+
+    resolved = normalize_link_decision(decision, context)
+
+    assert resolved.worker == "link"
+    assert resolved.dispatch is True
+    assert resolved.root_id is None
+    assert resolved.target_ids == ["genesis_global"]
+    assert resolved.after_job_ids == [gist_job_id]
+
+
+@pytest.mark.dock_turn_plane
 def test_link_explicit_dawn_while_other_gist_unrooted_current_source():
     """E2E mirror: supervisor swap while gist for another paper is in flight."""
     decision = WorkerRoute(
