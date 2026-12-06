@@ -13,6 +13,7 @@ from app.agents.job_affinity import JobDispatchPlan
 from app.agents.job_chain import predecessor_failed, predecessor_unblocks_successors
 from app.agents.jobs import new_job_id
 from app.db import ToolContext
+from app.services.phase_timing import log_phase
 
 _log = logging.getLogger("memex.v2.jobs")
 _registry_lock = threading.Lock()
@@ -258,6 +259,15 @@ def _finish_job(job_id: str, output: dict[str, Any], *, project_id: str | None =
         tid = job.get("thread_id")
 
     if job_snapshot:
+        started = job_snapshot.get("started_at_monotonic")
+        if started is not None:
+            log_phase(
+                str(job_snapshot.get("worker") or "job"),
+                "job_total",
+                (time.monotonic() - float(started)) * 1000,
+                job_id=job_snapshot.get("job_id"),
+                status=job_snapshot.get("status"),
+            )
         _log.info(
             "job_status job_id=%s worker=%s status=%s thread_id=%s project_id=%s",
             job_snapshot.get("job_id"),
@@ -420,6 +430,9 @@ def _execute_worker_thread(
     with _registry_lock:
         cancel_event = _cancel_events.setdefault(job_id, threading.Event())
         resume_event = _resume_events.setdefault(job_id, threading.Event())
+        job_row = _jobs.get(job_id)
+        if job_row is not None:
+            job_row["started_at_monotonic"] = time.monotonic()
 
     def checkpoint() -> None:
         control_context = {

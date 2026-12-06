@@ -82,6 +82,11 @@ class Settings:
         os.getenv("SUPERVISOR_COMPLETION_MAX_TOKENS", "2048")
     )
     INGEST_EXTRACTION_CONCURRENCY: int = int(os.getenv("INGEST_EXTRACTION_CONCURRENCY", "2"))
+    GIST_SUMMARY_CONCURRENCY: int = int(
+        os.getenv("GIST_SUMMARY_CONCURRENCY") or os.getenv("INGEST_EXTRACTION_CONCURRENCY", "4")
+    )
+    INTRADOC_PIPELINE: str = os.getenv("INTRADOC_PIPELINE", "map_reduce").lower()
+    SKIP_ARXIV_TITLE_LOOKUP: bool = _env_bool("SKIP_ARXIV_TITLE_LOOKUP", "false")
 
     # Graph traversal (RetrievalWorker BFS)
     MAX_TRAVERSAL_DEPTH: int = int(os.getenv("MAX_TRAVERSAL_DEPTH", "5"))

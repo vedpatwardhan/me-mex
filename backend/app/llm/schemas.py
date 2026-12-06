@@ -115,3 +115,35 @@ class ConsolidateResult(BaseModel):
     doc_description: str = ""
     doc_type: str = "paper"
     concepts: list[CanonicalConcept] = Field(default_factory=list)
+
+
+class DocumentSection(BaseModel):
+    id: str
+    title: str
+    start_char: int
+    end_char: int
+    role: str = "other"
+    include_for_gist: bool = True
+    include_for_intradoc: bool = True
+
+
+class DocumentStructureResult(BaseModel):
+    sections: list[DocumentSection] = Field(default_factory=list)
+
+
+class IntradocManifestConcept(BaseModel):
+    concept_id: str
+    title: str
+    section_ids: list[str] = Field(default_factory=list)
+
+
+class IntradocManifestResult(BaseModel):
+    doc_description: str = ""
+    doc_type: str = "paper"
+    concepts: list[IntradocManifestConcept] = Field(default_factory=list)
+
+
+class IntradocHydrateResult(BaseModel):
+    concept_id: str
+    title: str
+    description: str

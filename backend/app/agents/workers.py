@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
+import time
 from typing import Any
 
 from langchain_text_splitters import RecursiveCharacterTextSplitter
@@ -25,11 +27,13 @@ from app.agents.supervisor_plan_contract import (
 from app.config import settings
 from app.db import Store, ToolContext
 from app.errors import NotFoundError
+from app.ingest.document_structure import resolve_document_structure, text_from_sections
 from app.llm import get_chains
 from app.llm.budget import passage_chunk_size_chars
 from app.llm.schemas import WorkerRoute
 from app.services.decision_scorer import ScorerNode, get_decision_scorer
 from app.services.decision_trace_context import decision_trace_scope
+from app.services.phase_timing import log_phase
 from app.tools import dock, gist, link, reorg, staging
 from app.tools import fetch as fetch_tool
 
@@ -345,10 +349,12 @@ def gist_worker(ctx: ToolContext, text: str, context: dict) -> dict:
 
     source_text = str(fields.get("raw_text") or "").strip()
     source_title = str(decision.get("title") or fields.get("title") or "").strip()
+    content_hash = ""
     if source.url:
         _job_checkpoint(context)
         fetched = fetch_tool.fetch_normalized_text(ctx, source.url)
         source_text = (fetched.get("text") or "").strip()
+        content_hash = str(fetched.get("content_hash") or "")
         if not source_text:
             return {
                 "reply": (
@@ -361,11 +367,22 @@ def gist_worker(ctx: ToolContext, text: str, context: dict) -> dict:
                 "error": True,
             }
         source_title = source_title or _document_title(source_text)
+    elif source_text:
+        content_hash = _content_hash_for_text(source_text)
 
     if source_text:
         _job_checkpoint(context)
-        gist_text = _summarize_source(
+        if not content_hash:
+            content_hash = _content_hash_for_text(source_text)
+        structure, _structure_ms = _resolve_structure_for_text(
             source_text,
+            content_hash,
+            checkpoint=lambda: _job_checkpoint(context),
+        )
+        gist_body = text_from_sections(source_text, structure.sections, flag="include_for_gist")
+        summarize_text = gist_body.strip() or source_text
+        gist_text = _summarize_source(
+            summarize_text,
             source_title=source_title,
             source_url=source.url or "",
             project_scope=(proj.introduction or "")[:1000],
@@ -487,6 +504,8 @@ def intradoc_worker(ctx: ToolContext, text: str, context: dict) -> dict:
                 "error": True,
             }
         title = fields.get("title") or _document_title(doc_text) or title
+    if doc_text.strip() and not content_hash:
+        content_hash = _content_hash_for_text(doc_text)
     if not doc_text.strip():
         return {
             "reply": "Share a document link or excerpt and I'll analyze that source.",
@@ -506,11 +525,20 @@ def intradoc_worker(ctx: ToolContext, text: str, context: dict) -> dict:
             }
 
     _job_checkpoint(context)
+    structure, _structure_ms = _resolve_structure_for_text(
+        doc_text,
+        content_hash or _content_hash_for_text(doc_text),
+        checkpoint=lambda: _job_checkpoint(context),
+    )
+    intradoc_body = text_from_sections(doc_text, structure.sections, flag="include_for_intradoc")
+    analyze_text = intradoc_body.strip() or doc_text
     analysis = get_chains().intradoc.invoke(
         {
-            "text": doc_text,
+            "text": analyze_text,
             "doc_title": title,
             "user_intent": text,
+            "structure_sections": [s.model_dump() for s in structure.sections],
+            "gist_text": fields.get("gist") or "",
             "checkpoint": lambda: _job_checkpoint(context),
         }
     )
@@ -564,6 +592,19 @@ def _document_title(text: str) -> str:
     return ""
 
 
+def _content_hash_for_text(text: str) -> str:
+    return hashlib.sha256(text.strip().encode("utf-8")).hexdigest()[:16]
+
+
+def _resolve_structure_for_text(text: str, content_hash: str, checkpoint=None):
+    return resolve_document_structure(
+        text,
+        content_hash,
+        chain_invoke=lambda payload: get_chains().document_structure.invoke(payload),
+        checkpoint=checkpoint,
+    )
+
+
 def _summarize_source(
     text: str,
     *,
@@ -573,6 +614,7 @@ def _summarize_source(
     checkpoint=None,
 ) -> str:
     """Summarize long documents hierarchically within the configured LLM context budget."""
+    pipeline_start = time.perf_counter()
     chain = get_chains().gist_draft
     chunk_size = max(2000, passage_chunk_size_chars())
     splitter = RecursiveCharacterTextSplitter(
@@ -580,10 +622,15 @@ def _summarize_source(
         chunk_overlap=min(300, chunk_size // 10),
     )
     chunks = splitter.split_text(text)
+    concurrency = max(1, settings.GIST_SUMMARY_CONCURRENCY)
+    map_calls = 0
+    reduce_calls = 0
 
     def summarize(part: str, stage: str) -> str:
+        nonlocal map_calls, reduce_calls
         if checkpoint:
             checkpoint()
+        map_calls += 1
         result = chain.invoke(
             {
                 "text": part,
@@ -597,33 +644,98 @@ def _summarize_source(
             checkpoint()
         return str(result or "").strip()
 
-    if len(chunks) == 1:
-        return summarize(chunks[0], "Summarize the complete source document.")
+    def summarize_batch(batch: list[tuple[int, str]]) -> list[str]:
+        nonlocal map_calls
+        if not batch:
+            return []
+        if len(batch) == 1:
+            index, chunk = batch[0]
+            return [summarize(chunk, f"Summarize source excerpt {index + 1} of {len(chunks)}.")]
+        inputs = [
+            {
+                "text": chunk,
+                "project_scope": project_scope,
+                "source_title": source_title,
+                "source_url": source_url,
+                "summary_stage": f"Summarize source excerpt {index + 1} of {len(chunks)}.",
+            }
+            for index, chunk in batch
+        ]
+        if checkpoint:
+            checkpoint()
+        map_calls += len(batch)
+        results = chain.batch(inputs, config={"max_concurrency": concurrency})
+        if checkpoint:
+            checkpoint()
+        return [str(result or "").strip() for result in results]
 
-    summaries = [
-        summarize(chunk, f"Summarize source excerpt {index + 1} of {len(chunks)}.")
-        for index, chunk in enumerate(chunks)
-    ]
+    if len(chunks) == 1:
+        out = summarize(chunks[0], "Summarize the complete source document.")
+        log_phase(
+            "gist",
+            "summarize_complete",
+            (time.perf_counter() - pipeline_start) * 1000,
+            gist_map_calls=map_calls,
+            gist_reduce_calls=reduce_calls,
+            gist_chunks=1,
+        )
+        return out
+
+    summaries: list[str] = []
+    indexed = list(enumerate(chunks))
+    for start in range(0, len(indexed), concurrency):
+        batch = indexed[start : start + concurrency]
+        summaries.extend(summarize_batch(batch))
     summaries = [summary for summary in summaries if summary]
     if not summaries:
         return ""
 
     while len("\n\n".join(summaries)) > chunk_size:
         groups = splitter.split_text("\n\n".join(summaries))
-        summaries = [
-            summary
-            for summary in (
-                summarize(group, "Consolidate these source-derived section summaries.")
-                for group in groups
-            )
-            if summary
-        ]
+        reduce_calls += len(groups)
+        next_summaries: list[str] = []
+        group_indexed = list(enumerate(groups))
+        for start in range(0, len(group_indexed), concurrency):
+            batch = group_indexed[start : start + concurrency]
+            if len(batch) == 1:
+                _, group = batch[0]
+                next_summaries.append(
+                    summarize(group, "Consolidate these source-derived section summaries.")
+                )
+            else:
+                inputs = [
+                    {
+                        "text": group,
+                        "project_scope": project_scope,
+                        "source_title": source_title,
+                        "source_url": source_url,
+                        "summary_stage": "Consolidate these source-derived section summaries.",
+                    }
+                    for _, group in batch
+                ]
+                if checkpoint:
+                    checkpoint()
+                map_calls += len(batch)
+                merged = chain.batch(inputs, config={"max_concurrency": concurrency})
+                if checkpoint:
+                    checkpoint()
+                next_summaries.extend(str(r or "").strip() for r in merged)
+        summaries = [s for s in next_summaries if s]
         if len(summaries) <= 1:
             break
-    return summarize(
+    final = summarize(
         "\n\n".join(summaries),
         "Synthesize these source-derived section summaries into one concise whole-document gist.",
     )
+    log_phase(
+        "gist",
+        "summarize_complete",
+        (time.perf_counter() - pipeline_start) * 1000,
+        gist_map_calls=map_calls,
+        gist_reduce_calls=reduce_calls,
+        gist_chunks=len(chunks),
+    )
+    return final
 
 
 def link_place_worker(ctx: ToolContext, context: dict) -> dict:

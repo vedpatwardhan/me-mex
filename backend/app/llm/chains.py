@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 import uuid
 from dataclasses import dataclass
 from typing import Any
@@ -21,6 +22,9 @@ from app.llm.runnables import chat_llm, structured_llm
 from app.llm.schemas import (
     CanonicalConcept,
     ConsolidateResult,
+    DocumentStructureResult,
+    IntradocHydrateResult,
+    IntradocManifestResult,
     PassageConcept,
     PassageExtractResult,
     ProjectScopeResult,
@@ -28,6 +32,7 @@ from app.llm.schemas import (
 )
 from app.models import Project
 from app.prompts import load_prompt
+from app.services.phase_timing import log_phase
 
 STUB_CONCEPTS = [
     {"concept_id": "c1", "title": "Main claim", "description": "Extracted concept."},
@@ -156,6 +161,45 @@ def _live_scope() -> Runnable:
     return prompt | structured_llm(ProjectScopeResult, caller="ProjectScope", max_tokens=768)
 
 
+def _live_document_structure() -> Runnable:
+    prompt = ChatPromptTemplate.from_messages(
+        [
+            ("system", load_prompt("document_structure")),
+            (
+                "human",
+                "Outline index:\n{outline_block}\n\nBody excerpts:\n{body_block}",
+            ),
+        ]
+    )
+    return prompt | structured_llm(
+        DocumentStructureResult,
+        caller="Ingest.structure",
+        max_tokens=2048,
+    )
+
+
+def _stub_document_structure() -> Runnable:
+    def _run(payload: dict[str, Any]) -> DocumentStructureResult:
+        total = int(payload.get("total_chars") or 0)
+        if total <= 0:
+            return DocumentStructureResult(sections=[])
+        return DocumentStructureResult(
+            sections=[
+                {
+                    "id": "s0",
+                    "title": "Document",
+                    "start_char": 0,
+                    "end_char": total,
+                    "role": "body",
+                    "include_for_gist": True,
+                    "include_for_intradoc": True,
+                }
+            ]
+        )
+
+    return RunnableLambda(_run)
+
+
 def _live_retrieval_summary() -> Runnable:
     prompt = ChatPromptTemplate.from_messages(
         [
@@ -198,6 +242,7 @@ def _live_intradoc() -> Runnable:
     )
 
     def _intradoc(inputs: dict[str, Any]) -> dict[str, Any]:
+        pipeline_start = time.perf_counter()
         text = inputs.get("text") or ""
         recorded = _intradoc_from_recorded(text)
         if recorded is not None:
@@ -207,6 +252,10 @@ def _live_intradoc() -> Runnable:
         checkpoint = inputs.get("checkpoint")
         if callable(checkpoint):
             checkpoint()
+        map_calls = 0
+        reduce_calls = 0
+        map_ms = 0.0
+        reduce_ms = 0.0
         splitter = RecursiveCharacterTextSplitter(
             chunk_size=passage_chunk_size_chars(),
             chunk_overlap=0,
@@ -232,10 +281,14 @@ def _live_intradoc() -> Runnable:
         for start in range(0, len(map_inputs), concurrency):
             if callable(checkpoint):
                 checkpoint()
+            batch = map_inputs[start : start + concurrency]
+            map_batch_start = time.perf_counter()
             mapped: list[PassageExtractResult] = map_chain.batch(
-                map_inputs[start : start + concurrency],
+                batch,
                 config={"max_concurrency": concurrency},
             )
+            map_ms += (time.perf_counter() - map_batch_start) * 1000
+            map_calls += len(batch)
             for offset, result in enumerate(mapped):
                 passage_index = start + offset
                 raw_concepts.extend(
@@ -253,6 +306,7 @@ def _live_intradoc() -> Runnable:
         def reduce_group(
             concepts: list[dict[str, Any]], section_summaries: list[str]
         ) -> ConsolidateResult:
+            nonlocal reduce_calls, reduce_ms
             if callable(checkpoint):
                 checkpoint()
             payload = json.dumps(
@@ -263,29 +317,47 @@ def _live_intradoc() -> Runnable:
                 },
                 ensure_ascii=False,
             )
+            reduce_start = time.perf_counter()
             result: ConsolidateResult = reduce_chain.invoke(
                 {"doc_title": doc_title, "reduce_payload": payload}
             )
+            reduce_ms += (time.perf_counter() - reduce_start) * 1000
+            reduce_calls += 1
             if callable(checkpoint):
                 checkpoint()
             return result
 
+        group_size = 12
+        reduce_levels = 0
         if not raw_concepts:
             consolidated = ConsolidateResult(doc_description="", concepts=[])
         else:
             current = raw_concepts
-            group_size = 12
             while len(current) > group_size:
                 reduced_groups: list[ConsolidateResult] = []
                 for start in range(0, len(current), group_size):
                     reduced_groups.append(reduce_group(current[start : start + group_size], []))
+                reduce_levels += 1
                 current = [
                     concept
                     for group in reduced_groups
                     for concept in _concepts_from_consolidated(group)
                 ]
             consolidated = reduce_group(current, [])
-
+            if reduce_levels == 0 and raw_concepts:
+                reduce_levels = 1
+        log_phase(
+            "intradoc",
+            "map_reduce_complete",
+            (time.perf_counter() - pipeline_start) * 1000,
+            intradoc_chunks=len(chunks),
+            intradoc_map_batches=(len(map_inputs) + concurrency - 1) // concurrency,
+            intradoc_map_calls=map_calls,
+            intradoc_reduce_calls=reduce_calls,
+            intradoc_reduce_levels=reduce_levels,
+            intradoc_map_ms=round(map_ms, 2),
+            intradoc_reduce_ms=round(reduce_ms, 2),
+        )
         return {
             "doc_description": consolidated.doc_description,
             "doc_type": consolidated.doc_type,
@@ -294,6 +366,153 @@ def _live_intradoc() -> Runnable:
         }
 
     return RunnableLambda(_intradoc)
+
+
+def _live_intradoc_manifest_v2() -> Runnable:
+    manifest_prompt = ChatPromptTemplate.from_messages(
+        [
+            ("system", load_prompt("intradoc_manifest", doc_title="{doc_title}")),
+            ("human", "{manifest_payload}"),
+        ]
+    )
+    manifest_chain = manifest_prompt | structured_llm(
+        IntradocManifestResult,
+        caller="IntraDoc.manifest",
+        max_tokens=1024,
+    )
+    hydrate_prompt = ChatPromptTemplate.from_messages(
+        [
+            ("system", load_prompt("intradoc_hydrate", doc_title="{doc_title}")),
+            ("human", "{hydrate_payload}"),
+        ]
+    )
+    hydrate_chain = hydrate_prompt | structured_llm(
+        IntradocHydrateResult,
+        caller="IntraDoc.hydrate",
+        max_tokens=settings.LLM_COMPLETION_MAX_TOKENS,
+    )
+
+    def _section_text(
+        text: str, section_ids: list[str], structure_sections: list[dict[str, Any]]
+    ) -> str:
+        by_id = {str(s.get("id")): s for s in structure_sections}
+        parts: list[str] = []
+        for sid in section_ids:
+            section = by_id.get(sid)
+            if not section:
+                continue
+            start = int(section.get("start_char") or 0)
+            end = int(section.get("end_char") or len(text))
+            parts.append(text[start:end].strip())
+        return "\n\n".join(p for p in parts if p)
+
+    def _intradoc_v2(inputs: dict[str, Any]) -> dict[str, Any]:
+        pipeline_start = time.perf_counter()
+        text = (inputs.get("text") or "").strip()
+        recorded = _intradoc_from_recorded(text)
+        if recorded is not None:
+            return recorded
+        doc_title = inputs.get("doc_title") or "Document"
+        user_intent = inputs.get("user_intent") or ""
+        checkpoint = inputs.get("checkpoint")
+        structure_sections: list[dict[str, Any]] = list(inputs.get("structure_sections") or [])
+        if callable(checkpoint):
+            checkpoint()
+        section_summaries = [
+            {
+                "id": s.get("id"),
+                "title": s.get("title"),
+                "preview": text[int(s.get("start_char", 0)) : int(s.get("start_char", 0)) + 120],
+            }
+            for s in structure_sections
+            if s.get("include_for_intradoc", True)
+        ]
+        manifest_payload = json.dumps(
+            {
+                "user_intent": user_intent,
+                "section_summaries": section_summaries,
+                "gist_text": (inputs.get("gist_text") or "")[:1500],
+            },
+            ensure_ascii=False,
+        )
+        manifest: IntradocManifestResult = manifest_chain.invoke(
+            {"doc_title": doc_title, "manifest_payload": manifest_payload}
+        )
+        sibling_titles = [c.title for c in manifest.concepts]
+        hydrate_inputs = []
+        for concept in manifest.concepts:
+            section_text = (
+                _section_text(text, concept.section_ids, structure_sections)
+                or text[: passage_chunk_size_chars()]
+            )
+            hydrate_inputs.append(
+                {
+                    "doc_title": doc_title,
+                    "hydrate_payload": json.dumps(
+                        {
+                            "user_intent": user_intent,
+                            "concept_id": concept.concept_id,
+                            "concept_title": concept.title,
+                            "sibling_titles": [t for t in sibling_titles if t != concept.title],
+                            "section_text": section_text,
+                        },
+                        ensure_ascii=False,
+                    ),
+                }
+            )
+        concurrency = max(1, settings.INGEST_EXTRACTION_CONCURRENCY)
+        hydrated: list[IntradocHydrateResult] = []
+        for start in range(0, len(hydrate_inputs), concurrency):
+            if callable(checkpoint):
+                checkpoint()
+            batch = hydrate_inputs[start : start + concurrency]
+            hydrated.extend(hydrate_chain.batch(batch, config={"max_concurrency": concurrency}))
+        concepts = [
+            {
+                "concept_id": row.concept_id,
+                "title": row.title,
+                "description": row.description,
+                "passage_indices": [0],
+            }
+            for row in hydrated
+        ]
+        if structure_sections:
+            passages = [
+                {
+                    "passage_index": i,
+                    "text": text[int(s.get("start_char", 0)) : int(s.get("end_char", len(text)))],
+                }
+                for i, s in enumerate(structure_sections)
+                if s.get("include_for_intradoc", True)
+            ]
+        else:
+            splitter = RecursiveCharacterTextSplitter(
+                chunk_size=passage_chunk_size_chars(),
+                chunk_overlap=0,
+            )
+            chunks = splitter.split_text(text) if text else [""]
+            passages = [{"passage_index": i, "text": chunk} for i, chunk in enumerate(chunks)]
+        log_phase(
+            "intradoc",
+            "manifest_v2_complete",
+            (time.perf_counter() - pipeline_start) * 1000,
+            manifest_concepts=len(manifest.concepts),
+            hydrate_calls=len(hydrate_inputs),
+        )
+        return {
+            "doc_description": manifest.doc_description,
+            "doc_type": manifest.doc_type,
+            "concepts": concepts,
+            "passages": passages,
+        }
+
+    return RunnableLambda(_intradoc_v2)
+
+
+def _select_intradoc_chain() -> Runnable:
+    if settings.INTRADOC_PIPELINE == "manifest_v2":
+        return _live_intradoc_manifest_v2()
+    return _live_intradoc()
 
 
 # --- Stub chains (deterministic, no vLLM) ---
@@ -409,6 +628,7 @@ class AgentChains:
     project_scope: Runnable
     retrieval_summary: Runnable
     intradoc: Runnable
+    document_structure: Runnable
 
 
 _override: AgentChains | None = None
@@ -433,7 +653,8 @@ def get_chains() -> AgentChains:
             gist_draft=_live_gist_draft(),
             project_scope=_live_scope(),
             retrieval_summary=_live_retrieval_summary(),
-            intradoc=_live_intradoc(),
+            intradoc=_select_intradoc_chain(),
+            document_structure=_live_document_structure(),
         )
     return AgentChains(
         supervisor=_stub_supervisor(),
@@ -442,4 +663,5 @@ def get_chains() -> AgentChains:
         project_scope=_stub_scope(),
         retrieval_summary=_stub_retrieval(),
         intradoc=_stub_intradoc(),
+        document_structure=_stub_document_structure(),
     )

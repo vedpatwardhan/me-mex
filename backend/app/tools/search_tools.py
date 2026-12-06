@@ -1,13 +1,15 @@
+# ruff: noqa: BLE001
 import io
+import logging
 import re
-from typing import List, Dict, Any, Optional
+from typing import Any
+
 import arxiv
 import httpx
 import trafilatura
 from duckduckgo_search import DDGS
 
-
-import logging
+from app.config import settings
 
 _logger = logging.getLogger(__name__)
 
@@ -15,8 +17,23 @@ _logger = logging.getLogger(__name__)
 class SearchTools:
     """Tools for querying ArXiv research papers, DuckDuckGo web search, and fetching/extracting web article content."""
 
+    _http_client: httpx.Client | None = None
+
+    @classmethod
+    def _get_http_client(cls) -> httpx.Client:
+        if cls._http_client is None:
+            cls._http_client = httpx.Client(
+                timeout=25.0,
+                limits=httpx.Limits(
+                    max_connections=settings.HTTPX_MAX_CONNECTIONS,
+                    max_keepalive_connections=settings.HTTPX_MAX_KEEPALIVE,
+                ),
+                follow_redirects=True,
+            )
+        return cls._http_client
+
     @staticmethod
-    def search_duckduckgo(query: str, max_results: int = 5) -> List[Dict[str, Any]]:
+    def search_duckduckgo(query: str, max_results: int = 5) -> list[dict[str, Any]]:
         """Search DuckDuckGo for live web results, snippets, and page URLs."""
         _logger.info(
             f"🔍 [bold blue]SearchTools[/bold blue] Querying DuckDuckGo Web Search for: '[cyan]{query}[/cyan]'"
@@ -46,7 +63,7 @@ class SearchTools:
             ]
 
     @staticmethod
-    def search_arxiv(query: str, max_results: int = 3) -> List[Dict[str, Any]]:
+    def search_arxiv(query: str, max_results: int = 3) -> list[dict[str, Any]]:
         """Search ArXiv API for relevant paper metadata and abstracts."""
         _logger.info(
             f"📚 [bold blue]SearchTools[/bold blue] Querying ArXiv for: '[cyan]{query}[/cyan]'"
@@ -86,30 +103,29 @@ class SearchTools:
         ):
             return True
         if (
-            title_candidate.startswith("[")
-            or title_candidate.startswith("{")
+            title_candidate.startswith(("[", "{"))
             or "/" in title_candidate
             or "\\" in title_candidate
         ):
             return True
-        if any(
-            marker in t_clean
-            for marker in (
-                "draft",
-                "revision",
-                "manuscript",
-                "untitled",
-                "_v1",
-                "_v2",
-                "_v3",
-                "submission",
+        return bool(
+            any(
+                marker in t_clean
+                for marker in (
+                    "draft",
+                    "revision",
+                    "manuscript",
+                    "untitled",
+                    "_v1",
+                    "_v2",
+                    "_v3",
+                    "submission",
+                )
             )
-        ):
-            return True
-        return False
+        )
 
     @staticmethod
-    def _extract_pdf_content(content_bytes: bytes, url: str) -> Dict[str, Any]:
+    def _extract_pdf_content(content_bytes: bytes, url: str) -> dict[str, Any]:
         """Extract full document text from binary PDF stream using pypdf into clean markdown."""
         try:
             import pypdf
@@ -119,7 +135,7 @@ class SearchTools:
 
             # 1. If ArXiv URL, retrieve official canonical paper title via ArXiv API
             arxiv_match = re.search(r"arxiv\.org/(?:abs|pdf)/(\d{4}\.\d{4,5})", url)
-            if arxiv_match:
+            if arxiv_match and not settings.SKIP_ARXIV_TITLE_LOOKUP:
                 arxiv_id = arxiv_match.group(1)
                 try:
                     client = arxiv.Client()
@@ -129,9 +145,7 @@ class SearchTools:
                             title = res.title.replace("\n", " ").strip()
                             break
                 except Exception as arxiv_err:
-                    _logger.warning(
-                        f"[SearchTools] ArXiv paper title lookup error: {arxiv_err}"
-                    )
+                    _logger.warning(f"[SearchTools] ArXiv paper title lookup error: {arxiv_err}")
 
             # 2. Check metadata title only if not misleading filename or draft tag
             if not title and reader.metadata and reader.metadata.title:
@@ -190,21 +204,17 @@ class SearchTools:
                 "content": "",
                 "debug_file_path": "",
                 "status": "ERROR",
-                "error": f"Failed to extract PDF: {str(e)}",
+                "error": f"Failed to extract PDF: {e!s}",
             }
 
     @staticmethod
-    def _extract_html_content(html_text: str, url: str) -> Dict[str, Any]:
+    def _extract_html_content(html_text: str, url: str) -> dict[str, Any]:
         """Extract clean article/blog markdown from HTML text using trafilatura."""
         try:
-            extracted = trafilatura.extract(
-                html_text, include_links=True, output_format="markdown"
-            )
+            extracted = trafilatura.extract(html_text, include_links=True, output_format="markdown")
             if extracted and extracted.strip():
                 # If markdown does not begin with a heading, prepend metadata title as # header
-                if not any(
-                    extracted.strip().startswith(h) for h in ("# ", "## ", "### ")
-                ):
+                if not any(extracted.strip().startswith(h) for h in ("# ", "## ", "### ")):
                     try:
                         meta = trafilatura.extract_metadata(html_text)
                         if meta and meta.title and meta.title.strip():
@@ -245,11 +255,11 @@ class SearchTools:
             }
 
     @staticmethod
-    def _fetch_local_file(target_url: str) -> Dict[str, Any]:
+    def _fetch_local_file(target_url: str) -> dict[str, Any]:
         """Fetch and extract content from a local file path or file:// URI across PDF, HTML, MD, and text formats."""
         try:
-            from pathlib import Path
             import urllib.parse
+            from pathlib import Path
 
             if target_url.startswith("file://"):
                 clean_path_str = urllib.parse.unquote(target_url[7:])
@@ -282,9 +292,7 @@ class SearchTools:
                     content_bytes = file_path.read_bytes()
                     return SearchTools._extract_pdf_content(content_bytes, url_repr)
             except Exception as magic_err:
-                _logger.debug(
-                    f"[SearchTools] Magic byte check failed for {file_path}: {magic_err}"
-                )
+                _logger.debug(f"[SearchTools] Magic byte check failed for {file_path}: {magic_err}")
 
             # 2. HTML Files
             if suffix in (".html", ".htm"):
@@ -293,9 +301,7 @@ class SearchTools:
 
             # 3. Markdown Files
             if suffix in (".md", ".markdown"):
-                md_text = file_path.read_text(
-                    encoding="utf-8", errors="replace"
-                ).strip()
+                md_text = file_path.read_text(encoding="utf-8", errors="replace").strip()
                 # Ensure it has a leading header
                 if not any(md_text.startswith(h) for h in ("# ", "## ", "### ")):
                     md_text = f"# {file_path.stem}\n\n{md_text}"
@@ -324,30 +330,22 @@ class SearchTools:
             }
 
         except Exception as e:
-            _logger.warning(
-                f"[SearchTools] Local file extraction failed for {target_url}: {e}"
-            )
+            _logger.warning(f"[SearchTools] Local file extraction failed for {target_url}: {e}")
             return {
                 "url": target_url,
                 "content": "",
                 "debug_file_path": "",
                 "status": "ERROR",
-                "error": f"Failed to read local file: {str(e)}",
+                "error": f"Failed to read local file: {e!s}",
             }
 
     @staticmethod
-    def fetch_document(url: str) -> Dict[str, Any]:
+    def fetch_document(url: str) -> dict[str, Any]:
         """Fetch document (PDF, web page, blog, article, or local file) and extract full Markdown content dynamically."""
         target_url = url.strip()
 
         # Check if URL is a local filesystem path or file:// URI
-        is_local = (
-            target_url.startswith("file://")
-            or target_url.startswith("/")
-            or target_url.startswith("~/")
-            or target_url.startswith("./")
-            or target_url.startswith("../")
-        )
+        is_local = target_url.startswith(("file://", "/", "~/", "./", "../"))
         if is_local:
             return SearchTools._fetch_local_file(target_url)
 
@@ -360,9 +358,7 @@ class SearchTools:
         }
 
         try:
-            resp = httpx.get(
-                target_url, headers=headers, follow_redirects=True, timeout=25.0
-            )
+            resp = SearchTools._get_http_client().get(target_url, headers=headers)
             if resp.status_code != 200:
                 return {
                     "url": url,
@@ -386,9 +382,7 @@ class SearchTools:
                 return SearchTools._extract_html_content(resp.text, url)
 
         except Exception as e:
-            _logger.warning(
-                f"[SearchTools] Document extraction exception for {url}: {e}"
-            )
+            _logger.warning(f"[SearchTools] Document extraction exception for {url}: {e}")
             return {
                 "url": url,
                 "content": "",
@@ -404,9 +398,7 @@ class SearchTools:
             import datetime
             from pathlib import Path
 
-            download_dir = (
-                Path(__file__).resolve().parent.parent.parent / "temp_downloads"
-            )
+            download_dir = Path(__file__).resolve().parent.parent.parent / "temp_downloads"
             download_dir.mkdir(parents=True, exist_ok=True)
 
             timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -423,9 +415,7 @@ class SearchTools:
             filepath.write_text(header + markdown_content, encoding="utf-8")
             return str(filepath)
         except Exception as e:
-            _logger.warning(
-                f"[SearchTools] Warning: Failed to save debug markdown: {e}"
-            )
+            _logger.warning(f"[SearchTools] Warning: Failed to save debug markdown: {e}")
             return ""
 
 
