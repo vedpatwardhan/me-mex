@@ -50,6 +50,42 @@ from app.db import ToolContext, get_store
 
 _log = logging.getLogger("memex.v2.dock_turn")
 
+_OPEN_JOB_STATUSES = frozenset({"running", "paused", "pending", "awaiting_approval"})
+
+
+def _job_status_utterance_facts(
+    decision: Any,
+    *,
+    thread_id: str,
+    briefing: dict[str, Any],
+) -> dict[str, Any]:
+    jobs = job_runtime.list_jobs(thread_id)
+    target_id = str(decision.target_id or "") if getattr(decision, "target_id", None) else ""
+    job: dict[str, Any] | None = None
+    if target_id:
+        job = next((row for row in jobs if str(row.get("job_id")) == target_id), None)
+    if not job:
+        open_rows = [row for row in jobs if row.get("status") in _OPEN_JOB_STATUSES]
+        if len(open_rows) == 1:
+            job = open_rows[0]
+    if not job:
+        active = briefing.get("active_jobs") or []
+        if len(active) == 1:
+            aid = str(active[0].get("job_id") or "")
+            job = next((row for row in jobs if str(row.get("job_id")) == aid), None) or dict(
+                active[0]
+            )
+    if not job:
+        return {"status_check_only": True}
+    return {
+        "job_id": job.get("job_id"),
+        "worker": job.get("worker"),
+        "job_status": job.get("status"),
+        "label": job.get("label"),
+        "status_check_only": True,
+    }
+
+
 # Re-export for tests and legacy imports
 _conversation_prompt_inputs = conversation_prompt_inputs
 _astream_dock_conversation_reply = astream_dock_conversation_reply
@@ -445,7 +481,27 @@ async def astream_conversation_turn(
                 break
             yield ev
     elif not had_executable:
-        if decision.reply and conversation_only and not plan_incomplete(decision, routing_context):
+        if decision.intent == "status":
+            status_facts = _job_status_utterance_facts(
+                decision,
+                thread_id=thread_id,
+                briefing=briefing,
+            )
+            async for ev in _stream_utterance(
+                intent=UtteranceIntent.JOB_STATUS,
+                user_message=effective_text or text,
+                briefing=briefing,
+                project_scope=scope,
+                user_fields=user_fields,
+                utterance_facts=status_facts,
+                tokens=tokens,
+            ):
+                if is_aborted(turn_id):
+                    break
+                yield ev
+        elif (
+            decision.reply and conversation_only and not plan_incomplete(decision, routing_context)
+        ):
             async for ev in _stream_text_chunks(str(decision.reply)):
                 if is_aborted(turn_id):
                     break

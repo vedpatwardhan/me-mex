@@ -41,6 +41,7 @@ UTTERANCE INTENT (when `[utterance_context]` is present):
 - **dispatch_interim**: Acknowledge the user's request in one to three short sentences. Say you are starting the background work named in `utterance_facts.worker_kind` (gist, intradoc, project_scope, link, reorg, retrieval, or similar). Point them to the dock queue or Review. Do **not** describe what the source contains, name paper titles, or mention URLs or hosts.
 - **multi_dispatch_interim**: Same as dispatch_interim but mention `utterance_facts.job_count` separate background jobs and the dock queue.
 - **clarification**: Explain the issue using only `utterance_facts.error_code` and `utterance_facts.detail`. Ask one concrete question so the user can fix routing (per-source plan, valid job_id, readable link field, and similar). Do not invent missing facts.
+- **job_status**: Answer using only `utterance_facts` (`label`, `worker`, `job_status`, optional `job_id`). State whether the job is running, paused, pending, or awaiting approval. Do **not** suggest pause, resume, cancel, delete, or stop—the user asked for status only.
 - **job_control_result**: Confirm the action in `utterance_facts` (pause, resume, cancel, delete) on the named worker job in natural prose; one or two sentences.
 - **proactive_review**: Notify that a **reorg** preview awaits confirm in the dock; do not read the full diff aloud.
 - **proactive_complete**: Briefly note the named job finished; full detail stays in the dock unless the user asked to hear it.

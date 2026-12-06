@@ -16,6 +16,7 @@ from app.prompts import load_prompt
 from app.services.llm_gateway import llm_gateway
 
 EMERGENCY_FALLBACK = "Something went wrong generating a reply. Check the dock for status."
+DISPATCH_INTERIM_FALLBACK = "I've started that in the background—check the dock queue for progress."
 SCOPE_APPROVAL_EMERGENCY = (
     "Thanks for approving the project scope. What source would you like to start with?"
 )
@@ -24,6 +25,11 @@ _FORBIDDEN_DISPATCH_PATTERNS = (
     re.compile(r"https?://", re.IGNORECASE),
     re.compile(r"arxiv\.org", re.IGNORECASE),
     re.compile(r"\bdoi:", re.IGNORECASE),
+)
+_DOCK_QUEUE_CUE = re.compile(r"\b(dock|queue|background|review)\b", re.IGNORECASE)
+_STATUS_CONTROL_VERBS = re.compile(
+    r"\b(pause|resume|cancel|abort|delete|stop)\b",
+    re.IGNORECASE,
 )
 
 
@@ -134,11 +140,36 @@ def _yield_chunks(text: str, width: int = 32) -> list[str]:
     return [text[i : i + width] for i in range(0, len(text), width)]
 
 
+def _utterance_facts_from_input(inp: dict[str, Any]) -> dict[str, Any]:
+    blob = str(inp.get("text") or "")
+    start = blob.find("[utterance_context]")
+    end = blob.find("[/utterance_context]")
+    if start == -1 or end == -1 or end <= start:
+        return {}
+    try:
+        payload = json.loads(blob[start + len("[utterance_context]") : end])
+    except json.JSONDecodeError:
+        return {}
+    facts = payload.get("utterance_facts")
+    return dict(facts) if isinstance(facts, dict) else {}
+
+
+def _job_status_fallback(facts: dict[str, Any]) -> str:
+    label = str(facts.get("label") or facts.get("worker") or "That job")
+    status = str(facts.get("job_status") or "running")
+    return f"{label} is {status}. Check the dock queue for progress."
+
+
+def _status_reply_violates(text: str) -> bool:
+    return bool(_STATUS_CONTROL_VERBS.search(text or ""))
+
+
 class UtteranceIntent(StrEnum):
     NORMAL_TURN = "normal_turn"
     DISPATCH_INTERIM = "dispatch_interim"
     MULTI_DISPATCH_INTERIM = "multi_dispatch_interim"
     CLARIFICATION = "clarification"
+    JOB_STATUS = "job_status"
     JOB_CONTROL_RESULT = "job_control_result"
     PROACTIVE_COMPLETE = "proactive_complete"
     PROACTIVE_REVIEW = "proactive_review"
@@ -263,7 +294,8 @@ async def astream_conversation_utterance(
         UtteranceIntent.DISPATCH_INTERIM,
         UtteranceIntent.MULTI_DISPATCH_INTERIM,
     )
-    if not dispatch_guard:
+    status_guard = intent == UtteranceIntent.JOB_STATUS
+    if not dispatch_guard and not status_guard:
         async for piece in astream_dock_conversation_reply(inp):
             yield piece
         return
@@ -272,7 +304,7 @@ async def astream_conversation_utterance(
     async for piece in astream_dock_conversation_reply(inp):
         pieces.append(piece)
     text = "".join(pieces).strip()
-    if _dispatch_violates_evidence_boundary(text):
+    if dispatch_guard and _dispatch_violates_evidence_boundary(text):
         import logging
 
         logging.getLogger("memex.v2.dock_turn").warning(
@@ -289,6 +321,31 @@ async def astream_conversation_utterance(
         text = "".join(pieces).strip()
         if _dispatch_violates_evidence_boundary(text):
             text = EMERGENCY_FALLBACK
+    if dispatch_guard and not _DOCK_QUEUE_CUE.search(text):
+        retry_inp = dict(inp)
+        retry_inp["text"] = (
+            inp["text"] + "\n[reminder]Mention the dock or queue in one short sentence. "
+            "Do not describe source content.[/reminder]"
+        )
+        pieces = []
+        async for piece in astream_dock_conversation_reply(retry_inp):
+            pieces.append(piece)
+        text = "".join(pieces).strip()
+        if not _DOCK_QUEUE_CUE.search(text):
+            text = DISPATCH_INTERIM_FALLBACK
+    if status_guard and _status_reply_violates(text):
+        facts = _utterance_facts_from_input(inp)
+        retry_inp = dict(inp)
+        retry_inp["text"] = (
+            inp["text"] + "\n[reminder]Status check only: report job state from briefing. "
+            "Do not suggest pause, resume, cancel, delete, or stop.[/reminder]"
+        )
+        pieces = []
+        async for piece in astream_dock_conversation_reply(retry_inp):
+            pieces.append(piece)
+        text = "".join(pieces).strip()
+        if _status_reply_violates(text):
+            text = _job_status_fallback(facts)
     for chunk in _yield_chunks(text):
         yield chunk
 

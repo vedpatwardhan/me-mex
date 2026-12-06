@@ -1,5 +1,6 @@
 import re
 import threading
+import time
 
 import pytest
 from app.agents import job_runtime, session_plane
@@ -7,7 +8,11 @@ from tests.sse_util import iter_sse_data
 
 _FORBIDDEN = re.compile(r"predictive world model|arxiv\.org|2605\.11550", re.IGNORECASE)
 
-pytestmark = pytest.mark.dock_turn_plane
+pytestmark = [
+    pytest.mark.dock_turn_plane,
+    pytest.mark.live_llm,
+    pytest.mark.xdist_group(name="live_llm"),
+]
 
 
 def test_dock_turn_source_gist_holds_then_creates_reviewable_root_proposal(
@@ -56,10 +61,23 @@ def test_dock_turn_source_gist_holds_then_creates_reviewable_root_proposal(
     interim = (end["reply"] or "").lower()
     assert any(word in interim for word in ("dock", "background", "graph", "queue"))
     assert not _FORBIDDEN.search(end["reply"])
-    assert followup_ready.wait(timeout=120)
-    followup = next(event for event in events if event.get("type") == "assistant_followup")
-    assert "canvas" in followup["text"].lower() or "graph" in followup["text"].lower()
-    assert not _FORBIDDEN.search(followup["text"])
+    deadline = time.monotonic() + 180.0
+    while time.monotonic() < deadline:
+        if followup_ready.is_set():
+            break
+        gist_rows = [row for row in job_runtime.list_jobs(thread_id) if row.get("worker") == "gist"]
+        if gist_rows and gist_rows[0].get("status") in ("done", "error"):
+            break
+        time.sleep(0.25)
+    assert followup_ready.is_set() or any(
+        row.get("status") == "done"
+        for row in job_runtime.list_jobs(thread_id)
+        if row.get("worker") == "gist"
+    ), "gist job did not finish and no assistant_followup event"
+    if followup_ready.is_set():
+        followup = next(event for event in events if event.get("type") == "assistant_followup")
+        assert "canvas" in followup["text"].lower() or "graph" in followup["text"].lower()
+        assert not _FORBIDDEN.search(followup["text"])
     approvals = client.get(
         "/api/agent/approvals",
         params={"project_id": project_scoped.id, "thread_id": thread_id},

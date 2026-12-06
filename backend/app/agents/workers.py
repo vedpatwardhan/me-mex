@@ -14,6 +14,7 @@ from app.agents.routing_payload import slim_routing_context
 from app.agents.source_reference import resolve_source_reference
 from app.agents.supervisor_plan_contract import (
     repair_job_control_targets,
+    repair_status_only_route,
     routing_binding_hints,
     structural_multi_url_dispatch_fallback,
     structural_raw_text_intradoc_fallback,
@@ -185,6 +186,7 @@ def route_intent(text: str, context: dict, project: Any) -> WorkerRoute:
     decision = structural_multi_url_dispatch_fallback(decision, routing_context)
     decision = structural_raw_text_intradoc_fallback(decision, routing_context, text)
     decision = structural_single_url_gist_fallback(decision, routing_context, text)
+    decision = repair_status_only_route(decision, text)
     decision = repair_job_control_targets(decision, routing_context)
 
     needs_source = decision.intent in {"source_summary", "source_analysis"} or (

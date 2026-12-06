@@ -245,6 +245,8 @@ def test_dock_turn_job_control_cancels_selected_job_without_dispatching_new_work
         assert job_runtime.get_job(job["job_id"])["status"] == "cancelled"
 
 
+@pytest.mark.live_llm
+@pytest.mark.xdist_group(name="live_llm")
 @pytest.mark.dock_turn_plane
 def test_dock_turn_status_check_does_not_pause_misrouted_job_control(
     client, project_scoped, tmpdir_checkpoint, monkeypatch

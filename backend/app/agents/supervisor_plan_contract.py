@@ -90,6 +90,28 @@ def supervisor_completion_cap() -> int:
     return int(getattr(settings, "SUPERVISOR_COMPLETION_MAX_TOKENS", 2048) or 2048)
 
 
+def repair_status_only_route(decision: WorkerRoute, text: str) -> WorkerRoute:
+    """Status questions must not become job_control pause/resume/cancel."""
+    lower = (text or "").casefold()
+    if not any(
+        phrase in lower for phrase in ("status", "progress", "still running", "status check")
+    ):
+        return decision
+    if any(verb in lower for verb in ("pause", "resume", "cancel", "delete", "abort")):
+        return decision
+    if " stop " in f" {lower} " or lower.startswith("stop "):
+        return decision
+    if decision.worker != "job_control" and decision.intent != "job_control":
+        return decision
+    return WorkerRoute(
+        worker="conversation",
+        intent="status",
+        dispatch=False,
+        job_action=None,
+        target_id=decision.target_id,
+    )
+
+
 def repair_job_control_targets(
     decision: WorkerRoute, context: dict[str, Any] | None
 ) -> WorkerRoute:
