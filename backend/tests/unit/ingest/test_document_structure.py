@@ -1,5 +1,6 @@
 import json
 
+import pytest
 from app.agents.routing_payload import build_structure_session_context
 from app.ingest import fetch_cache
 from app.ingest.document_structure import (
@@ -7,6 +8,7 @@ from app.ingest.document_structure import (
     build_structure_payload,
     collect_atx_heading_lines,
     materialize_sections_from_selection,
+    resolve_document_structure,
     structure_cache_key,
     structure_context_fingerprint,
     text_from_sections,
@@ -153,6 +155,20 @@ def test_structure_cache_round_trip():
     loaded = fetch_cache.get_structure(cache_key)
     assert loaded is not None
     assert len(loaded["sections"]) == 1
+
+
+def test_resolve_document_structure_surfaces_chain_errors():
+    def boom(_payload):
+        raise KeyError("Input to ChatPromptTemplate is missing variables")
+
+    with pytest.raises(KeyError):
+        resolve_document_structure(
+            "# T\n\n## A\n\nx",
+            "err-hash",
+            purpose="gist",
+            session_context={"current_utterance": "gist"},
+            chain_invoke=boom,
+        )
 
 
 def test_build_structure_session_context_non_empty(store, project):

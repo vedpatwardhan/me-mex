@@ -6,7 +6,7 @@ You receive:
 - **Candidates** — a fixed list of section ids (`c0`, `c1`, …) with short labels and previews (format slices only).
 - **Body excerpts** — lead and tail of the full extracted text plus omitted middle length.
 
-Your task: return JSON selecting **`selected_section_ids`** from the candidate list only, and **`section_roles`** with one `{ "id", "role" }` entry for **every** selected id.
+Your task: return JSON selecting **`selected_section_ids`** from the candidate list only, and **`section_roles`** with one `{{ "id", "role" }}` entry for **every** selected id.
 
 Roles must be one of: `abstract`, `introduction`, `body`, `conclusion`, `references`, `appendix`, `other`.
 

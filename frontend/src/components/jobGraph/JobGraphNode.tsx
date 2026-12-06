@@ -49,16 +49,26 @@ export const JobGraphNodeView = memo(function JobGraphNodeView({
       className={`rounded-lg border bg-[#0f141c]/95 px-2.5 py-2 shadow-md backdrop-blur-sm ${style.border} ${dimmed ? 'opacity-35' : 'opacity-100'}`}
       style={{ width: JOB_CARD_WIDTH }}
     >
-      <Handle
-        type="target"
-        position={Position.Top}
-        className="!h-2 !w-2 !border-slate-500 !bg-slate-600"
-      />
-      <Handle
-        type="source"
-        position={Position.Bottom}
-        className="!h-2 !w-2 !border-slate-500 !bg-slate-600"
-      />
+      {(
+        [
+          ['target', Position.Top, 'target-top'],
+          ['target', Position.Bottom, 'target-bottom'],
+          ['target', Position.Left, 'target-left'],
+          ['target', Position.Right, 'target-right'],
+          ['source', Position.Top, 'source-top'],
+          ['source', Position.Bottom, 'source-bottom'],
+          ['source', Position.Left, 'source-left'],
+          ['source', Position.Right, 'source-right'],
+        ] as const
+      ).map(([handleType, position, id]) => (
+        <Handle
+          key={id}
+          id={id}
+          type={handleType}
+          position={position}
+          className="!h-2 !w-2 !border-slate-500 !bg-slate-600"
+        />
+      ))}
       <div className="flex flex-wrap items-start gap-1.5">
         <span
           className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${style.badge}`}

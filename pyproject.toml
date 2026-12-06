@@ -48,7 +48,7 @@ python_files = ["test_*.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]
 asyncio_mode = "auto"
-addopts = "-n auto --dist=loadgroup -v --tb=short -m \"not vllm and not slow\""
+addopts = "-n auto --dist=loadgroup -v --tb=short"
 markers = [
     "vllm: requires live Colab vLLM + gateway decision/score",
     "mongodb: requires MongoDB",

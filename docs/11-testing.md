@@ -179,9 +179,9 @@ Every workflow row **must** have at least one **e2e** test (REST Phase 1; + voic
 
 **Test env:** `conftest.py` sets `TESTING=1` → `config.py` loads **`backend/.env.test`**. That file is the only source of truth for `CHAT_LLM_MODE`, `DECISION_SCORER_MODE`, and `COLAB_INFERENCE_BASE_URL`. Do not override those in conftest.
 
-Default gate: `uv run pytest` with **pytest-xdist** `-n auto --dist=loadgroup` and `-m "not vllm and not livekit and not slow"`. Each xdist worker gets its own Mongo database (`test-me-mex-gw0`, …), checkpoint directory (`backend/data/pytest_runtime/gw0/checkpoints`, …), and trace directories under the same `pytest_runtime` tree. Override worker count: `uv run pytest -n 4`.
+Default gate: `uv run pytest` from repo root with **pytest-xdist** `-n auto --dist=loadgroup` — **no marker exclusions**. Colab-backed tests (`vllm`, `live_llm`, `slow`, etc.) and local-only tests run in the same invocation when `backend/.env.test` has `CHAT_LLM_MODE=live` and `COLAB_INFERENCE_BASE_URL` set. Each xdist worker gets its own Mongo database (`test-me-mex-gw0`, …), checkpoint directory (`backend/data/pytest_runtime/gw0/checkpoints`, …), and trace directories under the same `pytest_runtime` tree. Override worker count: `uv run pytest -n 4`.
 
-**Agents / CI:** Always use the default parallel gate above. Do **not** pass `-n0` to debug unless reproducing a single test; serial mode hides cross-worker checkpoint/log races. Documented exceptions only: `tests/integration/decision -m vllm` and `-m livekit` (see §6).
+**Agents / CI:** Always use the full default gate above. Do **not** pass `-n0` to debug unless reproducing a single test; serial mode hides cross-worker checkpoint/log races.
 
 ---
 

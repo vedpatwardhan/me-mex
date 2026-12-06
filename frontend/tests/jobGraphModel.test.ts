@@ -9,6 +9,7 @@ import {
   computeCompactJobLayout,
   layoutSatisfiesDepOrder,
   mergeLayoutWithSavedPositions,
+  resolveJobGraphEdgeHandles,
 } from '../src/utils/jobGraphLayout';
 
 describe('jobGraphModel', () => {
@@ -77,6 +78,18 @@ describe('jobGraphLayout', () => {
     const { width, height } = computeCompactJobLayout(nodes, []);
     expect(height).toBeLessThan(400);
     expect(width).toBeGreaterThan(0);
+  });
+
+  it('resolveJobGraphEdgeHandles uses top/bottom when dependent is above', () => {
+    expect(
+      resolveJobGraphEdgeHandles({ x: 10, y: 120 }, { x: 10, y: 0 }),
+    ).toEqual({ sourceHandle: 'source-top', targetHandle: 'target-bottom' });
+  });
+
+  it('resolveJobGraphEdgeHandles uses left/right on same row', () => {
+    expect(
+      resolveJobGraphEdgeHandles({ x: 0, y: 50 }, { x: 200, y: 52 }),
+    ).toEqual({ sourceHandle: 'source-right', targetHandle: 'target-left' });
   });
 
   it('mergeLayoutWithSavedPositions keeps saved coords', () => {

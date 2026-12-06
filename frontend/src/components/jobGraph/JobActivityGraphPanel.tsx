@@ -20,6 +20,7 @@ import {
   computeCompactJobLayout,
   JOB_CARD_WIDTH,
   mergeLayoutWithSavedPositions,
+  resolveJobGraphEdgeHandles,
 } from '../../utils/jobGraphLayout';
 import {
   clearJobGraphPositions,
@@ -167,32 +168,35 @@ export const JobActivityGraphPanel: React.FC<Props> = ({
     });
   }, [layoutNodes, layoutEpoch, setRfNodes]);
 
-  const flowEdges: Edge[] = useMemo(
-    () =>
-      graphEdges.map((e) => {
-        const lit =
-          !hoverId || e.source === hoverId || e.target === hoverId;
-        return {
-          id: e.id,
-          source: e.source,
-          target: e.target,
-          type: 'smoothstep',
-          animated: false,
-          markerEnd: {
-            type: MarkerType.ArrowClosed,
-            color: lit ? '#64748b' : '#334155',
-            width: 16,
-            height: 16,
-          },
-          style: {
-            stroke: lit ? '#64748b' : '#334155',
-            strokeWidth: lit ? 2 : 1,
-            opacity: hoverId && !lit ? 0.2 : 0.85,
-          },
-        };
-      }),
-    [graphEdges, hoverId],
-  );
+  const flowEdges: Edge[] = useMemo(() => {
+    const posById = new Map(rfNodes.map((n) => [n.id, n.position]));
+    return graphEdges.map((e) => {
+      const lit = !hoverId || e.source === hoverId || e.target === hoverId;
+      const srcPos = posById.get(e.source) ?? { x: 0, y: 0 };
+      const tgtPos = posById.get(e.target) ?? { x: 0, y: 0 };
+      const { sourceHandle, targetHandle } = resolveJobGraphEdgeHandles(srcPos, tgtPos);
+      return {
+        id: e.id,
+        source: e.source,
+        target: e.target,
+        sourceHandle,
+        targetHandle,
+        type: 'smoothstep',
+        animated: false,
+        markerEnd: {
+          type: MarkerType.ArrowClosed,
+          color: lit ? '#64748b' : '#334155',
+          width: 16,
+          height: 16,
+        },
+        style: {
+          stroke: lit ? '#64748b' : '#334155',
+          strokeWidth: lit ? 2 : 1,
+          opacity: hoverId && !lit ? 0.2 : 0.85,
+        },
+      };
+    });
+  }, [graphEdges, hoverId, rfNodes]);
 
   const onNodeDragStop = useCallback(() => {
     const inst = rfRef.current;

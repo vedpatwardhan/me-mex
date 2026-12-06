@@ -168,6 +168,27 @@ export function mergeLayoutWithSavedPositions(
   });
 }
 
+const HANDLE_AXIS_EPS = 10;
+
+/** Pick handles for blocker → dependent given node positions (dependent is usually above). */
+export function resolveJobGraphEdgeHandles(
+  source: { x: number; y: number },
+  target: { x: number; y: number },
+): { sourceHandle: string; targetHandle: string } {
+  const dy = target.y - source.y;
+  const dx = target.x - source.x;
+  if (dy < -HANDLE_AXIS_EPS) {
+    return { sourceHandle: 'source-top', targetHandle: 'target-bottom' };
+  }
+  if (dy > HANDLE_AXIS_EPS) {
+    return { sourceHandle: 'source-bottom', targetHandle: 'target-top' };
+  }
+  if (dx >= 0) {
+    return { sourceHandle: 'source-right', targetHandle: 'target-left' };
+  }
+  return { sourceHandle: 'source-left', targetHandle: 'target-right' };
+}
+
 /** For tests: dependent must be above blocker (smaller y). */
 export function layoutSatisfiesDepOrder(
   positions: JobLayoutPosition[],

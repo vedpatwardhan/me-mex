@@ -247,23 +247,6 @@ def text_from_sections(text: str, sections: list[DocumentSection], *, flag: str)
     return "\n\n".join(p for p in parts if p)
 
 
-def fallback_whole_document(text: str) -> DocumentStructureResult:
-    total = len(text)
-    return DocumentStructureResult(
-        sections=[
-            DocumentSection(
-                id="c0",
-                title="Document",
-                start_char=0,
-                end_char=total,
-                role="body",
-                include_for_gist=True,
-                include_for_intradoc=True,
-            )
-        ]
-    )
-
-
 def resolve_document_structure(
     text: str,
     content_hash: str,
@@ -301,21 +284,19 @@ def resolve_document_structure(
     if checkpoint:
         checkpoint()
     start = time.perf_counter()
-    try:
-        selection = chain_invoke(payload)
-        sections = materialize_sections_from_selection(
-            candidates,
-            selection,
-            purpose=purpose,
-            total_chars=len(text),
+    selection = chain_invoke(payload)
+    sections = materialize_sections_from_selection(
+        candidates,
+        selection,
+        purpose=purpose,
+        total_chars=len(text),
+    )
+    if not sections:
+        raise ValueError(
+            "structure selection returned no sections for purpose="
+            f"{purpose} (selected_section_ids={selection.selected_section_ids!r})"
         )
-        if not sections:
-            result = fallback_whole_document(text)
-        else:
-            result = DocumentStructureResult(sections=validate_sections(sections, len(text)))
-    except Exception:  # noqa: BLE001
-        log_phase("ingest", "structure_llm_error", (time.perf_counter() - start) * 1000)
-        result = fallback_whole_document(text)
+    result = DocumentStructureResult(sections=validate_sections(sections, len(text)))
     ms = (time.perf_counter() - start) * 1000
     fetch_cache.set_structure(cache_key, result.model_dump())
     selected_count = sum(

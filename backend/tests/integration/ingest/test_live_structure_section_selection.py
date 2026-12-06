@@ -3,7 +3,11 @@
 import pytest
 from app.agents.routing_payload import build_structure_session_context
 from app.config import settings
-from app.ingest.document_structure import resolve_document_structure, text_from_sections
+from app.ingest.document_structure import (
+    build_section_candidates,
+    resolve_document_structure,
+    text_from_sections,
+)
 from app.llm import get_chains
 
 pytestmark = [pytest.mark.live_llm, pytest.mark.xdist_group(name="live_llm")]
@@ -35,6 +39,9 @@ def test_live_structure_selection_materializes_gist_body(store, project):
         project_id=project.id,
         thread_id="live-structure-thread",
     )
+    candidates = build_section_candidates(text)
+    assert len(candidates) >= 4
+
     structure, ms = resolve_document_structure(
         text,
         content_hash,
@@ -42,7 +49,14 @@ def test_live_structure_selection_materializes_gist_body(store, project):
         session_context=session_context,
         chain_invoke=lambda payload: get_chains().document_structure.invoke(payload),
     )
-    assert ms >= 0
+    gist_sections = [s for s in structure.sections if s.include_for_gist]
     gist_body = text_from_sections(text, structure.sections, flag="include_for_gist")
+
+    assert ms >= 500, "structure selection should reach the live LLM, not fail locally"
+    assert len(gist_sections) >= 2, "gist should select multiple sections, not whole-doc fallback"
     assert gist_body.strip()
-    assert any(s.include_for_gist for s in structure.sections)
+    assert len(gist_body) < len(text), "selection should omit some sections (e.g. references)"
+    ref_section = next(s for s in structure.sections if s.title.lower().startswith("refer"))
+    assert not ref_section.include_for_gist, (
+        "references should not be in gist selection for this utterance"
+    )
