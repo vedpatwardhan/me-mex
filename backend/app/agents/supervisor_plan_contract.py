@@ -296,6 +296,121 @@ def structural_multi_url_dispatch_fallback(
     )
 
 
+_LINK_INTENT_MARKERS = (
+    "connect",
+    "link",
+    "linked",
+    "hook",
+    "attach",
+    "placement",
+    "place it",
+    "get it connected",
+    "connected to",
+)
+
+
+def _graph_candidates_map(context: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
+    return {
+        str(node.get("id")): node
+        for node in ((context or {}).get("graph_candidates") or [])
+        if node.get("id")
+    }
+
+
+def link_targets_named_in_utterance(text: str, context: dict[str, Any] | None) -> list[str]:
+    """Resolve placement targets when the user names a hub (e.g. Genesis) in the utterance."""
+    lowered = (text or "").lower()
+    if not any(marker in lowered for marker in _LINK_INTENT_MARKERS):
+        return []
+    targets: list[str] = []
+    for node_id, node in _graph_candidates_map(context).items():
+        if node.get("node_kind") in {"ROOT", "CONCEPT_I"}:
+            continue
+        title = (node.get("title") or "").strip().lower()
+        node_key = node_id.lower()
+        if (
+            title
+            and title in lowered
+            or "genesis" in lowered
+            and ("genesis" in title or "genesis" in node_key)
+        ):
+            targets.append(node_id)
+    return list(dict.fromkeys(targets))
+
+
+def _running_gist_jobs(context: dict[str, Any] | None) -> list[dict[str, Any]]:
+    session = (context or {}).get("session_state") or {}
+    open_status = {"running", "paused"}
+    return [
+        job
+        for job in session.get("active_jobs") or []
+        if str(job.get("worker")) == "gist" and str(job.get("status")) in open_status
+    ]
+
+
+def structural_gist_connect_target_priming(
+    decision: WorkerRoute,
+    context: dict[str, Any] | None,
+    text: str,
+) -> WorkerRoute:
+    """Gist + named graph link target in the same turn → attach target_ids for companion expansion."""
+    if decision.dispatch_tasks:
+        return decision
+    targets = link_targets_named_in_utterance(text, context)
+    if not targets:
+        return decision
+    if decision.worker != "gist" or not decision.dispatch:
+        return decision
+    candidates = _graph_candidates_map(context)
+    existing = _link_placement_target_ids(decision, candidates)
+    merged = list(dict.fromkeys(existing + [t for t in targets if t not in existing]))
+    if not merged:
+        return decision
+    return decision.model_copy(update={"target_ids": merged})
+
+
+def structural_running_gist_link_repair(
+    decision: WorkerRoute,
+    context: dict[str, Any] | None,
+    text: str,
+) -> WorkerRoute:
+    """Follow-up connect while gist runs → pending link blocked on that gist (not retrieval/conversation)."""
+    if decision.dispatch_tasks:
+        return decision
+    targets = link_targets_named_in_utterance(text, context)
+    running = _running_gist_jobs(context)
+    if not targets or not running:
+        return decision
+    gist_id = str(running[-1]["job_id"])
+
+    if decision.worker == "link" and decision.dispatch:
+        if decision.defer or decision.after_job_ids:
+            return decision
+        return decision.model_copy(
+            update={
+                "target_ids": targets or list(decision.target_ids or []),
+                "defer": True,
+                "after_job_ids": [gist_id],
+                "source_error": None,
+            }
+        )
+
+    if decision.worker in {"retrieval", "conversation"} or (
+        decision.worker == "gist" and not decision.dispatch
+    ):
+        return WorkerRoute(
+            worker="link",
+            intent="link",
+            dispatch=True,
+            target_ids=targets,
+            defer=True,
+            after_job_ids=[gist_id],
+            reply=None,
+            source_error=None,
+        )
+    return decision
+
+
 def _link_placement_target_ids(
     decision: WorkerRoute,
     candidates: dict[str, dict[str, Any]],

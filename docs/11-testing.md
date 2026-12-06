@@ -68,7 +68,7 @@ me-mex/
 | Reorg | preview diff shape; apply plan; split/relocate; illegal immutable write → `ImmutableNodeViolation` |
 | Project | `update_project_scope` |
 | Dock | `enqueue_pending_approval`, `list_pending_approvals` ordering |
-| Job chains | `test_job_chain`, `test_job_chain_resolve`, materializer same-turn defer wiring; integration `test_job_chain_pending` (dock SSE pending + auto-start on gist `done`, no live supervisor) |
+| Job chains | `test_job_chain`, `test_job_chain_resolve`, materializer same-turn defer wiring; **unit** `test_job_chain_scheduler` (pending → done + root materialization); **live_llm** `test_live_job_chain_dock` (dock SSE pending + `blocked_by` running gist) |
 
 **Contract:** Calling a tool twice with same args → same Mongo state (idempotent where spec says so).
 
@@ -82,11 +82,11 @@ me-mex/
 | **Conversation** | Summary/gist talk **no** ROOT without explicit persist |
 | **GistWorker** | Direct explicit gist commit → ROOT; summary request → `gist_root` approval; approve → ROOT + optional source URI |
 | Source gist | Short summary request with URL in any custom-field value → fetch exact source, brief completion acknowledgement, reviewable approval; no ROOT before approval |
-| Voice routing resilience | Committed-scope acknowledgement stays Conversation-only; malformed Supervisor output falls back to Conversation while active jobs remain visible |
+| Voice routing resilience | Committed-scope prompt contract (`test_route_intent_heuristics`); live supervisor routing (`test_live_source_reference_routing`, `test_supervisor_routing`); supervisor invoke failure → conversation (`supervisor_route_on_invoke_failure` unit) |
 | Job controls | Pause/resume/cancel/remove work through both job API and Supervisor-selected `job_control` |
 | Approval result flow | Each approval type returns a natural acknowledgement; graph-write events refresh graph state |
 | Custom fields | Mute toggles reset the textarea while preserving submitted fields for the just-sent turn |
-| **IntraDocWorker** | Extract (mock LLM) → staging → commit after interrupt approve |
+| **IntraDocWorker** | Live extract with mocked fetch only (`test_live_gist_worker_fetch` intradoc case) → staging → commit after interrupt approve |
 | **LinkPlaceWorker** | DecisionScorer frontier keys = full vector; enqueue only; edges after approve |
 | **ReorgRecommend / Apply** | Preview → apply; no v1 cascade |
 | **RetrievalWorker** | BFS hop mock scorer; `highlight_nodes` |
@@ -189,7 +189,7 @@ Default gate: `uv run pytest` with **pytest-xdist** `-n auto --dist=loadgroup` a
 
 | Stage | Command / action | Gate |
 |-------|------------------|------|
-| **Lint / typecheck** | ruff + mypy (or project standard) on `backend/`, `voice_worker/` | Required |
+| **Lint / typecheck** | ruff + mypy (or project standard) on `backend/`, `voice_worker/`; `python backend/scripts/check_test_llm_bypass.py` when `CHAT_LLM_MODE=live` | Required |
 | **Backend** | `uv run pytest` from repo root (Mongo + Colab per `.env.test`) | Required |
 | **Frontend** | `npm test` (dock + canvas utils) | Required (Phase 2+) |
 | **Decision eval** | `uv run pytest backend/tests/integration/decision -m vllm -n 0` | **Phase 1 exit** |
@@ -205,7 +205,7 @@ Do **not** treat a phase as complete if any workflow in [§4](#4-workflow-test-m
 
 | Phase | Testing exit |
 |-------|----------------|
-| **1** | All tools unit-tested; W2–W4, W7, W3 commit, W6, W9, W11a e2e REST; anti-pattern suite green; bootstrap reranker eval / gateway smoke; integration agents with mock LLM |
+| **1** | All tools unit-tested; W2–W4, W7, W3 commit, W6, W9, W11a e2e REST; anti-pattern suite green; bootstrap reranker eval / gateway smoke; integration agents use **live** `get_chains()` per `backend/.env.test` (see §10) |
 | **2** | All workflows e2e including P1, W8, W12; LiveKit smoke; dock stream assertions; frontend tests for dock/canvas |
 | **3** | Import pipeline tests; imported graph obeys [03](./03-graph-and-memory.md) invariants |
 | **4** | `decision_traces` append tests on accept/correct |
@@ -222,6 +222,28 @@ Do **not** use passing v1 tests as proof of v2 behavior:
 - v1 domain pills / multi-edge-type assumptions
 
 When porting a v1 test, **rewrite** against [06](./06-workflows.md) and [04 §6](./04-agent-orchestration.md#6-deterministic-tools) or delete.
+
+---
+
+## 10. LLM bypass policy (`CHAT_LLM_MODE=live`)
+
+When `backend/.env.test` sets `CHAT_LLM_MODE=live` (default in [`.env.test.example`](../backend/.env.test.example)):
+
+- Agent tests must call the real stack: `resolve_turn_route_async` → `route_intent` → `get_chains()` → Colab.
+- **Forbidden:** `monkeypatch` on `resolve_turn_route_async`, `astream_conversation_utterance`, `set_chains_override(non-None)`, fake supervisor `RunnableLambda`, or skipping workers on dock turns that claim to validate routing.
+- **Allowed:** fetch/trafilatura mocks at the tool boundary; pure unit tests on materializers, `job_chain_resolve`, and post-supervisor heuristics (`enrich_scope_conversation_dispatch`, `reconcile_supervisor_source_fields`).
+- **Enforcement:** `backend/tests/pytest_llm_bypass_guard.py` (collection + runtime) and `backend/scripts/check_test_llm_bypass.py` (CI). Offline dev may copy `.env.test` to stub mode: `CHAT_LLM_MODE=stub` (built-in stub chains only—still no per-test routing fakes).
+
+### Coverage migration (job chain)
+
+| Former stub (`test_job_chain_pending`) | Replacement |
+|----------------------------------------|-------------|
+| `test_dock_turn_creates_pending_link_while_gist_running` | `test_live_job_chain_dock::test_live_second_turn_reminder_while_gist_running_creates_pending_link` (trace 07 text) |
+| `test_same_turn_dispatch_tasks_creates_running_gist_and_pending_link` | `test_live_job_chain_dock::test_live_first_turn_summary_and_genesis_creates_gist_plus_pending_link` (trace 05 text) |
+| `test_follow_up_link_after_running_gist_creates_pending_without_paper_root` | Same second-turn test (no retrieval job; pending `blocked_by` running gist) |
+| `test_pending_link_auto_starts_when_gist_finishes` | `test_job_chain_scheduler::test_pending_link_auto_starts_when_gist_finishes` |
+
+**PR rule:** Do not delete bypass tests without a row above (or equivalent) still asserting the same behavior.
 
 ---
 

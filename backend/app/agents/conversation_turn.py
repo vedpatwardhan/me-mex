@@ -271,8 +271,11 @@ async def astream_conversation_turn(
     dispatch_decisions: list[WorkerRoute] = []
     from app.agents.turn_dispatch import normalize_link_decision
 
+    jobs_for_chain = list((routing_context.get("session_state") or {}).get("active_jobs") or [])
+    jobs_for_chain.extend(job_runtime.list_open_jobs(thread_id))
     for sub in expanded.decisions:
         if sub.worker == "link" and sub.intent == "link":
+            sub = augment_link_chain_route(sub, jobs_for_chain, effective_text=effective_text)
             sub = normalize_link_decision(sub, routing_context, utterance=effective_text)
             if sub.source_error == "link_resolution":
                 async for ev in clarify_and_end(

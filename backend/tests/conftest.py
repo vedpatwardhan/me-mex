@@ -21,6 +21,8 @@ configure_pytest_worker_runtime()
 
 import app.db.store as store_module
 import pytest
+
+pytest_plugins = ["tests.pytest_llm_bypass_guard"]
 from app.db.store import Store
 from app.llm.chains import set_chains_override, set_recorded_intradoc
 from app.services.decision_scorer import set_decision_scorer_override

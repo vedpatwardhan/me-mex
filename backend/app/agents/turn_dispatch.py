@@ -303,7 +303,12 @@ def resolve_turn_route(
             )
     routing_context["graph_candidates"] = candidates
     routing_context["scope_approval_pending"] = False
+    from app.agents.job_chain_resolve import augment_link_chain_route
+
     decision = route_intent(effective, routing_context, project)
+    if decision.worker == "link" and decision.intent == "link":
+        session_jobs = list((routing_context.get("session_state") or {}).get("active_jobs") or [])
+        decision = augment_link_chain_route(decision, session_jobs, effective_text=effective)
     decision = normalize_link_decision(decision, routing_context, utterance=effective)
     decision, _worker, scope_blocked = apply_p1_scope_routing(
         decision,

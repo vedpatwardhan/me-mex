@@ -18,11 +18,13 @@ from app.agents.supervisor_plan_contract import (
     repair_job_control_targets,
     repair_status_only_route,
     routing_binding_hints,
+    structural_gist_connect_target_priming,
     structural_gist_link_companion_expansion,
     structural_multi_action_dispatch_expansion,
     structural_multi_url_dispatch_fallback,
     structural_pinned_root_single_target_link,
     structural_raw_text_intradoc_fallback,
+    structural_running_gist_link_repair,
     structural_single_url_gist_fallback,
     supervisor_completion_floor,
     supervisor_max_tokens,
@@ -102,6 +104,69 @@ def _scorer_node(store: Store, node_id: str) -> ScorerNode:
     )
 
 
+def enrich_scope_conversation_dispatch(decision: WorkerRoute) -> WorkerRoute:
+    """Promote substantive scope proposals to dispatch=True (supervisor may omit the bit)."""
+    scope_candidate = str(decision.content or "").strip()
+    if (
+        decision.worker == "project_scope"
+        and decision.intent == "scope_conversation"
+        and len(scope_candidate) >= 100
+    ):
+        return decision.model_copy(update={"dispatch": True})
+    return decision
+
+
+def reconcile_supervisor_source_fields(
+    decision: WorkerRoute,
+    *,
+    text: str,
+    fields: dict,
+) -> WorkerRoute:
+    needs_source = decision.intent in {"source_summary", "source_analysis"} or (
+        decision.intent == "commit_gist" and not (decision.content or fields.get("gist"))
+    )
+    has_raw_source = bool(str(fields.get("raw_text") or "").strip())
+    if not decision.dispatch_tasks:
+        url_rows = ordered_field_references(fields)
+        if len(url_rows) >= 2 and decision.worker == "conversation":
+            return decision.model_copy(update={"source_error": None})
+        source = resolve_source_reference(
+            text,
+            fields,
+            selected_reference=decision.source_reference,
+            selected_field=decision.source_field,
+        )
+        if source.error:
+            return decision.model_copy(
+                update={"source_reference": None, "source_error": source.error}
+            )
+        if source.url:
+            return decision.model_copy(update={"source_reference": source.url})
+        if needs_source and not has_raw_source:
+            return decision.model_copy(
+                update={
+                    "source_error": (
+                        "The selected source field doesn't contain a readable link or arXiv ID."
+                    )
+                }
+            )
+    return decision
+
+
+def parse_supervisor_invoke_result(result: Any) -> WorkerRoute:
+    if isinstance(result, WorkerRoute):
+        return result.model_copy(update={"source_error": None})
+    worker = str(result if isinstance(result, str) else result.worker)
+    return WorkerRoute(
+        worker=worker,
+        dispatch=worker not in {"conversation"},
+    )
+
+
+def supervisor_route_on_invoke_failure() -> WorkerRoute:
+    return WorkerRoute(worker="conversation", intent="conversation", dispatch=False)
+
+
 def route_intent(text: str, context: dict, project: Any) -> WorkerRoute:
     fields = context.get("custom_fields") or {}
     intro = (project.introduction or "").strip()
@@ -154,16 +219,9 @@ def route_intent(text: str, context: dict, project: Any) -> WorkerRoute:
         )
     except Exception:  # noqa: BLE001 - routing failure must not swallow the conversation turn
         _log.exception("Supervisor routing failed; falling back to conversation-only")
-        decision = WorkerRoute(worker="conversation", intent="conversation", dispatch=False)
+        decision = supervisor_route_on_invoke_failure()
     else:
-        if isinstance(result, WorkerRoute):
-            decision = result.model_copy(update={"source_error": None})
-        else:
-            worker = str(result if isinstance(result, str) else result.worker)
-            decision = WorkerRoute(
-                worker=worker,
-                dispatch=worker not in {"conversation"},
-            )
+        decision = parse_supervisor_invoke_result(result)
 
     if fields.get("force_scope_commit"):
         decision = WorkerRoute(
@@ -182,29 +240,22 @@ def route_intent(text: str, context: dict, project: Any) -> WorkerRoute:
             target_id=todo_id,
         )
 
-    # A substantive scope proposal is itself the input to the approval workflow.
-    # Treat a generated proposal as dispatchable even if the Supervisor forgets
-    # to set the dispatch bit; short chit-chat without a candidate stays in Convo.
-    scope_candidate = str(decision.content or "").strip()
-    if (
-        decision.worker == "project_scope"
-        and decision.intent == "scope_conversation"
-        and len(scope_candidate) >= 100
-    ):
-        decision = decision.model_copy(update={"dispatch": True})
+    decision = enrich_scope_conversation_dispatch(decision)
 
     decision = structural_multi_url_dispatch_fallback(decision, routing_context)
+    decision = structural_gist_connect_target_priming(decision, routing_context, text)
     decision = structural_gist_link_companion_expansion(decision, routing_context)
     decision = structural_multi_action_dispatch_expansion(decision, routing_context)
+    decision = structural_running_gist_link_repair(decision, routing_context, text)
     decision = structural_raw_text_intradoc_fallback(decision, routing_context, text)
     decision = structural_single_url_gist_fallback(decision, routing_context, text)
     decision = repair_status_only_route(decision, text)
     decision = repair_job_control_targets(decision, routing_context)
 
+    has_raw_source = bool(str(fields.get("raw_text") or "").strip())
     needs_source = decision.intent in {"source_summary", "source_analysis"} or (
         decision.intent == "commit_gist" and not (decision.content or fields.get("gist"))
     )
-    has_raw_source = bool(str(fields.get("raw_text") or "").strip())
     if (
         needs_source
         and not decision.dispatch_tasks
@@ -228,31 +279,7 @@ def route_intent(text: str, context: dict, project: Any) -> WorkerRoute:
             source_reference=source.url or decision.source_reference,
         )
 
-    if not decision.dispatch_tasks:
-        url_rows = ordered_field_references(fields)
-        if len(url_rows) >= 2 and decision.worker == "conversation":
-            return decision.model_copy(update={"source_error": None})
-        source = resolve_source_reference(
-            text,
-            fields,
-            selected_reference=decision.source_reference,
-            selected_field=decision.source_field,
-        )
-        if source.error:
-            return decision.model_copy(
-                update={"source_reference": None, "source_error": source.error}
-            )
-        if source.url:
-            return decision.model_copy(update={"source_reference": source.url})
-        if needs_source and not has_raw_source:
-            return decision.model_copy(
-                update={
-                    "source_error": (
-                        "The selected source field doesn't contain a readable link or arXiv ID."
-                    )
-                }
-            )
-    return decision
+    return reconcile_supervisor_source_fields(decision, text=text, fields=fields)
 
 
 def conversation_worker(
