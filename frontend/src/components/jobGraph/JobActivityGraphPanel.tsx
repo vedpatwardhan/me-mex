@@ -4,8 +4,10 @@ import {
   Background,
   BackgroundVariant,
   Controls,
+  applyNodeChanges,
   type Edge,
   type Node,
+  type NodeChange,
   type ReactFlowInstance,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
@@ -135,22 +137,40 @@ export const JobActivityGraphPanel: React.FC<Props> = ({
     return set;
   }, [hoverId, graphEdges]);
 
-  const flowNodes: Node[] = useMemo(
-    () =>
-      graphNodes.map((n) => {
+  const [rfNodes, setRfNodes] = useState<Node[]>([]);
+  const layoutEpochRef = useRef(layoutEpoch);
+  const nodeIdsKey = graphNodes
+    .map((n) => n.id)
+    .sort()
+    .join('|');
+
+  useEffect(() => {
+    const layoutJustReset = layoutEpochRef.current !== layoutEpoch;
+    layoutEpochRef.current = layoutEpoch;
+    setRfNodes((prev) => {
+      const prevById = new Map(prev.map((node) => [node.id, node]));
+      return graphNodes.map((n) => {
         const pos = mergedPositions.find((p) => p.id === n.id) ?? { x: 0, y: 0 };
-        const dimmed = highlightIds !== null && !highlightIds.has(n.id);
+        const existing = prevById.get(n.id);
+        const position =
+          layoutJustReset || !existing
+            ? { x: pos.x, y: pos.y }
+            : existing.position;
         return {
           id: n.id,
           type: 'jobGraph',
-          position: { x: pos.x, y: pos.y },
+          position,
           draggable: true,
           data: { ...n },
           style: { width: JOB_CARD_WIDTH },
         };
-      }),
-    [graphNodes, mergedPositions],
-  );
+      });
+    });
+  }, [nodeIdsKey, graphNodes, mergedPositions, layoutEpoch]);
+
+  const onNodesChange = useCallback((changes: NodeChange[]) => {
+    setRfNodes((nds) => applyNodeChanges(changes, nds));
+  }, []);
 
   const flowEdges: Edge[] = useMemo(
     () =>
@@ -194,7 +214,7 @@ export const JobActivityGraphPanel: React.FC<Props> = ({
       });
     }, 50);
     return () => window.clearTimeout(t);
-  }, [flowNodes.length, layoutEpoch, expanded]);
+  }, [rfNodes.length, layoutEpoch, expanded]);
 
   const panelClass = expanded
     ? 'fixed inset-4 z-50 flex flex-col rounded-xl border border-white/15 bg-[#0c1018]/98 shadow-2xl'
@@ -253,13 +273,16 @@ export const JobActivityGraphPanel: React.FC<Props> = ({
             highlightIds={highlightIds}
           >
             <ReactFlow
-              nodes={flowNodes}
+              nodes={rfNodes}
               edges={flowEdges}
               nodeTypes={nodeTypes}
               onInit={(inst) => {
                 rfRef.current = inst;
               }}
+              onNodesChange={onNodesChange}
               onNodeDragStop={onNodeDragStop}
+              nodesDraggable
+              panOnDrag
               onNodeMouseEnter={(_, node) => setHover(node.id)}
               onNodeMouseLeave={() => setHover(null)}
               minZoom={0.25}

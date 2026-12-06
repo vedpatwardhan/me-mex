@@ -22,7 +22,11 @@ from app.agents.conversation_utterance import (
 )
 from app.agents.dispatch_materializer import materialize_dispatches
 from app.agents.job_affinity import affinity_key_for_worker, resolve_job_dispatch
-from app.agents.job_chain_resolve import resolve_blocked_by_job_ids, should_create_pending_job
+from app.agents.job_chain_resolve import (
+    augment_link_chain_route,
+    resolve_blocked_by_job_ids,
+    should_create_pending_job,
+)
 from app.agents.routing_payload import needs_full_graph_candidates
 from app.agents.session_plane import (
     build_routing_memory,
@@ -365,6 +369,8 @@ async def astream_conversation_turn(
             )
         jobs_snapshot = job_runtime.list_jobs(thread_id)
         jobs_merged = list(jobs_snapshot) + same_turn_jobs
+        if sub_kind == "link":
+            sub = augment_link_chain_route(sub, jobs_merged, effective_text=effective_text)
         plan = resolve_job_dispatch(
             thread_id=thread_id,
             project_id=project_id,

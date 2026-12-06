@@ -88,6 +88,37 @@ def test_should_append_reply_only_with_tasks_and_executable():
     assert should_append_supervisor_reply(clarify_only, had_executable_tasks=True) is False
 
 
+def test_structural_gist_link_companion_without_multi_action_flag():
+    from app.agents.dispatch_materializer import materialize_dispatches
+    from app.agents.supervisor_plan_contract import structural_gist_link_companion_expansion
+
+    decision = WorkerRoute(
+        worker="gist",
+        intent="source_summary",
+        dispatch=True,
+        source_field="paper",
+        source_reference="https://arxiv.org/pdf/2610.38568",
+        target_ids=["genesis_global"],
+    )
+    ctx = {
+        "graph_candidates": [
+            {"id": "genesis_global", "title": "Genesis", "node_kind": "CONCEPT_M"},
+        ],
+    }
+    out = structural_gist_link_companion_expansion(decision, ctx)
+    assert len(out.dispatch_tasks) == 2
+    assert out.dispatch_tasks[1].worker == "link"
+    wired = materialize_dispatches(
+        out,
+        effective_text="summarize and link",
+        custom_fields={"paper": decision.source_reference},
+        session_jobs={},
+        dispatch_allowed=True,
+    )
+    assert wired.decisions[1].defer is True
+    assert "gist" in (wired.decisions[1].after_affinity_keys or [])
+
+
 def test_structural_multi_action_expansion_builds_gist_and_link_tasks():
     from app.agents.supervisor_plan_contract import structural_multi_action_dispatch_expansion
 

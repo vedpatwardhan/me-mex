@@ -49,3 +49,29 @@ def resolve_blocked_by_job_ids(
 
 def should_create_pending_job(route: WorkerRoute, blocked_by: list[str]) -> bool:
     return bool(route.defer or blocked_by)
+
+
+def augment_link_chain_route(
+    route: WorkerRoute,
+    jobs: list[dict[str, Any]],
+    *,
+    effective_text: str = "",
+) -> WorkerRoute:
+    """If link placement needs a gist ROOT that is not committed yet, queue behind the open gist."""
+    if route.worker != "link" or not route.dispatch:
+        return route
+    if route.defer or route.after_job_ids or route.after_affinity_keys:
+        return route
+    if route.root_id:
+        return route
+
+    inflight = [
+        j
+        for j in jobs
+        if str(j.get("worker")) == "gist" and str(j.get("status")) in {"running", "paused"}
+    ]
+    if not inflight:
+        return route
+
+    gist_job_id = str(inflight[-1]["job_id"])
+    return route.model_copy(update={"defer": True, "after_job_ids": [gist_job_id]})

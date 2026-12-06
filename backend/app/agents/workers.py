@@ -18,6 +18,7 @@ from app.agents.supervisor_plan_contract import (
     repair_job_control_targets,
     repair_status_only_route,
     routing_binding_hints,
+    structural_gist_link_companion_expansion,
     structural_multi_action_dispatch_expansion,
     structural_multi_url_dispatch_fallback,
     structural_pinned_root_single_target_link,
@@ -193,6 +194,7 @@ def route_intent(text: str, context: dict, project: Any) -> WorkerRoute:
         decision = decision.model_copy(update={"dispatch": True})
 
     decision = structural_multi_url_dispatch_fallback(decision, routing_context)
+    decision = structural_gist_link_companion_expansion(decision, routing_context)
     decision = structural_multi_action_dispatch_expansion(decision, routing_context)
     decision = structural_raw_text_intradoc_fallback(decision, routing_context, text)
     decision = structural_single_url_gist_fallback(decision, routing_context, text)

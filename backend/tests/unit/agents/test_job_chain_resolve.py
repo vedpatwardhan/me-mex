@@ -1,4 +1,5 @@
 from app.agents.job_chain_resolve import (
+    augment_link_chain_route,
     link_route_awaits_predecessor_root,
     resolve_blocked_by_job_ids,
     should_create_pending_job,
@@ -34,6 +35,27 @@ def test_resolve_after_affinity_by_worker_name():
     )
     blockers = resolve_blocked_by_job_ids(route, jobs)
     assert blockers == ["j1"]
+
+
+def test_augment_link_waits_on_inflight_gist_without_root():
+    jobs = [{"job_id": "g1", "status": "running", "worker": "gist"}]
+    route = WorkerRoute(worker="link", intent="link", dispatch=True, target_ids=["hub_1"])
+    out = augment_link_chain_route(route, jobs)
+    assert out.defer is True
+    assert out.after_job_ids == ["g1"]
+
+
+def test_augment_link_skips_when_root_id_set():
+    jobs = [{"job_id": "g1", "status": "running", "worker": "gist"}]
+    route = WorkerRoute(
+        worker="link",
+        intent="link",
+        dispatch=True,
+        root_id="paper_root",
+        target_ids=["hub_1"],
+    )
+    out = augment_link_chain_route(route, jobs)
+    assert out.defer is not True
 
 
 def test_should_create_pending_defer_or_blockers():
