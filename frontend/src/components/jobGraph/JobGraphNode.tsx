@@ -4,6 +4,7 @@ import { LoaderCircle, Pause, Play, Trash2, X } from 'lucide-react';
 
 import type { JobGraphNode as JobGraphNodeData } from '../../utils/jobGraphModel';
 import { JOB_CARD_WIDTH } from '../../utils/jobGraphLayout';
+import { useJobGraphActions, useJobGraphHover } from './jobGraphContexts';
 
 export type JobGraphNodeCallbacks = {
   pendingJobActions: Set<string>;
@@ -15,10 +16,7 @@ export type JobGraphNodeCallbacks = {
   onDeleteJob?: (id: string) => void;
 };
 
-export type JobGraphNodeFlowData = JobGraphNodeData & {
-  callbacks: JobGraphNodeCallbacks;
-  dimmed?: boolean;
-};
+export type JobGraphNodeFlowData = JobGraphNodeData;
 
 const bandStyles: Record<string, { border: string; badge: string }> = {
   pending: { border: 'border-sky-500/30', badge: 'bg-sky-950/60 text-sky-200 border-sky-600/40' },
@@ -42,12 +40,14 @@ export const JobGraphNodeView = memo(function JobGraphNodeView({
   data,
 }: NodeProps & { data: JobGraphNodeFlowData }) {
   const style = bandStyles[data.band] || bandStyles.active;
-  const busy = data.callbacks.pendingJobActions.has(data.id);
-  const { callbacks } = data;
+  const callbacks = useJobGraphActions();
+  const { highlightIds } = useJobGraphHover();
+  const dimmed = highlightIds !== null && !highlightIds.has(data.id);
+  const busy = callbacks.pendingJobActions.has(data.id);
 
   return (
     <div
-      className={`rounded-xl border bg-[#0f141c]/95 px-2.5 py-2 shadow-lg backdrop-blur-sm transition-opacity ${style.border} ${data.dimmed ? 'opacity-35' : 'opacity-100'}`}
+      className={`rounded-lg border bg-[#0f141c]/95 px-2 py-1.5 shadow-md backdrop-blur-sm ${style.border} ${dimmed ? 'opacity-35' : 'opacity-100'}`}
       style={{ width: JOB_CARD_WIDTH }}
     >
       <div className="flex flex-wrap items-start gap-1.5">
@@ -56,18 +56,18 @@ export const JobGraphNodeView = memo(function JobGraphNodeView({
         >
           {statusLabel(data.status)}
         </span>
-        <p className="flex-1 text-xs font-medium leading-snug text-slate-100 line-clamp-2">
+        <p className="flex-1 text-[10px] font-medium leading-snug text-slate-100 line-clamp-2">
           {data.title}
         </p>
       </div>
       {data.outputSummary ? (
-        <p className="mt-1 line-clamp-2 text-[10px] leading-relaxed text-slate-500">
+        <p className="mt-0.5 line-clamp-1 text-[9px] leading-relaxed text-slate-500">
           {data.outputSummary}
         </p>
       ) : data.detail ? (
-        <p className="mt-1 text-[10px] text-slate-500">{data.detail}</p>
+        <p className="mt-0.5 line-clamp-1 text-[9px] text-slate-500">{data.detail}</p>
       ) : null}
-      <div className="mt-2 flex flex-wrap gap-1">
+      <div className="mt-1.5 flex flex-wrap gap-1">
         {data.status === 'pending' && callbacks.onRunJob ? (
           <button
             type="button"

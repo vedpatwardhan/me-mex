@@ -25,6 +25,7 @@ import {
   positionsFromNodes,
   saveJobGraphPositions,
 } from '../../utils/jobGraphPositions';
+import { JobGraphProviders } from './jobGraphContexts';
 import { JobGraphNodeView, type JobGraphNodeCallbacks } from './JobGraphNode';
 
 const nodeTypes = { jobGraph: JobGraphNodeView };
@@ -58,6 +59,26 @@ export const JobActivityGraphPanel: React.FC<Props> = ({
   const [hoverId, setHoverId] = useState<string | null>(null);
   const [layoutEpoch, setLayoutEpoch] = useState(0);
   const rfRef = useRef<ReactFlowInstance | null>(null);
+  const hoverClearTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const setHover = useCallback((id: string | null) => {
+    if (hoverClearTimerRef.current) {
+      clearTimeout(hoverClearTimerRef.current);
+      hoverClearTimerRef.current = null;
+    }
+    if (id) {
+      setHoverId(id);
+      return;
+    }
+    hoverClearTimerRef.current = setTimeout(() => setHoverId(null), 120);
+  }, []);
+
+  useEffect(
+    () => () => {
+      if (hoverClearTimerRef.current) clearTimeout(hoverClearTimerRef.current);
+    },
+    [],
+  );
 
   const callbacks: JobGraphNodeCallbacks = useMemo(
     () => ({
@@ -124,11 +145,11 @@ export const JobActivityGraphPanel: React.FC<Props> = ({
           type: 'jobGraph',
           position: { x: pos.x, y: pos.y },
           draggable: true,
-          data: { ...n, callbacks, dimmed },
+          data: { ...n },
           style: { width: JOB_CARD_WIDTH },
         };
       }),
-    [graphNodes, mergedPositions, callbacks, highlightIds],
+    [graphNodes, mergedPositions],
   );
 
   const flowEdges: Edge[] = useMemo(
@@ -141,7 +162,7 @@ export const JobActivityGraphPanel: React.FC<Props> = ({
           source: e.source,
           target: e.target,
           type: 'smoothstep',
-          animated: lit && hoverId !== null,
+          animated: false,
           style: {
             stroke: lit ? '#64748b' : '#334155',
             strokeWidth: lit ? 2 : 1,
@@ -166,7 +187,11 @@ export const JobActivityGraphPanel: React.FC<Props> = ({
 
   useEffect(() => {
     const t = window.setTimeout(() => {
-      rfRef.current?.fitView({ padding: 0.2, duration: 200 });
+      rfRef.current?.fitView({
+        padding: expanded ? 0.22 : 0.4,
+        duration: 200,
+        maxZoom: expanded ? 1.15 : 0.72,
+      });
     }, 50);
     return () => window.clearTimeout(t);
   }, [flowNodes.length, layoutEpoch, expanded]);
@@ -222,27 +247,32 @@ export const JobActivityGraphPanel: React.FC<Props> = ({
           </div>
         </div>
         <div className={expanded ? 'min-h-0 flex-1' : 'h-[260px]'}>
-          <ReactFlow
-            nodes={flowNodes}
-            edges={flowEdges}
-            nodeTypes={nodeTypes}
-            onInit={(inst) => {
-              rfRef.current = inst;
-            }}
-            onNodeDragStop={onNodeDragStop}
-            onNodeMouseEnter={(_, node) => setHoverId(node.id)}
-            onNodeMouseLeave={() => setHoverId(null)}
-            fitView
-            minZoom={0.25}
-            maxZoom={1.5}
-            proOptions={{ hideAttribution: true }}
-            nodesConnectable={false}
-            elementsSelectable={false}
-            panOnScroll
+          <JobGraphProviders
+            actions={callbacks}
+            hoverId={hoverId}
+            highlightIds={highlightIds}
           >
-            <Background variant={BackgroundVariant.Lines} gap={20} size={0.5} color="#1e293b" />
-            <Controls showInteractive={false} className="!shadow-none" />
-          </ReactFlow>
+            <ReactFlow
+              nodes={flowNodes}
+              edges={flowEdges}
+              nodeTypes={nodeTypes}
+              onInit={(inst) => {
+                rfRef.current = inst;
+              }}
+              onNodeDragStop={onNodeDragStop}
+              onNodeMouseEnter={(_, node) => setHover(node.id)}
+              onNodeMouseLeave={() => setHover(null)}
+              minZoom={0.25}
+              maxZoom={1.5}
+              proOptions={{ hideAttribution: true }}
+              nodesConnectable={false}
+              elementsSelectable={false}
+              panOnScroll
+            >
+              <Background variant={BackgroundVariant.Lines} gap={20} size={0.5} color="#1e293b" />
+              <Controls showInteractive={false} className="!shadow-none" />
+            </ReactFlow>
+          </JobGraphProviders>
         </div>
       </div>
     </>
