@@ -671,6 +671,7 @@ def upsert_job_history(thread_id: str, job: dict[str, Any]) -> None:
         "source_title": str(output.get("source_title") or "")[:200],
         "output_summary": summary,
         "approval_id": str(job.get("approval_id") or job.get("recommendation_id") or ""),
+        "blocked_by_job_ids": [str(x) for x in (job.get("blocked_by_job_ids") or []) if x],
         "updated_at": time.time(),
         "reverted_at": job.get("reverted_at"),
     }

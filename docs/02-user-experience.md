@@ -12,7 +12,7 @@ The UI supports **voice-first research** with a **single knowledge graph** (v1-s
 |------|-------------|
 | Voice | **CaptureRail** mute/unmute; local **faster-whisper** `base.en` (CPU on dev backend); text-only dock replies |
 | Canvas | **One graph** per project; **color + label** by node kind (gist ROOT, deep ROOT, immutable concepts, mutable knowledge, insight, note, **ToDo**) |
-| Right dock | **Always on** — latest turn + **queue** (running/paused jobs, **reorg confirm** only, nudges) |
+| Right dock | **Always on** — latest turn + **job activity graph** + **reorg confirm** / nudges list |
 | Precision | **Custom fields** on voice rail every turn |
 | Memory | **Canvas** = [03 §5](./03-graph-and-memory.md#5-canvas-node-kinds) node kinds + uniform edges; **passages** off-canvas ([03 §4](./03-graph-and-memory.md#4-canvas-vs-database)); **no** full-height chat scrollback |
 
@@ -78,24 +78,25 @@ The **right dock is always visible** and is the **single control surface** for c
 
 This replaces v1 **Global Master Chat**; it is **not** a second optional widget.
 
-### 4.2 Queue (below latest response)
+### 4.2 Jobs and recommendations (below project scope)
 
-One **ordered list**: **pending** (not started), **running/paused jobs**, **reorg confirm** (only human OK gate), and optional **nudges**. Gist, scope, link, and intra-doc writes **auto-commit** when their jobs finish; **revert turn** undoes.
+**Job activity graph** — one **pan/zoom** canvas (draggable cards) for **all** jobs in the session: **pending** (upper band), **running/paused/awaiting_approval** (middle), **done / cancelled / error** (lower). **Arrows** appear only for real **`blocked_by_job_ids`** dependencies (e.g. link after gist), including after both jobs finish. **Run**, **Edit**, **Pause**, **Resume**, **Cancel**, and **Remove** stay on each job card; **Reset layout** / **Expand** controls reflow or enlarge the graph. Positions are remembered per thread until reset.
 
-| Class | Examples | What you do |
-|-------|-----------|-------------|
-| **Job (pending)** | Chained successor (“link after gist”) or explicit hold | **Edit** instructions, **Run** (when predecessors are done), **Cancel**; shows **After:** predecessor labels |
-| **Job (running)** | Background gist, deep read, link, scope, reorg | **Pause** / **Cancel**; when done, inspect canvas or job history |
-| **Reorg confirm** | After `preview_reorg_diff` | **Preview** / **Confirm reorg** / **Dismiss** in dock (`POST /api/agent/resume`) |
-| **Nudge** | “Deep-read this paper?”, retrieval hints | Starts a turn or highlights canvas—no separate approve step for writes |
-| **Informational** | “This relates to ToDo X” | No write |
+| Class | Where | What you do |
+|-------|--------|-------------|
+| **Job** | Activity graph | Same controls as before (pending **Run** / **Edit** / **Cancel**; active **Pause** / **Resume** / **Cancel**; terminal **Remove**) |
+| **Reorg confirm** | Short list above graph | **Preview** / **Confirm reorg** / **Dismiss** (`POST /api/agent/resume`) |
+| **Nudge** | Same list when present | Proactive suggestions from graph state (e.g. deep-read, reconnect)—**initiate only**, no auto-write |
+| **Informational** | Same list | No write |
 
-**Canvas coupling:** Jobs and reorg preview may highlight affected nodes; confirm UI for topology changes stays in the dock.
+Gist, scope, link, and intra-doc writes **auto-commit** when their jobs finish; **revert turn** undoes.
+
+**Canvas coupling:** Jobs and reorg preview may highlight affected nodes; confirm UI for topology changes stays in the dock list.
 
 ### 4.3 Voice and state
 
 - **Reorg confirm** uses the same approval id in dock and `POST /api/agent/resume`.
-- Queue **refreshes** after turns, job updates, and project switch.
+- Job graph and recommendations **refresh** after turns, job updates, and project switch.
 
 ---
 

@@ -300,12 +300,13 @@ class LLMGateway:
         last_error = None
         raw_res = None
         attempt_messages: list[dict[str, Any]] = list(messages)
+        current_max = max_tokens
         for attempt in range(1, max_retries + 1):
             try:
                 raw_res = self.generate_chat_completion(
                     messages=attempt_messages,
                     temperature=temperature,
-                    max_tokens=max_tokens,
+                    max_tokens=current_max,
                     response_format=response_format,
                     guided_json=schema,
                     enable_reasoning=enable_reasoning,
@@ -338,6 +339,9 @@ class LLMGateway:
             except (ValueError, ConnectionError, httpx.HTTPError, json.JSONDecodeError) as e:
                 last_error = e
                 if attempt < max_retries:
+                    err_text = str(e)
+                    if "EOF while parsing" in err_text or isinstance(e, json.JSONDecodeError):
+                        current_max = min(max(current_max + 512, current_max * 2), 4096)
                     _log.warning(
                         "Structured generation for %s failed (%s). Retrying (%d/%d)...",
                         response_model.__name__,

@@ -2,6 +2,7 @@ from app.agents.supervisor_plan_contract import (
     plan_incomplete,
     routing_binding_hints,
     should_append_supervisor_reply,
+    structural_pinned_root_single_target_link,
     supervisor_max_tokens,
 )
 from app.llm.schemas import DispatchTask, WorkerRoute
@@ -133,7 +134,9 @@ def test_structural_multi_url_fallback_builds_three_tasks():
 
 
 def test_supervisor_max_tokens_scales_with_url_fields():
-    assert supervisor_max_tokens({}) == 512
+    from app.agents.supervisor_plan_contract import supervisor_completion_floor
+
+    assert supervisor_max_tokens({}) == supervisor_completion_floor()
     multi = supervisor_max_tokens(
         {
             "custom_fields": {
@@ -145,3 +148,26 @@ def test_supervisor_max_tokens_scales_with_url_fields():
     )
     assert multi >= 1024
     assert multi <= 2048
+
+
+def test_structural_pinned_root_single_target_link():
+    route = structural_pinned_root_single_target_link(
+        {"root_id": "root_1"},
+        {
+            "graph_candidates": [
+                {"id": "genesis_x", "title": "Genesis", "node_kind": "CONCEPT_M"},
+                {"id": "root_1", "title": "Paper", "node_kind": "ROOT"},
+                {"id": "hub_1", "title": "Hub", "node_kind": "CONCEPT_M"},
+            ]
+        },
+    )
+    assert route is not None
+    assert route.worker == "link"
+    assert route.target_ids == ["hub_1"]
+
+
+def test_routing_binding_hints_includes_crowded_hubs():
+    hints = routing_binding_hints(
+        {"reorg_hub_candidates": [{"id": "h1", "title": "Crowded", "degree": 9}]}
+    )
+    assert hints["crowded_hub_rows"][0]["id"] == "h1"

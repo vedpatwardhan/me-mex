@@ -43,6 +43,7 @@ def structured_llm(
         return llm_gateway.generate_structured_completion(
             messages,
             schema,
+            temperature=0.0,
             max_tokens=max_tokens,
             max_retries=max_retries,
             enable_reasoning=False,

@@ -49,6 +49,31 @@ def graph_candidates_for_supervisor(
     ]
 
 
+def crowded_hubs_for_supervisor(
+    store,
+    project_id: str,
+    *,
+    min_degree: int = 8,
+    limit: int = 5,
+) -> list[dict[str, int | str]]:
+    """High-degree nodes for reorg routing (graph structure only, not utterance matching)."""
+    rows: list[dict[str, int | str]] = []
+    for node in store.list_nodes(project_id):
+        degree = store.degree(node.id)
+        if degree < min_degree:
+            continue
+        rows.append(
+            {
+                "id": node.id,
+                "title": node.title[:120],
+                "node_kind": node.node_kind.value,
+                "degree": degree,
+            }
+        )
+    rows.sort(key=lambda row: int(row["degree"]), reverse=True)
+    return rows[:limit]
+
+
 def block_graph_writes_without_scope(introduction: str | None, worker: str) -> bool:
     """True when write workers must be blocked until P1 scope saved (04 §7)."""
     write_workers = {"gist", "intradoc", "link", "reorg"}

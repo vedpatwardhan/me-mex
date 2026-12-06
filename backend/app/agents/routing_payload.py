@@ -40,4 +40,5 @@ def slim_routing_context(context: dict[str, Any]) -> dict[str, Any]:
         "scope_approval_pending": context.get("scope_approval_pending"),
         "pinned_root_id": context.get("pinned_root_id"),
         "planning_contract": context.get("planning_contract"),
+        "reorg_hub_candidates": context.get("reorg_hub_candidates") or [],
     }

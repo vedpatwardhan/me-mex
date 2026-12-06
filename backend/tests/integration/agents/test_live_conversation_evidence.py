@@ -63,6 +63,10 @@ async def test_live_conversation_defers_source_claims_until_gist_is_complete():
             "when it’s",
             "when it's",
             "when ready",
+            "wait",
+            "before",
+            "draft",
+            "complete before",
         )
     )
     assert says_pending and defers_claims, answer

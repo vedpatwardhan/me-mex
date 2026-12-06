@@ -106,8 +106,10 @@ def _supervisor_system_prompt(inp: dict) -> str:
 
 
 def _live_supervisor() -> Runnable:
+    from app.agents.supervisor_plan_contract import supervisor_completion_floor
+
     def _run(inp: dict) -> WorkerRoute:
-        max_tokens = int(inp.get("supervisor_max_tokens") or 512)
+        max_tokens = int(inp.get("supervisor_max_tokens") or supervisor_completion_floor())
         prompt = ChatPromptTemplate.from_messages(
             [
                 ("system", _supervisor_system_prompt(inp)),
@@ -118,7 +120,7 @@ def _live_supervisor() -> Runnable:
             WorkerRoute,
             caller="Supervisor.classify",
             max_tokens=max_tokens,
-            max_retries=2,
+            max_retries=3,
         )
         return chain.invoke(inp)
 

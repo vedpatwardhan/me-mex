@@ -51,13 +51,6 @@ def run_workflow_agent(
             "label": label,
             "approval_id": str(approval_id),
         }
-    elif status == "done":
-        proactive_meta = {
-            "kind": "complete",
-            "worker": worker,
-            "label": label,
-        }
-
     return {
         "recommendation_cards": cards,
         "proactive_meta": proactive_meta,

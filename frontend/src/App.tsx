@@ -57,6 +57,7 @@ export const App: React.FC = () => {
           turns={dock.turns}
           jobHistory={dock.jobHistory}
           items={dock.items}
+          threadId={threadId}
           pendingApprovals={dock.pendingApprovals}
           pendingJobActions={dock.pendingJobActions}
           projectScope={dock.projectScope || projectScope}

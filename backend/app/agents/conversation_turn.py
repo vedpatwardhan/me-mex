@@ -7,7 +7,10 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 from app.agents import job_runtime
-from app.agents.context_preprocessor import graph_candidates_for_supervisor
+from app.agents.context_preprocessor import (
+    crowded_hubs_for_supervisor,
+    graph_candidates_for_supervisor,
+)
 from app.agents.conversation_utterance import (
     UtteranceIntent,
     astream_conversation_utterance,
@@ -150,6 +153,7 @@ async def astream_conversation_turn(
         **ctx_json,
         "custom_fields": merged_fields,
         "graph_candidates": graph_candidates_for_supervisor(store, project_id, limit=graph_cap),
+        "reorg_hub_candidates": crowded_hubs_for_supervisor(store, project_id),
         "routing_memory": build_routing_memory(thread_id),
         "session_state": {
             "active_jobs": [

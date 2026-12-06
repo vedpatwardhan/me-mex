@@ -20,6 +20,7 @@ from app.agents.supervisor_plan_contract import (
     routing_binding_hints,
     structural_multi_action_dispatch_expansion,
     structural_multi_url_dispatch_fallback,
+    structural_pinned_root_single_target_link,
     structural_raw_text_intradoc_fallback,
     structural_single_url_gist_fallback,
     supervisor_completion_floor,
@@ -124,6 +125,9 @@ def route_intent(text: str, context: dict, project: Any) -> WorkerRoute:
     forced = _authoritative_custom_field_route(text, fields)
     if forced is not None:
         return forced
+    pinned_link = structural_pinned_root_single_target_link(fields, routing_context)
+    if pinned_link is not None:
+        return pinned_link
     payload = json.dumps(
         {
             "text": text,

@@ -23,6 +23,7 @@ export type JobHistoryRow = {
   source_url?: string;
   output_summary?: string;
   updated_at?: number;
+  blocked_by_job_ids?: string[];
 };
 
 export type DockStreamState = {

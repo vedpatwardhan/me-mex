@@ -14,6 +14,7 @@ from app.agents import job_runtime, workers
 from app.agents.context_preprocessor import (
     apply_custom_fields_to_text,
     apply_p1_scope_routing,
+    crowded_hubs_for_supervisor,
     graph_candidates_for_supervisor,
 )
 from app.agents.jobs import job_from_worker_turn
@@ -52,6 +53,7 @@ def _supervisor(state: AgentState) -> AgentState:
 
     context["routing_memory"] = build_routing_memory(state["thread_id"])
     context["graph_candidates"] = graph_candidates_for_supervisor(ctx.store, ctx.project_id)
+    context["reorg_hub_candidates"] = crowded_hubs_for_supervisor(ctx.store, ctx.project_id)
     context["scope_approval_pending"] = False
     decision = workers.route_intent(effective, context, project)
     decision, worker, scope_blocked = apply_p1_scope_routing(

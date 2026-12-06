@@ -31,7 +31,12 @@ def routing_binding_hints(context: dict[str, Any] | None) -> dict[str, Any]:
                     "label": str(job.get("label") or "")[:120],
                 }
             )
-    return {"url_field_rows": url_field_rows, "job_rows": job_rows}
+    crowded = (context or {}).get("reorg_hub_candidates") or []
+    return {
+        "url_field_rows": url_field_rows,
+        "job_rows": job_rows,
+        "crowded_hub_rows": crowded,
+    }
 
 
 def _url_count(context: dict[str, Any] | None) -> int:
@@ -83,11 +88,43 @@ def supervisor_completion_floor() -> int:
     name = (settings.LLM_MODEL_NAME or "").lower()
     if "3-3b" in name or "3b" in name:
         return 768
-    return 512
+    return 1024
 
 
 def supervisor_completion_cap() -> int:
     return int(getattr(settings, "SUPERVISOR_COMPLETION_MAX_TOKENS", 2048) or 2048)
+
+
+def structural_pinned_root_single_target_link(
+    fields: dict[str, Any],
+    context: dict[str, Any] | None,
+) -> WorkerRoute | None:
+    """When root_id is pinned and graph_candidates expose exactly one other link target."""
+    root_id = fields.get("root_id")
+    if not root_id:
+        return None
+    root_s = str(root_id)
+    candidates = (context or {}).get("graph_candidates") or []
+    if not any(c.get("id") == root_s and c.get("node_kind") == "ROOT" for c in candidates):
+        return None
+    others = [
+        c
+        for c in candidates
+        if c.get("id")
+        and str(c.get("id")) != root_s
+        and c.get("node_kind") in {"CONCEPT_M", "INSIGHT"}
+        and not str(c.get("id")).startswith("genesis_")
+    ]
+    if len(others) != 1:
+        return None
+    return WorkerRoute(
+        worker="link",
+        intent="link",
+        dispatch=True,
+        root_id=root_s,
+        target_ids=[str(others[0]["id"])],
+        reply=None,
+    )
 
 
 def repair_status_only_route(decision: WorkerRoute, text: str) -> WorkerRoute:
@@ -135,7 +172,7 @@ def supervisor_max_tokens(context: dict[str, Any] | None) -> int:
     job_count = _active_job_count(context)
     scale = max(url_count, job_count, len((context or {}).get("custom_fields") or {}))
     if scale < 2:
-        return 512
+        return supervisor_completion_floor()
     scaled = min(supervisor_completion_cap(), max(768, 160 * scale))
     floor = supervisor_completion_floor()
     if scale >= 2:
