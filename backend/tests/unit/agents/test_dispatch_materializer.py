@@ -42,6 +42,42 @@ def test_fan_out_same_worker_homogeneous():
     assert {d.source_field for d in r.decisions} == {"paper1", "paper2", "paper3"}
 
 
+def test_dispatch_tasks_sequential_chain_wires_defer():
+    decision = WorkerRoute(
+        worker="conversation",
+        intent="conversation",
+        dispatch=False,
+        multi_action=True,
+        dispatch_tasks=[
+            DispatchTask(
+                worker="gist",
+                intent="source_summary",
+                dispatch=True,
+                source_reference="https://arxiv.org/pdf/2601.00001",
+            ),
+            DispatchTask(
+                worker="link",
+                intent="link",
+                dispatch=True,
+                root_id="root_x",
+                target_ids=["hub_y"],
+            ),
+        ],
+    )
+    r = materialize_dispatches(
+        decision,
+        effective_text="gist https://arxiv.org/pdf/2601.00001 then link",
+        custom_fields={"paper": "https://arxiv.org/pdf/2601.00001"},
+        session_jobs={},
+        dispatch_allowed=True,
+    )
+    assert r.clarification is None
+    assert len(r.decisions) == 2
+    assert r.decisions[0].defer is not True
+    assert r.decisions[1].defer is True
+    assert "gist" in (r.decisions[1].after_affinity_keys or [])
+
+
 def test_dispatch_tasks_mixed_workers():
     fields = {
         "paper1": "https://arxiv.org/pdf/2601.00001",

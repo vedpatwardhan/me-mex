@@ -68,6 +68,7 @@ me-mex/
 | Reorg | preview diff shape; apply plan; split/relocate; illegal immutable write → `ImmutableNodeViolation` |
 | Project | `update_project_scope` |
 | Dock | `enqueue_pending_approval`, `list_pending_approvals` ordering |
+| Job chains | `test_job_chain`, `test_job_chain_resolve`, materializer same-turn defer wiring; integration `test_job_chain_pending` (dock SSE pending + auto-start on gist `done`, no live supervisor) |
 
 **Contract:** Calling a tool twice with same args → same Mongo state (idempotent where spec says so).
 

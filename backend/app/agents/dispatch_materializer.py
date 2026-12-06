@@ -95,7 +95,36 @@ def _task_to_route(task: DispatchTask) -> WorkerRoute:
         job_action=task.job_action,
         root_id=task.root_id,
         target_ids=task.target_ids,
+        defer=task.defer,
+        after_job_ids=task.after_job_ids,
+        after_affinity_keys=task.after_affinity_keys,
     )
+
+
+def _wire_same_turn_dispatch_chain(routes: list[WorkerRoute]) -> list[WorkerRoute]:
+    """When dispatch_tasks list sequential specialists, chain via defer + affinity."""
+    if len(routes) < 2:
+        return routes
+    out: list[WorkerRoute] = []
+    for route in routes:
+        if route.worker == "job_control" or route.intent == "job_control":
+            out.append(route)
+            continue
+        wired = route
+        if out:
+            prev = out[-1]
+            if (
+                prev.worker not in {"job_control", "conversation"}
+                and wired.worker not in {"job_control", "conversation"}
+                and wired.dispatch
+                and not wired.defer
+                and not (wired.after_job_ids or wired.after_affinity_keys)
+            ):
+                keys = list(wired.after_affinity_keys or [])
+                keys.append(str(prev.worker))
+                wired = wired.model_copy(update={"defer": True, "after_affinity_keys": keys})
+        out.append(wired)
+    return out
 
 
 def _validate_task(
@@ -106,7 +135,7 @@ def _validate_task(
     session_jobs: dict[str, Any] | None,
 ) -> ClarificationDetail | None:
     if route.worker == "job_control" or route.intent == "job_control":
-        if route.job_action not in {"pause", "resume", "cancel", "delete"}:
+        if route.job_action not in {"pause", "resume", "cancel", "delete", "run"}:
             return ClarificationDetail(code="job_action_missing")
         job_id = str(route.target_id or "")
         if not job_id or job_id not in _known_job_ids(session_jobs):
@@ -223,7 +252,7 @@ def materialize_dispatches(
                 decisions=[],
                 clarification=ClarificationDetail(code="dispatch_tasks_empty"),
             )
-        return MultiDispatchResult(decisions=routes)
+        return MultiDispatchResult(decisions=_wire_same_turn_dispatch_chain(routes))
 
     if decision.fan_out_same_worker and dispatch_allowed and decision.dispatch:
         if decision.worker not in {"gist", "intradoc"}:

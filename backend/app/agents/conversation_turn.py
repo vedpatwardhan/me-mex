@@ -18,7 +18,8 @@ from app.agents.conversation_utterance import (
     segments_coalesce_compatible,
 )
 from app.agents.dispatch_materializer import materialize_dispatches
-from app.agents.job_affinity import resolve_job_dispatch
+from app.agents.job_affinity import affinity_key_for_worker, resolve_job_dispatch
+from app.agents.job_chain_resolve import resolve_blocked_by_job_ids, should_create_pending_job
 from app.agents.routing_payload import needs_full_graph_candidates
 from app.agents.session_plane import (
     build_routing_memory,
@@ -125,6 +126,7 @@ async def astream_conversation_turn(
             "pending_approval_count": briefing.get("pending_approval_count") or 0,
             "completed_worker_results": briefing.get("completed_worker_results") or [],
             "recent_jobs": briefing.get("recent_jobs") or [],
+            "pending_jobs": briefing.get("pending_jobs") or [],
         },
     }
 
@@ -260,7 +262,8 @@ async def astream_conversation_turn(
     )
 
     multi_count = len(background_decisions) if background_decisions else len(dispatch_decisions)
-    plans: list[tuple[Any, Any, Any]] = []
+    work_queue: list[tuple[str, Any, ...]] = []
+    same_turn_jobs: list[dict[str, Any]] = []
     dispatch_pending = False
     already_running = False
 
@@ -305,24 +308,41 @@ async def astream_conversation_turn(
                     or existing_source_root
                 ),
             )
+        jobs_snapshot = job_runtime.list_jobs(thread_id)
+        jobs_merged = list(jobs_snapshot) + same_turn_jobs
         plan = resolve_job_dispatch(
             thread_id=thread_id,
             project_id=project_id,
             worker_kind=sub_kind,
             effective_text=effective_text,
             context_json={**routing_context, "supervisor_decision": sub.model_dump()},
-            jobs=job_runtime.list_jobs(thread_id),
+            jobs=jobs_snapshot,
             pending_approvals=store.list_pending(project_id, thread_id),
             introduction=project.introduction or "",
             dispatch_allowed=sub_dispatch,
         )
+        fallback_blocker = (
+            str(plan.job_id) if plan.reason == "already_running" and plan.job_id else None
+        )
+        blocked_by = resolve_blocked_by_job_ids(
+            sub,
+            jobs_merged,
+            effective_text=effective_text,
+            fallback_job_id=fallback_blocker,
+        )
+        if sub_dispatch and should_create_pending_job(sub, blocked_by):
+            work_queue.append(("pending", sub, blocked_by, plan))
+            dispatch_pending = True
+            if plan.reason == "already_running":
+                already_running = True
+            continue
         fn = worker_handler(sub_kind) if sub_dispatch and plan.action != "skip" else None
         if sub_dispatch and plan.reason == "already_running":
             already_running = True
             dispatch_pending = True
         elif fn:
             dispatch_pending = True
-            plans.append((sub, plan, fn))
+            work_queue.append(("dispatch", sub, plan, fn))
 
     tokens: list[str] = []
     had_executable = dispatch_pending or bool(job_control_results)
@@ -463,43 +483,101 @@ async def astream_conversation_turn(
 
     job_ids: list[str] = []
     dispatched_worker: str | None = None
-    if dispatch_pending and plans:
+    if dispatch_pending and work_queue:
         ctx = ToolContext(project_id=project_id, thread_id=thread_id, store=store)
-        for sub, plan, fn in plans:
-            ctx_json_dispatch = {
-                **routing_context,
-                "foreground_dispatch": True,
-                "supervisor_decision": sub.model_dump(),
-                "turn_id": turn_id,
-            }
-            job = job_runtime.dispatch_background_worker(
-                thread_id=thread_id,
-                worker_kind=sub.worker,
-                ctx=ctx,
-                text=effective_text,
-                context=ctx_json_dispatch,
-                worker_fn=fn,
-                project_id=project_id,
-                plan=plan,
-            )
-            if job:
+        for entry in work_queue:
+            if entry[0] == "pending":
+                _, sub, blocked_by, _plan = entry
+                sub_kind = sub.worker
+                merged_jobs = list(job_runtime.list_jobs(thread_id)) + same_turn_jobs
+                blocked_by_resolved = resolve_blocked_by_job_ids(
+                    sub,
+                    merged_jobs,
+                    effective_text=effective_text,
+                    fallback_job_id=(
+                        str(_plan.job_id)
+                        if getattr(_plan, "reason", None) == "already_running" and _plan.job_id
+                        else None
+                    ),
+                )
+                blocked_by = blocked_by_resolved or blocked_by
+                affinity = affinity_key_for_worker(
+                    sub_kind,
+                    project_id=project_id,
+                    context_json={**routing_context, "supervisor_decision": sub.model_dump()},
+                    introduction=project.introduction or "",
+                )
+                ctx_json_dispatch = {
+                    **routing_context,
+                    "foreground_dispatch": True,
+                    "supervisor_decision": sub.model_dump(),
+                    "turn_id": turn_id,
+                    "custom_fields": fields,
+                }
+                created_by = "hold" if sub.defer and not blocked_by else "chain"
+                try:
+                    job = job_runtime.create_pending_job(
+                        thread_id=thread_id,
+                        project_id=project_id,
+                        worker_kind=sub_kind,
+                        text=effective_text,
+                        dispatch_context=ctx_json_dispatch,
+                        blocked_by_job_ids=blocked_by,
+                        affinity_key=affinity,
+                        chain_meta={"created_by": created_by, "parent_turn_id": turn_id},
+                    )
+                except ValueError as exc:
+                    _log.warning("pending_job_create_failed worker=%s: %s", sub_kind, exc)
+                    continue
                 jid = str(job.get("job_id") or "")
                 job_ids.append(jid)
-                dispatched_worker = sub.worker
+                same_turn_jobs.append(job)
+                dispatched_worker = dispatched_worker or sub_kind
+                yield {"type": "custom", "job": job, "source": "pending"}
                 append_turn_effect(
                     thread_id,
                     turn_id=turn_id,
-                    kind="job_dispatch",
-                    forward={"job_id": jid, "worker": sub.worker},
+                    kind="pending_job",
+                    forward={"job_id": jid, "worker": sub_kind},
                     inverse={},
                 )
-                yield {"type": "custom", "job": job, "source": "dispatch"}
-                _log.info(
-                    "foreground_dispatch job_id=%s worker=%s thread_id=%s",
-                    jid,
-                    sub.worker,
-                    thread_id,
+            else:
+                _, sub, plan, fn = entry
+                ctx_json_dispatch = {
+                    **routing_context,
+                    "foreground_dispatch": True,
+                    "supervisor_decision": sub.model_dump(),
+                    "turn_id": turn_id,
+                }
+                job = job_runtime.dispatch_background_worker(
+                    thread_id=thread_id,
+                    worker_kind=sub.worker,
+                    ctx=ctx,
+                    text=effective_text,
+                    context=ctx_json_dispatch,
+                    worker_fn=fn,
+                    project_id=project_id,
+                    plan=plan,
                 )
+                if job:
+                    jid = str(job.get("job_id") or "")
+                    job_ids.append(jid)
+                    same_turn_jobs.append(job)
+                    dispatched_worker = sub.worker
+                    append_turn_effect(
+                        thread_id,
+                        turn_id=turn_id,
+                        kind="job_dispatch",
+                        forward={"job_id": jid, "worker": sub.worker},
+                        inverse={},
+                    )
+                    yield {"type": "custom", "job": job, "source": "dispatch"}
+                    _log.info(
+                        "foreground_dispatch job_id=%s worker=%s thread_id=%s",
+                        jid,
+                        sub.worker,
+                        thread_id,
+                    )
 
     commit_turn_journal(
         thread_id,

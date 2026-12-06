@@ -1,6 +1,6 @@
 import type { DockItem } from '../components/RecommendationsDock';
 
-export const OPEN_JOB_STATUSES = new Set(['running', 'paused', 'awaiting_approval']);
+export const OPEN_JOB_STATUSES = new Set(['running', 'paused', 'awaiting_approval', 'pending']);
 const TERMINAL_JOB_STATUSES = new Set(['done', 'error', 'cancelled']);
 
 export function isTerminalJobStatus(status: unknown): boolean {

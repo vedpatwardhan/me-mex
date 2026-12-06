@@ -11,6 +11,8 @@ import {
   resumeApproval,
   streamAgentTurn,
   controlJob as controlJobRequest,
+  patchPendingJob,
+  runPendingJob,
 } from '../services/dockStreamService';
 import type { JobAction } from '../services/dockStreamService';
 import { reconcileQueueItems } from '../utils/dockQueueSort';
@@ -245,7 +247,10 @@ export function useDockState(
     async (jobId: string, action: JobAction) => {
       setPendingJobActions((current) => new Set(current).add(jobId));
       try {
-        const job = await controlJobRequest(projectId, threadId, jobId, action);
+        const job =
+          action === 'run'
+            ? await runPendingJob(projectId, threadId, jobId)
+            : await controlJobRequest(projectId, threadId, jobId, action);
         if (action === 'delete') {
           setStreamState((state) => ({
             ...state,
@@ -271,6 +276,32 @@ export function useDockState(
   const resumeJob = useCallback((jobId: string) => runJobAction(jobId, 'resume'), [runJobAction]);
   const cancelJob = useCallback((jobId: string) => runJobAction(jobId, 'cancel'), [runJobAction]);
   const deleteJob = useCallback((jobId: string) => runJobAction(jobId, 'delete'), [runJobAction]);
+  const runJob = useCallback((jobId: string) => runJobAction(jobId, 'run'), [runJobAction]);
+
+  const editPendingJob = useCallback(
+    async (jobId: string, requestText: string, editRevision?: number) => {
+      setPendingJobActions((current) => new Set(current).add(jobId));
+      try {
+        const job = await patchPendingJob(projectId, threadId, jobId, {
+          request_text: requestText,
+          label: requestText.slice(0, 80),
+          edit_revision: editRevision,
+        });
+        setStreamState((state) =>
+          applyStreamEvent(state, { type: 'job_update', job: job as Record<string, unknown> }),
+        );
+      } catch (error) {
+        console.error(`Failed to edit pending job ${jobId}:`, error);
+      } finally {
+        setPendingJobActions((current) => {
+          const next = new Set(current);
+          next.delete(jobId);
+          return next;
+        });
+      }
+    },
+    [projectId, threadId],
+  );
 
   const revertUserTurn = useCallback(
     async (turnId: string) => {
@@ -305,6 +336,8 @@ export function useDockState(
     resumeJob,
     cancelJob,
     deleteJob,
+    runJob,
+    editPendingJob,
     refreshApprovals,
     refreshJobHistory,
     revertUserTurn,

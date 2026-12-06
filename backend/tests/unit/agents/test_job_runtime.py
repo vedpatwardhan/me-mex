@@ -99,3 +99,53 @@ def test_cancel_interrupts_at_worker_checkpoint(store, project, tmpdir_checkpoin
     assert finished.wait(timeout=2)
     assert side_effects == []
     assert job_runtime.get_job(job["job_id"])["status"] == "cancelled"
+
+
+def test_create_pending_hold_visible_in_open_jobs(store, project, tmpdir_checkpoint, monkeypatch):
+    from app.agents import session_plane
+    from app.services.checkpoints import JsonCheckpointStore
+
+    monkeypatch.setattr(session_plane, "_checkpoint", JsonCheckpointStore(str(tmpdir_checkpoint)))
+    pending = job_runtime.create_pending_job(
+        thread_id="pending-hold",
+        project_id=project.id,
+        worker_kind="link",
+        text="link when ready",
+        dispatch_context={"turn_id": "turn-1"},
+        blocked_by_job_ids=[],
+        affinity_key="link:hold",
+        chain_meta={"created_by": "hold"},
+    )
+    assert pending["status"] == "pending"
+    assert any(j["job_id"] == pending["job_id"] for j in job_runtime.list_open_jobs("pending-hold"))
+
+
+def test_cancel_pending_dependents_on_predecessor_failure(
+    store, project, tmpdir_checkpoint, monkeypatch
+):
+    from app.agents import session_plane
+    from app.services.checkpoints import JsonCheckpointStore
+
+    monkeypatch.setattr(session_plane, "_checkpoint", JsonCheckpointStore(str(tmpdir_checkpoint)))
+    thread_id = "chain-cancel"
+    pred_id = "pred-1"
+    job_runtime._jobs.clear()
+    job_runtime._by_thread.clear()
+    job_runtime._jobs[pred_id] = {
+        "job_id": pred_id,
+        "thread_id": thread_id,
+        "project_id": project.id,
+        "status": "error",
+        "worker": "gist",
+    }
+    succ = job_runtime.create_pending_job(
+        thread_id=thread_id,
+        project_id=project.id,
+        worker_kind="link",
+        text="after gist",
+        dispatch_context={},
+        blocked_by_job_ids=[pred_id],
+        affinity_key="link:chain",
+    )
+    job_runtime.cancel_pending_dependents(thread_id, pred_id)
+    assert job_runtime.get_job(succ["job_id"])["status"] == "cancelled"

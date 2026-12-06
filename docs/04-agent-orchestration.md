@@ -367,7 +367,9 @@ Root state includes an append-only or reducer-backed **`jobs`** list (name TBD i
 | `job_id` | Correlate utterance → work → dock recommendation |
 | `kind` | `inquiry` \| `intra_doc` \| `gist` \| `placement` \| `reorg` \| `retrieval` \| `scope` |
 | `label` | Short user-facing text (“Deep read ERA ROOT”) |
-| `status` | `queued` → `running` → `awaiting_approval` → `done` \| `cancelled` \| `error` |
+| `status` | `pending` (editable, not started) → `running` → `awaiting_approval` → `done` \| `cancelled` \| `error` |
+| `blocked_by_job_ids` | DAG predecessors; when all reach `done`, pending successors auto-start (reorg predecessors unblock only after user **Confirm**) |
+| `dispatch_context` / `edit_revision` | Pending-only edit payload and optimistic concurrency for dock **Edit** |
 | `worker` | Subgraph name for badges |
 | `recommendation_id` | Link to dock approval item when waiting |
 | `progress` | Optional string from `get_stream_writer` |

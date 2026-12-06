@@ -18,6 +18,7 @@ def slim_routing_context(context: dict[str, Any]) -> dict[str, Any]:
     session = context.get("session_state") or {}
     slim_session = {
         "active_jobs": session.get("active_jobs") or [],
+        "pending_jobs": session.get("pending_jobs") or [],
         "recent_jobs": session.get("recent_jobs") or [],
         "pending_approval_count": session.get("pending_approval_count") or 0,
         "completed_worker_results": session.get("completed_worker_results") or [],

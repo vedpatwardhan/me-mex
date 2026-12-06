@@ -478,6 +478,19 @@ def build_session_briefing(
         jid = j.get("job_id")
         if jid:
             merged[jid] = dict(j)
+    pending_jobs_list: list[dict[str, Any]] = []
+    for job in merged.values():
+        if job.get("status") != "pending":
+            continue
+        pending_jobs_list.append(
+            {
+                "job_id": str(job.get("job_id") or ""),
+                "worker": str(job.get("worker") or job.get("kind") or ""),
+                "label": str(job.get("label") or "")[:160],
+                "blocked_by_job_ids": [str(x) for x in (job.get("blocked_by_job_ids") or []) if x],
+                "edit_revision": int(job.get("edit_revision") or 0),
+            }
+        )
     open_jobs = [
         job
         for job in merged.values()
@@ -560,6 +573,7 @@ def build_session_briefing(
         "scope_complete": complete,
         "dock_phase": "research" if complete else "p1_scope_onboarding",
         "active_jobs": active_jobs,
+        "pending_jobs": pending_jobs_list[:10],
         "recent_jobs": recent_jobs,
         "active_job_affinity": active_job_affinity[-3:],
         "last_route": str(ckpt.get("last_route") or ""),

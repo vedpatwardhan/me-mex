@@ -29,6 +29,8 @@ export type DockItem = {
   approvalId?: string;
   jobStatus?: string;
   approvalResolution?: string;
+  blockedByJobIds?: string[];
+  editRevision?: number;
 };
 
 type Props = {
@@ -47,6 +49,8 @@ type Props = {
   onResumeJob?: (id: string) => void;
   onCancelJob?: (id: string) => void;
   onDeleteJob?: (id: string) => void;
+  onRunJob?: (id: string) => void;
+  onEditPendingJob?: (id: string, requestText: string, editRevision?: number) => void;
 };
 
 const ITEM_STYLES: Record<
@@ -94,8 +98,21 @@ export const RecommendationsDock: React.FC<Props> = ({
   onResumeJob,
   onCancelJob,
   onDeleteJob,
+  onRunJob,
+  onEditPendingJob,
 }) => {
   const [reviewId, setReviewId] = useState<string | null>(null);
+
+  const jobLabelById = useMemo(() => {
+    const labels = new Map<string, string>();
+    for (const row of jobHistory) {
+      if (row.job_id) labels.set(row.job_id, row.label || row.worker || row.job_id);
+    }
+    for (const row of items) {
+      if (row.className === 'job') labels.set(row.id, row.title);
+    }
+    return labels;
+  }, [jobHistory, items]);
   const [visibleTurnCount, setVisibleTurnCount] = useState(TURN_THREAD_VISIBLE_DEFAULT);
   const [turnThreadAtTop, setTurnThreadAtTop] = useState(false);
   const turnThreadScrollRef = useRef<HTMLDivElement>(null);
@@ -224,7 +241,7 @@ export const RecommendationsDock: React.FC<Props> = ({
                       <span
                         className={`provenance-highlight shrink-0 px-2 py-0.5 text-[10px] uppercase tracking-wide ${style.badge}`}
                       >
-                        {style.label}
+                        {item.jobStatus === 'pending' ? 'Pending' : style.label}
                       </span>
                       <p className="flex-1 text-sm font-medium leading-snug text-slate-100">
                         {item.title}
@@ -232,6 +249,17 @@ export const RecommendationsDock: React.FC<Props> = ({
                     </div>
                     {item.detail ? (
                       <p className="mt-2 text-xs leading-relaxed text-slate-400">{item.detail}</p>
+                    ) : null}
+                    {item.jobStatus === 'pending' && (item.blockedByJobIds?.length ?? 0) > 0 ? (
+                      <p className="mt-1 text-[11px] text-slate-500">
+                        After:{' '}
+                        {item.blockedByJobIds
+                          ?.map((id) => jobLabelById.get(id) || id)
+                          .join(', ')}
+                      </p>
+                    ) : null}
+                    {item.jobStatus === 'pending' && !(item.blockedByJobIds?.length ?? 0) ? (
+                      <p className="mt-1 text-[11px] text-slate-500">On hold until you run it</p>
                     ) : null}
                     {item.className === 'approval' &&
                     item.approvalType === 'reorg' &&
@@ -281,6 +309,41 @@ export const RecommendationsDock: React.FC<Props> = ({
                     ) : null}
                     {item.className === 'job' ? (
                       <div className="mt-3 flex flex-wrap gap-2">
+                        {item.jobStatus === 'pending' && onRunJob ? (
+                          <button
+                            type="button"
+                            disabled={isJobActionPending}
+                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                            onClick={() => onRunJob(item.id)}
+                          >
+                            <Play className="h-3 w-3" /> Run
+                          </button>
+                        ) : null}
+                        {item.jobStatus === 'pending' && onEditPendingJob ? (
+                          <button
+                            type="button"
+                            disabled={isJobActionPending}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-600 bg-slate-800/80 px-2.5 py-1 text-xs text-slate-200 disabled:opacity-50"
+                            onClick={() => {
+                              const next = window.prompt('Edit pending job instructions:', item.title);
+                              if (next != null && next.trim()) {
+                                onEditPendingJob(item.id, next.trim(), item.editRevision);
+                              }
+                            }}
+                          >
+                            Edit
+                          </button>
+                        ) : null}
+                        {item.jobStatus === 'pending' && onCancelJob ? (
+                          <button
+                            type="button"
+                            disabled={isJobActionPending}
+                            className="inline-flex items-center gap-1 rounded-lg border border-rose-600/50 bg-rose-950/40 px-2.5 py-1 text-xs text-rose-100 disabled:opacity-50"
+                            onClick={() => onCancelJob(item.id)}
+                          >
+                            <X className="h-3 w-3" /> Cancel
+                          </button>
+                        ) : null}
                         {item.jobStatus === 'running' && onPauseJob ? (
                           <button
                             type="button"

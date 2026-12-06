@@ -10,6 +10,7 @@ from collections.abc import Callable
 from typing import Any
 
 from app.agents.job_affinity import JobDispatchPlan
+from app.agents.job_chain import predecessor_failed, predecessor_unblocks_successors
 from app.agents.jobs import new_job_id
 from app.db import ToolContext
 
@@ -56,7 +57,10 @@ def _sleep_s() -> float:
         return 0.0
 
 
-_OPEN_JOB_STATUSES = frozenset({"running", "paused", "awaiting_approval"})
+_OPEN_JOB_STATUSES = frozenset({"running", "paused", "awaiting_approval", "pending"})
+_TERMINAL_JOB_STATUSES = frozenset(
+    {"done", "error", "cancelled", "deleted", "dismissed", "resolved"}
+)
 
 
 def list_jobs(thread_id: str) -> list[dict[str, Any]]:
@@ -134,7 +138,7 @@ def control_job(
             job["progress"] = "resumed by user"
             _resume_events.setdefault(job_id, threading.Event()).set()
         elif action == "cancel":
-            if status not in {"running", "paused", "awaiting_approval"}:
+            if status not in {"running", "paused", "awaiting_approval", "pending"}:
                 raise ValueError("Only open jobs can be cancelled")
             job["status"] = "cancelled"
             job["progress"] = "cancelled by user"
@@ -199,6 +203,8 @@ def resolve_approval_job(thread_id: str, approval_id: str, action: str) -> None:
     from app.agents.session_plane import resolve_job_records
 
     resolve_job_records(thread_id, resolved_ids, action, approval_id=approval_id)
+    if action == "approve":
+        schedule_pending_successors(thread_id)
 
 
 def reconcile_pending_approvals(thread_id: str, pending_approval_ids: set[str]) -> None:
@@ -275,6 +281,374 @@ def _finish_job(job_id: str, output: dict[str, Any], *, project_id: str | None =
             worker_output=output,
         )
 
+    if tid and predecessor_unblocks_successors(job_snapshot or {}):
+        schedule_pending_successors(tid)
+    elif tid and job_snapshot and predecessor_failed(job_snapshot):
+        cancel_pending_dependents(tid, str(job_id))
+
+
+def schedule_pending_successors(thread_id: str) -> None:
+    """Start pending jobs whose predecessors are all done."""
+    from app.agents.job_chain import (
+        all_predecessors_satisfied,
+        materialize_successor_context,
+    )
+    from app.agents.worker_registry import worker_handler
+    from app.db import ToolContext, get_store
+
+    with _registry_lock:
+        jobs_list = [dict(_jobs[jid]) for jid in _by_thread.get(thread_id, []) if jid in _jobs]
+    job_by_id = {str(j["job_id"]): j for j in jobs_list}
+    pending = [j for j in jobs_list if j.get("status") == "pending"]
+    for job in pending:
+        blockers = list(job.get("blocked_by_job_ids") or [])
+        if not blockers:
+            continue
+        ok, _reason = all_predecessors_satisfied(blockers, job_by_id)
+        if not ok:
+            continue
+        preds = [job_by_id[pid] for pid in blockers if pid in job_by_id]
+        materialized, err = materialize_successor_context(job, preds)
+        if err or not materialized:
+            _fail_pending_job(str(job["job_id"]), err or "materialization failed")
+            continue
+        jid = str(job["job_id"])
+        pid = str(job.get("project_id") or "")
+        worker_kind = str(job.get("worker") or job.get("kind") or "")
+        text = str(job.get("request_text") or job.get("label") or "")
+        fn = worker_handler(worker_kind)
+        if not fn:
+            _fail_pending_job(jid, f"unknown worker {worker_kind}")
+            continue
+        ctx = ToolContext(project_id=pid, thread_id=thread_id, store=get_store())
+        _activate_pending_job(jid, materialized, ctx, text, fn)
+
+
+def cancel_pending_dependents(thread_id: str, failed_job_id: str) -> None:
+    with _registry_lock:
+        for jid in _by_thread.get(thread_id, []):
+            job = _jobs.get(jid)
+            if not job or job.get("status") != "pending":
+                continue
+            blockers = job.get("blocked_by_job_ids") or []
+            if failed_job_id not in blockers:
+                continue
+            job["status"] = "cancelled"
+            job["progress"] = "blocked predecessor failed"
+            snap = dict(job)
+            _publish_job_update(snap, source="chain")
+            from app.agents.session_plane import upsert_job_history
+
+            upsert_job_history(thread_id, snap)
+
+
+def _fail_pending_job(job_id: str, message: str) -> None:
+    with _registry_lock:
+        job = _jobs.get(job_id)
+        if not job:
+            return
+        job["status"] = "error"
+        job["progress"] = message[:400]
+        job["output"] = {"reply": message, "graph_write": False, "error": True}
+        snap = dict(job)
+        tid = job.get("thread_id")
+    if tid:
+        from app.agents.session_plane import upsert_job_history
+
+        upsert_job_history(str(tid), snap)
+    _publish_job_update(snap, source="chain")
+
+
+def _activate_pending_job(
+    job_id: str,
+    dispatch_context: dict[str, Any],
+    ctx: ToolContext,
+    text: str,
+    worker_fn: Callable[[ToolContext, str, dict], dict],
+) -> None:
+    worker_kind = ""
+    thread_id = ""
+    pid = ""
+    with _registry_lock:
+        job = _jobs.get(job_id)
+        if not job or job.get("status") != "pending":
+            return
+        worker_kind = str(job.get("worker") or job.get("kind") or "")
+        thread_id = str(job.get("thread_id") or "")
+        pid = str(job.get("project_id") or "")
+        job["status"] = "running"
+        job["progress"] = "running"
+        job["materialized_context"] = dispatch_context
+        _cancel_events.setdefault(job_id, threading.Event()).clear()
+        _resume_events.setdefault(job_id, threading.Event()).set()
+        record = dict(job)
+
+    from app.agents.session_plane import upsert_job_history
+
+    upsert_job_history(thread_id, record)
+    _publish_job_update(record, source="chain")
+
+    dispatch_ctx = dict(dispatch_context)
+    dispatch_ctx.setdefault("affinity_key", record.get("affinity_key"))
+
+    def _run() -> None:
+        _execute_worker_thread(
+            job_id=job_id,
+            worker_kind=worker_kind,
+            thread_id=thread_id,
+            project_id=pid,
+            ctx=ctx,
+            text=text,
+            dispatch_ctx=dispatch_ctx,
+            worker_fn=worker_fn,
+        )
+
+    threading.Thread(target=_run, daemon=True).start()
+
+
+def _execute_worker_thread(
+    *,
+    job_id: str,
+    worker_kind: str,
+    thread_id: str,
+    project_id: str,
+    ctx: ToolContext,
+    text: str,
+    dispatch_ctx: dict[str, Any],
+    worker_fn: Callable[[ToolContext, str, dict], dict],
+) -> None:
+    with _registry_lock:
+        cancel_event = _cancel_events.setdefault(job_id, threading.Event())
+        resume_event = _resume_events.setdefault(job_id, threading.Event())
+
+    def checkpoint() -> None:
+        control_context = {
+            **dispatch_ctx,
+            "_job_control": {
+                "cancel_event": cancel_event,
+                "resume_event": resume_event,
+            },
+        }
+        checkpoint_job(control_context)
+
+    output: dict[str, Any] = {}
+    try:
+        checkpoint()
+        sleep_s = _sleep_s()
+        sleep_until = time.monotonic() + (sleep_s if worker_kind == "intradoc" else 0)
+        while time.monotonic() < sleep_until:
+            checkpoint()
+            time.sleep(min(0.1, sleep_until - time.monotonic()))
+        worker_context = {
+            **dispatch_ctx,
+            "_job_control": {
+                "cancel_event": cancel_event,
+                "resume_event": resume_event,
+                "checkpoint": checkpoint,
+            },
+        }
+        output = worker_fn(ctx, text, worker_context)
+        checkpoint()
+        _finish_job(job_id, output, project_id=project_id)
+    except JobCancelled:
+        approval_id = output.get("approval_id")
+        if approval_id:
+            try:
+                ctx.store.resolve_approval(str(approval_id), "dismiss")
+            except Exception:  # noqa: BLE001
+                _log.exception("Failed to dismiss approval for cancelled job %s", job_id)
+        with _registry_lock:
+            job = _jobs.get(job_id)
+            if job and job.get("status") != "deleted":
+                job["status"] = "cancelled"
+                job["progress"] = "cancelled by user"
+                snapshot = dict(job)
+            else:
+                snapshot = None
+        if snapshot:
+            from app.agents.session_plane import update_job_record_status, upsert_job_history
+
+            update_job_record_status(thread_id, job_id, snapshot["status"], snapshot["progress"])
+            upsert_job_history(thread_id, snapshot)
+            _publish_job_update(snapshot)
+            cancel_pending_dependents(thread_id, job_id)
+    except Exception as exc:  # noqa: BLE001
+        _finish_job(
+            job_id,
+            {"reply": str(exc), "graph_write": False, "error": True},
+            project_id=project_id,
+        )
+
+
+def create_pending_job(
+    *,
+    thread_id: str,
+    project_id: str,
+    worker_kind: str,
+    text: str,
+    dispatch_context: dict[str, Any],
+    blocked_by_job_ids: list[str] | None = None,
+    affinity_key: str = "",
+    chain_meta: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    from app.agents.job_chain import would_create_cycle
+
+    blockers = [str(x) for x in (blocked_by_job_ids or []) if x]
+    job_id = new_job_id()
+    with _registry_lock:
+        if would_create_cycle(
+            new_job_id=job_id,
+            blocked_by_job_ids=blockers,
+            jobs=_jobs,
+        ):
+            raise ValueError("Pending job would create a dependency cycle")
+        for pid in blockers:
+            pred = _jobs.get(pid)
+            if not pred or pred.get("thread_id") != thread_id:
+                raise ValueError(f"Unknown predecessor job {pid}")
+        key = affinity_key or f"{worker_kind}:{project_id}"
+        record: dict[str, Any] = {
+            "job_id": job_id,
+            "kind": worker_kind,
+            "worker": worker_kind,
+            "label": (text or worker_kind)[:80],
+            "request_text": (text or "")[:4000],
+            "status": "pending",
+            "thread_id": thread_id,
+            "project_id": project_id,
+            "progress": "pending",
+            "affinity_key": key,
+            "blocked_by_job_ids": blockers,
+            "successor_job_ids": [],
+            "dispatch_context": dispatch_context,
+            "chain_meta": chain_meta or {"created_by": "chain"},
+            "edit_revision": 0,
+        }
+        parent_turn = dispatch_context.get("turn_id")
+        if parent_turn:
+            record["parent_turn_id"] = str(parent_turn)
+        _jobs[job_id] = record
+        _by_thread.setdefault(thread_id, []).append(job_id)
+        for pid in blockers:
+            pred = _jobs.get(pid)
+            if not pred:
+                continue
+            succ = list(pred.get("successor_job_ids") or [])
+            if job_id not in succ:
+                succ.append(job_id)
+            pred["successor_job_ids"] = succ
+        snapshot = dict(record)
+
+    from app.agents.session_plane import upsert_job_history
+
+    upsert_job_history(thread_id, snapshot)
+    _publish_job_update(snapshot, source="pending")
+    return snapshot
+
+
+def update_pending_job(
+    thread_id: str,
+    job_id: str,
+    *,
+    project_id: str | None = None,
+    label: str | None = None,
+    request_text: str | None = None,
+    dispatch_context_patch: dict[str, Any] | None = None,
+    edit_revision: int | None = None,
+) -> dict[str, Any]:
+    with _registry_lock:
+        job = _jobs.get(job_id)
+        if (
+            not job
+            or job.get("thread_id") != thread_id
+            or (project_id is not None and job.get("project_id") != project_id)
+        ):
+            raise ValueError("Job not found in this thread")
+        if job.get("status") != "pending":
+            raise ValueError("Only pending jobs can be edited")
+        if edit_revision is not None and int(job.get("edit_revision") or 0) != edit_revision:
+            raise ValueError("Job was updated elsewhere; refresh and retry")
+        if label is not None:
+            job["label"] = label[:80]
+        if request_text is not None:
+            job["request_text"] = request_text[:4000]
+        if dispatch_context_patch:
+            base = dict(job.get("dispatch_context") or {})
+            for key, val in dispatch_context_patch.items():
+                if key == "supervisor_decision" and isinstance(val, dict):
+                    merged = dict(base.get("supervisor_decision") or {})
+                    merged.update(val)
+                    base["supervisor_decision"] = merged
+                elif key == "custom_fields" and isinstance(val, dict):
+                    merged = dict(base.get("custom_fields") or {})
+                    merged.update(val)
+                    base["custom_fields"] = merged
+                else:
+                    base[key] = val
+            job["dispatch_context"] = base
+        job["edit_revision"] = int(job.get("edit_revision") or 0) + 1
+        snapshot = dict(job)
+
+    from app.agents.session_plane import upsert_job_history
+
+    upsert_job_history(thread_id, snapshot)
+    _publish_job_update(snapshot, source="pending_edit")
+    return snapshot
+
+
+def run_pending_job(
+    thread_id: str,
+    job_id: str,
+    *,
+    project_id: str | None = None,
+) -> dict[str, Any]:
+    from app.agents.job_chain import all_predecessors_satisfied, materialize_successor_context
+    from app.agents.worker_registry import worker_handler
+    from app.db import ToolContext, get_store
+
+    with _registry_lock:
+        job = _jobs.get(job_id)
+        if (
+            not job
+            or job.get("thread_id") != thread_id
+            or (project_id is not None and job.get("project_id") != project_id)
+        ):
+            raise ValueError("Job not found in this thread")
+        if job.get("status") != "pending":
+            raise ValueError("Only pending jobs can be started with run")
+        snapshot = dict(job)
+
+    jobs_list = list_jobs(thread_id)
+    job_by_id = {str(j["job_id"]): j for j in jobs_list}
+    blockers = list(snapshot.get("blocked_by_job_ids") or [])
+    ok, reason = all_predecessors_satisfied(blockers, job_by_id)
+    if not ok:
+        raise ValueError(f"Cannot run yet: {reason}")
+
+    preds = [job_by_id[pid] for pid in blockers if pid in job_by_id]
+    dispatch_context = dict(snapshot.get("dispatch_context") or {})
+    if preds:
+        materialized, err = materialize_successor_context(snapshot, preds)
+        if err or not materialized:
+            raise ValueError(err or "materialization failed")
+        dispatch_context = materialized
+    elif blockers:
+        raise ValueError("Missing predecessor jobs")
+
+    worker_kind = str(snapshot.get("worker") or snapshot.get("kind") or "")
+    fn = worker_handler(worker_kind)
+    if not fn:
+        raise ValueError(f"Unknown worker {worker_kind}")
+    ctx = ToolContext(
+        project_id=str(snapshot.get("project_id") or ""),
+        thread_id=thread_id,
+        store=get_store(),
+    )
+    text = str(snapshot.get("request_text") or snapshot.get("label") or "")
+    _activate_pending_job(job_id, dispatch_context, ctx, text, fn)
+    updated = get_job(job_id)
+    return updated or snapshot
+
 
 def dispatch_background_worker(
     *,
@@ -336,70 +710,16 @@ def dispatch_background_worker(
             _resume_events[job_id].set()
 
     def _run() -> None:
-        with _registry_lock:
-            cancel_event = _cancel_events.setdefault(job_id, threading.Event())
-            resume_event = _resume_events.setdefault(job_id, threading.Event())
-
-        def checkpoint() -> None:
-            control_context = {
-                **dispatch_ctx,
-                "_job_control": {
-                    "cancel_event": cancel_event,
-                    "resume_event": resume_event,
-                },
-            }
-            checkpoint_job(control_context)
-
-        output: dict[str, Any] = {}
-        try:
-            checkpoint()
-            sleep_s = _sleep_s()
-            sleep_until = time.monotonic() + (sleep_s if worker_kind == "intradoc" else 0)
-            while time.monotonic() < sleep_until:
-                checkpoint()
-                time.sleep(min(0.1, sleep_until - time.monotonic()))
-            worker_context = {
-                **dispatch_ctx,
-                "_job_control": {
-                    "cancel_event": cancel_event,
-                    "resume_event": resume_event,
-                    "checkpoint": checkpoint,
-                },
-            }
-            output = worker_fn(ctx, text, worker_context)
-            checkpoint()
-            _finish_job(job_id, output, project_id=pid)
-        except JobCancelled:
-            approval_id = output.get("approval_id")
-            if approval_id:
-                try:
-                    ctx.store.resolve_approval(str(approval_id), "dismiss")
-                except Exception:  # noqa: BLE001 - cancellation should still close the job
-                    _log.exception("Failed to dismiss approval for cancelled job %s", job_id)
-            with _registry_lock:
-                job = _jobs.get(job_id)
-                if job and job.get("status") != "deleted":
-                    job["status"] = "cancelled"
-                    job["progress"] = "cancelled by user"
-                    snapshot = dict(job)
-                else:
-                    snapshot = None
-            if snapshot:
-                from app.agents.session_plane import update_job_record_status
-
-                update_job_record_status(
-                    thread_id,
-                    job_id,
-                    snapshot["status"],
-                    snapshot["progress"],
-                )
-                _publish_job_update(snapshot)
-        except Exception as exc:  # noqa: BLE001
-            _finish_job(
-                job_id,
-                {"reply": str(exc), "graph_write": False, "error": True},
-                project_id=pid,
-            )
+        _execute_worker_thread(
+            job_id=job_id,
+            worker_kind=worker_kind,
+            thread_id=thread_id,
+            project_id=pid,
+            ctx=ctx,
+            text=text,
+            dispatch_ctx=dispatch_ctx,
+            worker_fn=worker_fn,
+        )
 
     _log.info(
         "job_start job_id=%s worker=%s thread_id=%s project_id=%s",

@@ -80,11 +80,12 @@ This replaces v1 **Global Master Chat**; it is **not** a second optional widget.
 
 ### 4.2 Queue (below latest response)
 
-One **ordered list**: **running/paused jobs**, **reorg confirm** (only human OK gate), and optional **nudges**. Gist, scope, link, and intra-doc writes **auto-commit** when their jobs finish; **revert turn** undoes.
+One **ordered list**: **pending** (not started), **running/paused jobs**, **reorg confirm** (only human OK gate), and optional **nudges**. Gist, scope, link, and intra-doc writes **auto-commit** when their jobs finish; **revert turn** undoes.
 
 | Class | Examples | What you do |
 |-------|-----------|-------------|
-| **Job** | Background gist, deep read, link, scope, reorg (running) | **Pause** / **Cancel**; when done, inspect canvas or job history |
+| **Job (pending)** | Chained successor (“link after gist”) or explicit hold | **Edit** instructions, **Run** (when predecessors are done), **Cancel**; shows **After:** predecessor labels |
+| **Job (running)** | Background gist, deep read, link, scope, reorg | **Pause** / **Cancel**; when done, inspect canvas or job history |
 | **Reorg confirm** | After `preview_reorg_diff` | **Preview** / **Confirm reorg** / **Dismiss** in dock (`POST /api/agent/resume`) |
 | **Nudge** | “Deep-read this paper?”, retrieval hints | Starts a turn or highlights canvas—no separate approve step for writes |
 | **Informational** | “This relates to ToDo X” | No write |

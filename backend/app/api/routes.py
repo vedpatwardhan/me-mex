@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, File, HTTPException, Query, UploadFile
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
 
 from app.agents import job_runtime
 from app.agents.conversation_turn import astream_conversation_turn
@@ -246,6 +247,42 @@ def list_agent_jobs(project_id: str, thread_id: str):
             and job.get("approval_resolution") not in {"approve", "dismiss"}
         ]
     }
+
+
+class PendingJobPatchRequest(BaseModel):
+    label: str | None = None
+    request_text: str | None = None
+    dispatch_context: dict[str, Any] | None = None
+    edit_revision: int | None = None
+
+
+@router.patch("/agent/jobs/{job_id}")
+def patch_agent_job(
+    job_id: str,
+    body: PendingJobPatchRequest,
+    project_id: str,
+    thread_id: str,
+):
+    try:
+        return job_runtime.update_pending_job(
+            thread_id,
+            job_id,
+            project_id=project_id,
+            label=body.label,
+            request_text=body.request_text,
+            dispatch_context_patch=body.dispatch_context,
+            edit_revision=body.edit_revision,
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.post("/agent/jobs/{job_id}/run")
+def run_agent_job(job_id: str, project_id: str, thread_id: str):
+    try:
+        return job_runtime.run_pending_job(thread_id, job_id, project_id=project_id)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
 
 
 @router.post("/agent/jobs/{job_id}/{action}")

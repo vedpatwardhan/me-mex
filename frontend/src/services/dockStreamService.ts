@@ -81,7 +81,7 @@ export async function fetchJobs(projectId: string, threadId: string): Promise<Do
   const res = await fetch(`${API_BASE}/api/agent/jobs?${q}`);
   if (!res.ok) return [];
   const data = await res.json();
-  const openStatuses = new Set(['running', 'paused', 'awaiting_approval']);
+  const openStatuses = new Set(['running', 'paused', 'awaiting_approval', 'pending']);
   return (data.items || [])
     .filter((job: { status?: string }) => openStatuses.has(String(job.status || 'running')))
     .map(
@@ -94,6 +94,8 @@ export async function fetchJobs(projectId: string, threadId: string): Promise<Do
       approval_id?: string;
       recommendation_id?: string;
       approval_resolution?: string;
+      blocked_by_job_ids?: string[];
+      edit_revision?: number;
     }) => ({
       id: job.job_id,
       className: 'job' as const,
@@ -103,6 +105,8 @@ export async function fetchJobs(projectId: string, threadId: string): Promise<Do
       approvalResolution: job.approval_resolution,
       approvalId: job.approval_id || job.recommendation_id,
       linkedJobId: job.job_id,
+      blockedByJobIds: job.blocked_by_job_ids || [],
+      editRevision: job.edit_revision,
     }),
   );
 }
@@ -188,7 +192,45 @@ export async function revertTurn(
   return res.json();
 }
 
-export type JobAction = 'pause' | 'resume' | 'cancel' | 'delete';
+export type JobAction = 'pause' | 'resume' | 'cancel' | 'delete' | 'run';
+
+export async function runPendingJob(
+  projectId: string,
+  threadId: string,
+  jobId: string,
+): Promise<Record<string, unknown>> {
+  const q = new URLSearchParams({ project_id: projectId, thread_id: threadId });
+  const res = await fetch(`${API_BASE}/api/agent/jobs/${encodeURIComponent(jobId)}/run?${q}`, {
+    method: 'POST',
+  });
+  if (!res.ok) {
+    throw new Error(`job run failed: ${res.status}`);
+  }
+  return res.json();
+}
+
+export async function patchPendingJob(
+  projectId: string,
+  threadId: string,
+  jobId: string,
+  body: {
+    label?: string;
+    request_text?: string;
+    dispatch_context?: Record<string, unknown>;
+    edit_revision?: number;
+  },
+): Promise<Record<string, unknown>> {
+  const q = new URLSearchParams({ project_id: projectId, thread_id: threadId });
+  const res = await fetch(`${API_BASE}/api/agent/jobs/${encodeURIComponent(jobId)}?${q}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    throw new Error(`job patch failed: ${res.status}`);
+  }
+  return res.json();
+}
 
 export async function controlJob(
   projectId: string,

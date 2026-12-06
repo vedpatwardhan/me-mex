@@ -156,6 +156,11 @@ function upsertJob(items: DockItem[], job: Record<string, unknown>): DockItem[] 
     approvalResolution: (job.approval_resolution as string) || undefined,
     approvalId,
     linkedJobId: jobId,
+    blockedByJobIds: Array.isArray(job.blocked_by_job_ids)
+      ? (job.blocked_by_job_ids as string[])
+      : undefined,
+    editRevision:
+      typeof job.edit_revision === 'number' ? job.edit_revision : undefined,
   };
   let next = [row, ...items.filter((i) => !(i.id === jobId && i.className === 'job'))];
   if (job.status === 'awaiting_approval' && approvalId) {

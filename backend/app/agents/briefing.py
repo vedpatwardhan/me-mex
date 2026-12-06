@@ -20,11 +20,20 @@ class RecommendationCard(TypedDict, total=False):
     className: str
 
 
+class PendingJobBrief(TypedDict, total=False):
+    job_id: str
+    worker: str
+    label: str
+    blocked_by_job_ids: list[str]
+    edit_revision: int
+
+
 class SessionBriefing(TypedDict, total=False):
     project_scope_snippet: str
     scope_complete: bool
     voice_phase: str
     active_jobs: list[ActiveJobBrief]
+    pending_jobs: list[PendingJobBrief]
     recent_jobs: list[dict[str, str]]
     active_job_affinity: list[str]
     last_route: str

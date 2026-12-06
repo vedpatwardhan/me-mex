@@ -930,18 +930,25 @@ def job_control_worker(ctx: ToolContext, text: str, context: dict) -> dict:
     decision = context.get("supervisor_decision") or {}
     action = decision.get("job_action")
     job_id = decision.get("target_id")
-    if action not in {"pause", "resume", "cancel", "delete"} or not job_id:
+    if action not in {"pause", "resume", "cancel", "delete", "run"} or not job_id:
         return {
             "reply": "I couldn't identify which job to control. Please specify the job shown in the queue.",
             "graph_write": False,
         }
     try:
-        job = job_runtime.control_job(
-            ctx.thread_id,
-            str(job_id),
-            str(action),
-            project_id=ctx.project_id,
-        )
+        if action == "run":
+            job = job_runtime.run_pending_job(
+                ctx.thread_id,
+                str(job_id),
+                project_id=ctx.project_id,
+            )
+        else:
+            job = job_runtime.control_job(
+                ctx.thread_id,
+                str(job_id),
+                str(action),
+                project_id=ctx.project_id,
+            )
     except ValueError as exc:
         return {"reply": str(exc), "graph_write": False, "error": True}
 
@@ -951,6 +958,7 @@ def job_control_worker(ctx: ToolContext, text: str, context: dict) -> dict:
         "resume": f"I’ve resumed the {worker} job.",
         "cancel": f"I’ve cancelled the {worker} job.",
         "delete": f"I’ve removed the {worker} job from the queue.",
+        "run": f"I’ve started the pending {worker} job.",
     }
     return {
         "reply": replies[str(action)],

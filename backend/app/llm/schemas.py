@@ -44,7 +44,7 @@ WorkerIntent = Literal[
     "job_control",
 ]
 ScopeRevisionMode = Literal["incremental", "replace"]
-JobAction = Literal["pause", "resume", "cancel", "delete"]
+JobAction = Literal["pause", "resume", "cancel", "delete", "run"]
 
 
 class DispatchTask(BaseModel):
@@ -63,6 +63,9 @@ class DispatchTask(BaseModel):
     job_action: JobAction | None = None
     root_id: str | None = None
     target_ids: list[str] | None = None
+    defer: bool = False
+    after_job_ids: list[str] | None = None
+    after_affinity_keys: list[str] | None = None
 
 
 class WorkerRoute(BaseModel):
@@ -82,6 +85,9 @@ class WorkerRoute(BaseModel):
     dispatch_tasks: list[DispatchTask] = Field(default_factory=list)
     fan_out_same_worker: bool = False
     multi_action: bool = False
+    defer: bool = False
+    after_job_ids: list[str] | None = None
+    after_affinity_keys: list[str] | None = None
 
 
 class ProjectScopeResult(BaseModel):

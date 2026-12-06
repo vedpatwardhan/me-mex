@@ -67,6 +67,8 @@ export const App: React.FC = () => {
           onResumeJob={(id) => void dock.resumeJob(id)}
           onCancelJob={(id) => void dock.cancelJob(id)}
           onDeleteJob={(id) => void dock.deleteJob(id)}
+          onRunJob={(id) => void dock.runJob(id)}
+          onEditPendingJob={(id, text, rev) => void dock.editPendingJob(id, text, rev)}
         />
       </div>
     </div>
