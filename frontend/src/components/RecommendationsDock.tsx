@@ -304,7 +304,6 @@ export const RecommendationsDock: React.FC<Props> = ({
           onResumeJob={onResumeJob}
           onCancelJob={onCancelJob}
           onDeleteJob={onDeleteJob}
-          onRunJob={onRunJob}
           onEditPendingJob={onEditPendingJob}
         />
 

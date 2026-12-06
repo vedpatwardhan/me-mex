@@ -1,5 +1,5 @@
 import React, { memo } from 'react';
-import type { NodeProps } from '@xyflow/react';
+import { Handle, Position, type NodeProps } from '@xyflow/react';
 import { LoaderCircle, Pause, Play, Trash2, X } from 'lucide-react';
 
 import type { JobGraphNode as JobGraphNodeData } from '../../utils/jobGraphModel';
@@ -8,7 +8,6 @@ import { useJobGraphActions, useJobGraphHover } from './jobGraphContexts';
 
 export type JobGraphNodeCallbacks = {
   pendingJobActions: Set<string>;
-  onRunJob?: (id: string) => void;
   onEditPendingJob?: (id: string, requestText: string, editRevision?: number) => void;
   onPauseJob?: (id: string) => void;
   onResumeJob?: (id: string) => void;
@@ -47,37 +46,37 @@ export const JobGraphNodeView = memo(function JobGraphNodeView({
 
   return (
     <div
-      className={`rounded-lg border bg-[#0f141c]/95 px-2 py-1.5 shadow-md backdrop-blur-sm ${style.border} ${dimmed ? 'opacity-35' : 'opacity-100'}`}
+      className={`rounded-lg border bg-[#0f141c]/95 px-2.5 py-2 shadow-md backdrop-blur-sm ${style.border} ${dimmed ? 'opacity-35' : 'opacity-100'}`}
       style={{ width: JOB_CARD_WIDTH }}
     >
+      <Handle
+        type="target"
+        position={Position.Top}
+        className="!h-2 !w-2 !border-slate-500 !bg-slate-600"
+      />
+      <Handle
+        type="source"
+        position={Position.Bottom}
+        className="!h-2 !w-2 !border-slate-500 !bg-slate-600"
+      />
       <div className="flex flex-wrap items-start gap-1.5">
         <span
-          className={`shrink-0 rounded border px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide ${style.badge}`}
+          className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${style.badge}`}
         >
           {statusLabel(data.status)}
         </span>
-        <p className="flex-1 text-[10px] font-medium leading-snug text-slate-100 line-clamp-2">
+        <p className="flex-1 text-[11px] font-medium leading-snug text-slate-100 line-clamp-2">
           {data.title}
         </p>
       </div>
       {data.outputSummary ? (
-        <p className="mt-0.5 line-clamp-1 text-[9px] leading-relaxed text-slate-500">
+        <p className="mt-0.5 line-clamp-1 text-[10px] leading-relaxed text-slate-500">
           {data.outputSummary}
         </p>
       ) : data.detail ? (
-        <p className="mt-0.5 line-clamp-1 text-[9px] text-slate-500">{data.detail}</p>
+        <p className="mt-0.5 line-clamp-1 text-[10px] text-slate-500">{data.detail}</p>
       ) : null}
       <div className="mt-1.5 flex flex-wrap gap-1">
-        {data.status === 'pending' && callbacks.onRunJob ? (
-          <button
-            type="button"
-            disabled={busy}
-            className="inline-flex items-center gap-0.5 rounded-md bg-emerald-600 px-2 py-0.5 text-[10px] font-semibold text-white disabled:opacity-50"
-            onClick={() => callbacks.onRunJob!(data.id)}
-          >
-            <Play className="h-2.5 w-2.5" /> Run
-          </button>
-        ) : null}
         {data.status === 'pending' && callbacks.onEditPendingJob ? (
           <button
             type="button"

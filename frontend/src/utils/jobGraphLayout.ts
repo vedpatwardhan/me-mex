@@ -1,10 +1,10 @@
 import type { JobGraphEdge, JobGraphNode, JobStatusBand } from './jobGraphModel';
 
-export const JOB_CARD_WIDTH = 158;
-export const JOB_CARD_HEIGHT = 96;
-const GAP_X = 20;
-const GAP_Y = 16;
-const BAND_HEIGHT = 108;
+export const JOB_CARD_WIDTH = 174;
+export const JOB_CARD_HEIGHT = 104;
+const GAP_X = 22;
+const GAP_Y = 18;
+const BAND_HEIGHT = 116;
 
 const BAND_ORDER: Record<JobStatusBand, number> = {
   pending: 0,

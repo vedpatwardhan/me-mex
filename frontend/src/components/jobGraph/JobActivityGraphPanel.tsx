@@ -7,10 +7,11 @@ import {
   useNodesState,
   type Edge,
   type Node,
+  MarkerType,
   type ReactFlowInstance,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { Maximize2, Minimize2, RotateCcw } from 'lucide-react';
+import { Maximize2, Minimize2, RotateCcw, X } from 'lucide-react';
 
 import type { DockItem } from '../RecommendationsDock';
 import type { JobHistoryRow } from '../../utils/dockStreamReducer';
@@ -40,7 +41,6 @@ type Props = {
   onResumeJob?: (id: string) => void;
   onCancelJob?: (id: string) => void;
   onDeleteJob?: (id: string) => void;
-  onRunJob?: (id: string) => void;
   onEditPendingJob?: (id: string, requestText: string, editRevision?: number) => void;
 };
 
@@ -53,7 +53,6 @@ export const JobActivityGraphPanel: React.FC<Props> = ({
   onResumeJob,
   onCancelJob,
   onDeleteJob,
-  onRunJob,
   onEditPendingJob,
 }) => {
   const [expanded, setExpanded] = useState(false);
@@ -88,7 +87,6 @@ export const JobActivityGraphPanel: React.FC<Props> = ({
       onResumeJob,
       onCancelJob,
       onDeleteJob,
-      onRunJob,
       onEditPendingJob,
     }),
     [
@@ -97,7 +95,6 @@ export const JobActivityGraphPanel: React.FC<Props> = ({
       onResumeJob,
       onCancelJob,
       onDeleteJob,
-      onRunJob,
       onEditPendingJob,
     ],
   );
@@ -181,6 +178,12 @@ export const JobActivityGraphPanel: React.FC<Props> = ({
           target: e.target,
           type: 'smoothstep',
           animated: false,
+          markerEnd: {
+            type: MarkerType.ArrowClosed,
+            color: lit ? '#64748b' : '#334155',
+            width: 16,
+            height: 16,
+          },
           style: {
             stroke: lit ? '#64748b' : '#334155',
             strokeWidth: lit ? 2 : 1,
@@ -208,14 +211,14 @@ export const JobActivityGraphPanel: React.FC<Props> = ({
       rfRef.current?.fitView({
         padding: expanded ? 0.22 : 0.4,
         duration: 200,
-        maxZoom: expanded ? 1.15 : 0.72,
+        maxZoom: expanded ? 1.15 : 0.78,
       });
     }, 50);
     return () => window.clearTimeout(t);
   }, [rfNodes.length, layoutEpoch, expanded]);
 
   const panelClass = expanded
-    ? 'fixed inset-4 z-50 flex flex-col rounded-xl border border-white/15 bg-[#0c1018]/98 shadow-2xl'
+    ? 'fixed inset-4 z-50 flex flex-col rounded-xl border border-white/15 bg-[#0c1018] shadow-2xl'
     : 'relative flex min-h-[240px] flex-col rounded-xl border border-slate-700/50 bg-slate-950/40';
 
   if (!graphNodes.length) {
@@ -232,7 +235,7 @@ export const JobActivityGraphPanel: React.FC<Props> = ({
         <button
           type="button"
           aria-label="Close expanded job graph"
-          className="fixed inset-0 z-40 bg-black/50"
+          className="fixed inset-0 z-40 bg-black/85"
           onClick={() => setExpanded(false)}
         />
       ) : null}
@@ -250,6 +253,17 @@ export const JobActivityGraphPanel: React.FC<Props> = ({
             >
               <RotateCcw className="h-3.5 w-3.5" />
             </button>
+            {expanded ? (
+              <button
+                type="button"
+                title="Close"
+                aria-label="Close expanded job graph"
+                className="rounded-md border border-slate-600/60 p-1 text-slate-400 hover:text-slate-200"
+                onClick={() => setExpanded(false)}
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            ) : null}
             <button
               type="button"
               title={expanded ? 'Collapse' : 'Expand'}
