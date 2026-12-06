@@ -12,7 +12,7 @@ from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 from app.agents.context_preprocessor import apply_custom_fields_to_text
 from app.agents.dispatch_materializer import ordered_field_references
-from app.agents.routing_payload import slim_routing_context
+from app.agents.routing_payload import build_structure_session_context, slim_routing_context
 from app.agents.source_reference import resolve_source_reference
 from app.agents.supervisor_plan_contract import (
     repair_job_control_targets,
@@ -412,6 +412,11 @@ def gist_worker(ctx: ToolContext, text: str, context: dict) -> dict:
         structure, _structure_ms = _resolve_structure_for_text(
             source_text,
             content_hash,
+            purpose="gist",
+            worker_context=context,
+            utterance=text,
+            project_id=ctx.project_id,
+            thread_id=ctx.thread_id,
             checkpoint=lambda: _job_checkpoint(context),
         )
         gist_body = text_from_sections(source_text, structure.sections, flag="include_for_gist")
@@ -563,6 +568,11 @@ def intradoc_worker(ctx: ToolContext, text: str, context: dict) -> dict:
     structure, _structure_ms = _resolve_structure_for_text(
         doc_text,
         content_hash or _content_hash_for_text(doc_text),
+        purpose="intradoc",
+        worker_context=context,
+        utterance=text,
+        project_id=ctx.project_id,
+        thread_id=ctx.thread_id,
         checkpoint=lambda: _job_checkpoint(context),
     )
     intradoc_body = text_from_sections(doc_text, structure.sections, flag="include_for_intradoc")
@@ -631,10 +641,28 @@ def _content_hash_for_text(text: str) -> str:
     return hashlib.sha256(text.strip().encode("utf-8")).hexdigest()[:16]
 
 
-def _resolve_structure_for_text(text: str, content_hash: str, checkpoint=None):
+def _resolve_structure_for_text(
+    text: str,
+    content_hash: str,
+    *,
+    purpose: str,
+    worker_context: dict,
+    utterance: str,
+    project_id: str,
+    thread_id: str,
+    checkpoint=None,
+):
+    session_context = build_structure_session_context(
+        worker_context,
+        current_utterance=utterance,
+        project_id=project_id,
+        thread_id=thread_id,
+    )
     return resolve_document_structure(
         text,
         content_hash,
+        purpose=purpose,  # type: ignore[arg-type]
+        session_context=session_context,
         chain_invoke=lambda payload: get_chains().document_structure.invoke(payload),
         checkpoint=checkpoint,
     )

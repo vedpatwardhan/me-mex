@@ -22,12 +22,13 @@ from app.llm.runnables import chat_llm, structured_llm
 from app.llm.schemas import (
     CanonicalConcept,
     ConsolidateResult,
-    DocumentStructureResult,
+    DocumentSectionSelection,
     IntradocHydrateResult,
     IntradocManifestResult,
     PassageConcept,
     PassageExtractResult,
     ProjectScopeResult,
+    SectionRoleEntry,
     WorkerRoute,
 )
 from app.models import Project
@@ -169,34 +170,29 @@ def _live_document_structure() -> Runnable:
             ("system", load_prompt("document_structure")),
             (
                 "human",
-                "Outline index:\n{outline_block}\n\nBody excerpts:\n{body_block}",
+                (
+                    "Purpose: {purpose}\n\nSession context:\n{session_context_json}\n\n"
+                    "Candidates:\n{candidates_json}\n\nBody excerpts:\n{body_block}"
+                ),
             ),
         ]
     )
     return prompt | structured_llm(
-        DocumentStructureResult,
+        DocumentSectionSelection,
         caller="Ingest.structure",
-        max_tokens=2048,
+        max_tokens=512,
     )
 
 
 def _stub_document_structure() -> Runnable:
-    def _run(payload: dict[str, Any]) -> DocumentStructureResult:
-        total = int(payload.get("total_chars") or 0)
-        if total <= 0:
-            return DocumentStructureResult(sections=[])
-        return DocumentStructureResult(
-            sections=[
-                {
-                    "id": "s0",
-                    "title": "Document",
-                    "start_char": 0,
-                    "end_char": total,
-                    "role": "body",
-                    "include_for_gist": True,
-                    "include_for_intradoc": True,
-                }
-            ]
+    def _run(payload: dict[str, Any]) -> DocumentSectionSelection:
+        candidates = payload.get("candidates") or []
+        ids = [str(row.get("id")) for row in candidates if row.get("id")]
+        if not ids:
+            ids = ["c0"]
+        return DocumentSectionSelection(
+            selected_section_ids=ids,
+            section_roles=[SectionRoleEntry(id=cid, role="other") for cid in ids],
         )
 
     return RunnableLambda(_run)

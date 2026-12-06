@@ -24,6 +24,19 @@ def test_link_route_awaits_predecessor_root():
     )
 
 
+def test_resolve_ignores_unknown_after_job_ids_and_falls_back_to_running_gist():
+    jobs = [{"job_id": "g-real", "status": "running", "worker": "gist", "affinity_key": "gist:p"}]
+    route = WorkerRoute(
+        worker="link",
+        intent="link",
+        dispatch=True,
+        defer=True,
+        after_job_ids=["job_hallucinated"],
+    )
+    blockers = resolve_blocked_by_job_ids(route, jobs)
+    assert blockers == ["g-real"]
+
+
 def test_resolve_after_affinity_by_worker_name():
     jobs = [{"job_id": "j1", "status": "running", "worker": "gist", "affinity_key": "gist:proj"}]
     route = WorkerRoute(

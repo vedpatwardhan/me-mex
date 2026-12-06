@@ -117,6 +117,17 @@ class ConsolidateResult(BaseModel):
     concepts: list[CanonicalConcept] = Field(default_factory=list)
 
 
+DocumentSectionRole = Literal[
+    "abstract",
+    "introduction",
+    "body",
+    "conclusion",
+    "references",
+    "appendix",
+    "other",
+]
+
+
 class DocumentSection(BaseModel):
     id: str
     title: str
@@ -125,6 +136,16 @@ class DocumentSection(BaseModel):
     role: str = "other"
     include_for_gist: bool = True
     include_for_intradoc: bool = True
+
+
+class SectionRoleEntry(BaseModel):
+    id: str
+    role: DocumentSectionRole = "other"
+
+
+class DocumentSectionSelection(BaseModel):
+    selected_section_ids: list[str] = Field(default_factory=list)
+    section_roles: list[SectionRoleEntry] = Field(default_factory=list)
 
 
 class DocumentStructureResult(BaseModel):

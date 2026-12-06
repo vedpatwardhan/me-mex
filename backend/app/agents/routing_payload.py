@@ -42,3 +42,42 @@ def slim_routing_context(context: dict[str, Any]) -> dict[str, Any]:
         "planning_contract": context.get("planning_contract"),
         "reorg_hub_candidates": context.get("reorg_hub_candidates") or [],
     }
+
+
+def build_structure_session_context(
+    worker_context: dict[str, Any],
+    *,
+    current_utterance: str,
+    project_id: str,
+    thread_id: str,
+) -> dict[str, Any]:
+    """Bounded session payload for ingest section selection (required, never empty)."""
+    from app.agents.session_plane import build_routing_memory, build_session_briefing
+
+    memory = worker_context.get("routing_memory")
+    if not memory:
+        memory = build_routing_memory(thread_id)
+
+    session = worker_context.get("session_state") or {}
+    slim_session = {
+        "active_jobs": session.get("active_jobs") or [],
+        "pending_jobs": session.get("pending_jobs") or [],
+        "recent_jobs": session.get("recent_jobs") or [],
+        "pending_approval_count": session.get("pending_approval_count") or 0,
+        "completed_worker_results": session.get("completed_worker_results") or [],
+    }
+    slim_memory = {
+        "summary": (memory.get("summary") or "")[:800],
+        "recent_turns": (memory.get("recent_turns") or [])[-6:],
+        "focus_root": memory.get("focus_root"),
+        "current_source": memory.get("current_source"),
+    }
+    briefing = build_session_briefing(project_id=project_id, thread_id=thread_id)
+    scope_snippet = (briefing.get("project_scope_snippet") or "")[:1200]
+    return {
+        "current_utterance": (current_utterance or "")[:2000],
+        "routing_memory": slim_memory,
+        "session_state": slim_session,
+        "project_scope_snippet": scope_snippet,
+        "purpose_hint": worker_context.get("supervisor_decision", {}).get("intent"),
+    }

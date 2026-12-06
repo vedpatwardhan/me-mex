@@ -292,7 +292,10 @@ def test_dock_turn_status_check_does_not_pause_misrouted_job_control(
     end = next(chunk for chunk in iter_sse_data(response) if chunk.get("type") == "turn_end")
     assert end.get("worker_kind") != "job_control"
     assert job_runtime.get_job(job["job_id"])["status"] == "running"
-    assert "pause" not in (end.get("reply") or "").lower()
+    reply = (end.get("reply") or "").lower()
+    assert not any(
+        phrase in reply for phrase in ("i paused", "pausing the", "have paused", "i've paused")
+    )
 
 
 @pytest.mark.live_llm

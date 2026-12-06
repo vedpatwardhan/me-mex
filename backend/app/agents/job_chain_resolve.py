@@ -24,10 +24,19 @@ def resolve_blocked_by_job_ids(
     effective_text: str = "",
     fallback_job_id: str | None = None,
 ) -> list[str]:
+    known_job_ids = {str(j.get("job_id")) for j in jobs if j.get("job_id")}
     blockers: list[str] = []
     for jid in route.after_job_ids or []:
-        if jid:
+        if jid and str(jid) in known_job_ids:
             blockers.append(str(jid))
+    if (route.after_job_ids or route.defer) and not blockers:
+        for job in reversed(_open_jobs(jobs)):
+            if str(job.get("worker")) == "gist" and str(job.get("status")) in {
+                "running",
+                "paused",
+            }:
+                blockers.append(str(job["job_id"]))
+                break
     for key in route.after_affinity_keys or []:
         for job in reversed(jobs):
             if job.get("affinity_key") != key and str(job.get("worker") or "") != key:
