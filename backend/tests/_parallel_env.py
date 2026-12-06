@@ -23,12 +23,14 @@ def configure_pytest_worker_runtime() -> Path:
         os.environ.setdefault("DB_NAME", "test-me-mex")
 
     runtime_root = BACKEND_DIR / "data" / "pytest_runtime" / worker
-    for sub in ("checkpoints", "llm_traces", "decision_traces"):
+    for sub in ("checkpoints", "llm_traces", "decision_traces", "pipeline_metrics"):
         (runtime_root / sub).mkdir(parents=True, exist_ok=True)
 
     os.environ["CHECKPOINTS_DIR"] = str(runtime_root / "checkpoints")
     os.environ["ME_MEX_TRACE_DIR"] = str(runtime_root / "llm_traces")
     os.environ["DECISION_TRACE_DIR"] = str(runtime_root / "decision_traces")
+    os.environ["PIPELINE_METRICS_DIR"] = str(runtime_root / "pipeline_metrics")
     os.environ.setdefault("DECISION_TRACE_ENABLED", "false")
+    os.environ.setdefault("PIPELINE_METRICS_ENABLED", "false")
 
     return runtime_root

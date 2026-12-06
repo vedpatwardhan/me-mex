@@ -116,5 +116,14 @@ class Settings:
         "true" if os.getenv("TESTING") != "1" else "false",
     )
 
+    @property
+    def PIPELINE_METRICS_DIR(self) -> str:
+        return os.getenv("PIPELINE_METRICS_DIR", str(BACKEND_DIR / "logs" / "pipeline_metrics"))
+
+    PIPELINE_METRICS_ENABLED: bool = _env_bool(
+        "PIPELINE_METRICS_ENABLED",
+        "true" if os.getenv("TESTING") != "1" else "false",
+    )
+
 
 settings = Settings()
