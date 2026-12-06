@@ -4,10 +4,9 @@ import {
   Background,
   BackgroundVariant,
   Controls,
-  applyNodeChanges,
+  useNodesState,
   type Edge,
   type Node,
-  type NodeChange,
   type ReactFlowInstance,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
@@ -137,40 +136,39 @@ export const JobActivityGraphPanel: React.FC<Props> = ({
     return set;
   }, [hoverId, graphEdges]);
 
-  const [rfNodes, setRfNodes] = useState<Node[]>([]);
+  const layoutNodes: Node[] = useMemo(
+    () =>
+      graphNodes.map((n) => {
+        const pos = mergedPositions.find((p) => p.id === n.id) ?? { x: 0, y: 0 };
+        return {
+          id: n.id,
+          type: 'jobGraph',
+          position: { x: pos.x, y: pos.y },
+          draggable: true,
+          data: { ...n },
+          style: { width: JOB_CARD_WIDTH },
+        };
+      }),
+    [graphNodes, mergedPositions, layoutEpoch],
+  );
+
+  const [rfNodes, setRfNodes, onNodesChange] = useNodesState(layoutNodes);
   const layoutEpochRef = useRef(layoutEpoch);
-  const nodeIdsKey = graphNodes
-    .map((n) => n.id)
-    .sort()
-    .join('|');
 
   useEffect(() => {
     const layoutJustReset = layoutEpochRef.current !== layoutEpoch;
     layoutEpochRef.current = layoutEpoch;
     setRfNodes((prev) => {
       const prevById = new Map(prev.map((node) => [node.id, node]));
-      return graphNodes.map((n) => {
-        const pos = mergedPositions.find((p) => p.id === n.id) ?? { x: 0, y: 0 };
-        const existing = prevById.get(n.id);
-        const position =
-          layoutJustReset || !existing
-            ? { x: pos.x, y: pos.y }
-            : existing.position;
-        return {
-          id: n.id,
-          type: 'jobGraph',
-          position,
-          draggable: true,
-          data: { ...n },
-          style: { width: JOB_CARD_WIDTH },
-        };
+      return layoutNodes.map((node) => {
+        const existing = prevById.get(node.id);
+        if (layoutJustReset || !existing) {
+          return node;
+        }
+        return { ...node, position: existing.position };
       });
     });
-  }, [nodeIdsKey, graphNodes, mergedPositions, layoutEpoch]);
-
-  const onNodesChange = useCallback((changes: NodeChange[]) => {
-    setRfNodes((nds) => applyNodeChanges(changes, nds));
-  }, []);
+  }, [layoutNodes, layoutEpoch, setRfNodes]);
 
   const flowEdges: Edge[] = useMemo(
     () =>
