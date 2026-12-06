@@ -951,7 +951,7 @@ def reorg_recommend_worker(ctx: ToolContext, context: dict | None = None) -> dic
         payload=preview,
     )
     return {
-        "reply": "Reorg preview ready—confirm in the dock queue when you want to apply it.",
+        "reply": "Reorg preview is ready—use Confirm reorg in the recommendations dock when you want to apply it.",
         "approval_id": approval_id,
         "approval_type": "reorg",
         "graph_write": False,

@@ -15,8 +15,12 @@ from app.llm.chains import is_chains_overridden
 from app.prompts import load_prompt
 from app.services.llm_gateway import llm_gateway
 
-EMERGENCY_FALLBACK = "Something went wrong generating a reply. Check the dock for status."
-DISPATCH_INTERIM_FALLBACK = "I've started that in the background—check the dock queue for progress."
+EMERGENCY_FALLBACK = (
+    "Something went wrong generating a reply. Ask me for a status check if you need an update."
+)
+DISPATCH_INTERIM_FALLBACK = (
+    "I've started that in the background and will update you when there's news."
+)
 SCOPE_APPROVAL_EMERGENCY = (
     "Thanks for approving the project scope. What source would you like to start with?"
 )
@@ -26,7 +30,6 @@ _FORBIDDEN_DISPATCH_PATTERNS = (
     re.compile(r"arxiv\.org", re.IGNORECASE),
     re.compile(r"\bdoi:", re.IGNORECASE),
 )
-_DOCK_QUEUE_CUE = re.compile(r"\b(dock|queue|background|review)\b", re.IGNORECASE)
 _STATUS_CONTROL_VERBS = re.compile(
     r"\b(pause|resume|cancel|abort|delete|stop)\b",
     re.IGNORECASE,
@@ -157,7 +160,7 @@ def _utterance_facts_from_input(inp: dict[str, Any]) -> dict[str, Any]:
 def _job_status_fallback(facts: dict[str, Any]) -> str:
     label = str(facts.get("label") or facts.get("worker") or "That job")
     status = str(facts.get("job_status") or "running")
-    return f"{label} is {status}. Check the dock queue for progress."
+    return f"{label} is {status}."
 
 
 def _status_reply_violates(text: str) -> bool:
@@ -313,26 +316,17 @@ async def astream_conversation_utterance(
         retry_inp = dict(inp)
         retry_inp["text"] = (
             inp["text"] + "\n[reminder]Do not mention URLs, hosts, or paper content. "
-            "Acknowledge the task and dock only.[/reminder]"
+            "Acknowledge the background task only; do not tell the user to open the dock "
+            "unless reorg needs Confirm reorg.[/reminder]"
         )
         pieces = []
         async for piece in astream_dock_conversation_reply(retry_inp):
             pieces.append(piece)
         text = "".join(pieces).strip()
         if _dispatch_violates_evidence_boundary(text):
-            text = EMERGENCY_FALLBACK
-    if dispatch_guard and not _DOCK_QUEUE_CUE.search(text):
-        retry_inp = dict(inp)
-        retry_inp["text"] = (
-            inp["text"] + "\n[reminder]Mention the dock or queue in one short sentence. "
-            "Do not describe source content.[/reminder]"
-        )
-        pieces = []
-        async for piece in astream_dock_conversation_reply(retry_inp):
-            pieces.append(piece)
-        text = "".join(pieces).strip()
-        if not _DOCK_QUEUE_CUE.search(text):
             text = DISPATCH_INTERIM_FALLBACK
+    if dispatch_guard and not text.strip():
+        text = DISPATCH_INTERIM_FALLBACK
     if status_guard and _status_reply_violates(text):
         facts = _utterance_facts_from_input(inp)
         retry_inp = dict(inp)

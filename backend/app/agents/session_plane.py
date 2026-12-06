@@ -380,7 +380,14 @@ def _worker_completion_followup_utterance(
     if line and line != EMERGENCY_FALLBACK:
         return line
     label = str(job.get("label") or worker).strip() or "Background job"
-    return f"{label} finished. Check the dock for details."
+    if facts.get("scope_committed"):
+        return (
+            "Project scope is saved. Share a paper, article, or link when you're ready "
+            "to add your first source to the graph."
+        )
+    if facts.get("graph_committed"):
+        return f"{label} finished—the update is on the knowledge graph."
+    return f"{label} finished."
 
 
 def _proactive_utterance(

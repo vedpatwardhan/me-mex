@@ -17,11 +17,11 @@ CLARIFICATION_CODES = {
     "job_action_missing": (
         "Each job control action needs job_action: pause, resume, cancel, or delete."
     ),
-    "job_id_unknown": "That job_id is not in the dock queue for this thread.",
+    "job_id_unknown": "That job_id is not among open jobs for this thread.",
     "source_field_unreadable": (
         "The selected source field does not contain a readable link or arXiv ID."
     ),
-    "job_not_in_queue": "That job could not be found in the dock queue for this thread.",
+    "job_not_in_queue": "That job could not be found among open jobs for this thread.",
     "dispatch_tasks_empty": "No actions were listed in dispatch_tasks.",
     "supervisor_source_error": "Supervisor reported a source resolution problem.",
     "task_validation_error": "A dispatch task failed validation.",
