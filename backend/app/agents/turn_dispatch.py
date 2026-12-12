@@ -71,10 +71,8 @@ def _resolve_link_root_id(
     candidates: dict[str, dict[str, Any]],
     fields: dict[str, Any],
     selected_ids: list[str],
-    current_source: dict[str, Any],
-    focus_root: dict[str, Any],
-    utterance: str | None,
 ) -> str | None:
+    """Resolve ROOT only from explicit Supervisor/UI fields — no focus_root backfill."""
     root_id = _valid_root_id(candidates, fields.get("root_id"))
     if root_id:
         return root_id
@@ -91,25 +89,9 @@ def _resolve_link_root_id(
     if len(selected_roots) == 1:
         return selected_roots[0]
 
-    current_root_id = _valid_root_id(candidates, current_source.get("root_id"))
-    if current_root_id:
-        return current_root_id
-
     swap_root = _swap_recover_root_id(decision, candidates)
     if swap_root:
         return swap_root
-
-    unrooted_current = bool(current_source and not current_source.get("root_id"))
-    if not unrooted_current:
-        focus_root_id = _valid_root_id(candidates, focus_root.get("id"))
-        if focus_root_id:
-            return focus_root_id
-
-        graph_roots = [
-            node_id for node_id, node in candidates.items() if node.get("node_kind") == "ROOT"
-        ]
-        if len(graph_roots) == 1:
-            return graph_roots[0]
 
     return None
 
@@ -201,7 +183,7 @@ def normalize_link_decision(
     *,
     utterance: str | None = None,
 ) -> WorkerRoute:
-    """Validate Supervisor-selected link IDs and fill a missing source from structured focus."""
+    """Validate Supervisor-selected link root/target IDs against graph_candidates."""
     if decision.worker != "link" or decision.intent != "link":
         return decision
 
@@ -213,7 +195,6 @@ def normalize_link_decision(
     fields = context.get("custom_fields") or {}
     memory = context.get("routing_memory") or {}
     current_source = memory.get("current_source") or {}
-    focus_root = memory.get("focus_root") or {}
     selected_ids = [str(node_id) for node_id in (context.get("selected_node_ids") or [])]
 
     root_id = _resolve_link_root_id(
@@ -221,9 +202,6 @@ def normalize_link_decision(
         candidates=candidates,
         fields=fields,
         selected_ids=selected_ids,
-        current_source=current_source,
-        focus_root=focus_root,
-        utterance=utterance,
     )
 
     target_ids = _build_link_target_ids(

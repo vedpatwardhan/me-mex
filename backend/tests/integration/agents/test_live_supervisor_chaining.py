@@ -1,4 +1,4 @@
-"""Live Supervisor regressions for multi-job dispatch_tasks chaining."""
+"""Live end-to-end route_intent (Supervisor + protocol only; no plan synthesis)."""
 
 import pytest
 from app.agents.workers import route_intent
@@ -32,13 +32,12 @@ def _route(utterance: str, fields: dict, graph_candidates: list) -> dict:
             "pending_approval_count": 0,
         },
         "project_scope_status": "committed",
-        "routing_binding_hints": {"crowded_hub_rows": [], "url_field_rows": [], "job_rows": []},
     }
     decision = route_intent(utterance, context, project)
     return decision.model_dump()
 
 
-def test_live_supervisor_gist_then_link_dispatch_tasks():
+def test_live_route_intent_gist_then_link_dispatch_tasks():
     fields = {"paper": "https://arxiv.org/pdf/2610.38568"}
     graph = [{"id": "genesis_global", "title": "Genesis", "node_kind": "CONCEPT_M"}]
     utterance = (
@@ -51,7 +50,7 @@ def test_live_supervisor_gist_then_link_dispatch_tasks():
     assert "gist" in workers and "link" in workers, raw
 
 
-def test_live_supervisor_intradoc_then_link_dispatch_tasks():
+def test_live_route_intent_intradoc_then_link_dispatch_tasks():
     fields = {"paper": "https://arxiv.org/pdf/2610.38568"}
     graph = [{"id": "genesis_global", "title": "Genesis", "node_kind": "CONCEPT_M"}]
     utterance = "Do a deep read of this paper and also connect it to the Genesis node when done."

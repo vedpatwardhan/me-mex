@@ -34,14 +34,14 @@ def test_project_scope_dispatch_comes_from_supervisor_decision():
 
 
 @pytest.mark.dock_turn_plane
-def test_link_normalization_uses_current_root_and_removes_reversed_root_target():
+def test_link_normalization_keeps_supervisor_root_and_removes_reversed_root_target():
     decision = WorkerRoute(
         worker="link",
         intent="link",
         dispatch=True,
-        root_id="genesis",
+        root_id="current-root",
         target_id="genesis",
-        target_ids=["older-root"],
+        target_ids=["genesis"],
     )
     context = {
         "graph_candidates": [
@@ -59,6 +59,7 @@ def test_link_normalization_uses_current_root_and_removes_reversed_root_target()
     assert resolved.worker == "link"
     assert resolved.root_id == "current-root"
     assert resolved.target_ids == ["genesis"]
+    assert "older-root" not in (resolved.target_ids or [])
 
 
 @pytest.mark.dock_turn_plane

@@ -14,15 +14,9 @@ from app.agents.context_preprocessor import apply_custom_fields_to_text
 from app.agents.dispatch_materializer import ordered_field_references
 from app.agents.routing_payload import build_structure_session_context, slim_routing_context
 from app.agents.source_reference import resolve_source_reference
-from app.agents.supervisor_plan_contract import (
-    reconcile_primary_worker_dispatch_tasks,
-    repair_job_control_targets,
-    repair_status_only_route,
+from app.agents.supervisor_routing_budget import (
+    resolve_link_targets_from_binding_hints,
     routing_binding_hints,
-    structural_block_phantom_reorg,
-    structural_expand_dual_worker_from_route_targets,
-    structural_multi_url_dispatch_fallback,
-    structural_pinned_root_single_target_link,
     supervisor_completion_floor,
     supervisor_max_tokens,
 )
@@ -32,7 +26,7 @@ from app.errors import NotFoundError
 from app.ingest.document_structure import resolve_document_structure, text_from_sections
 from app.llm import get_chains
 from app.llm.budget import passage_chunk_size_chars
-from app.llm.schemas import DispatchTask, WorkerRoute
+from app.llm.schemas import WorkerRoute
 from app.services.decision_scorer import ScorerNode, get_decision_scorer
 from app.services.decision_trace_context import decision_trace_scope
 from app.services.phase_timing import log_phase
@@ -70,17 +64,6 @@ def _authoritative_custom_field_route(text: str, fields: dict[str, Any]) -> Work
             dispatch=True,
             target_id=str(todo_id),
         )
-    raw = str(fields.get("raw_text") or "").strip()
-    root_id = fields.get("root_id")
-    if raw and root_id:
-        lower = text.casefold()
-        if any(marker in lower for marker in ("deep read", "staging", "intradoc")):
-            return WorkerRoute(
-                worker="intradoc",
-                intent="source_analysis",
-                dispatch=True,
-                root_id=str(root_id),
-            )
     return None
 
 
@@ -99,18 +82,6 @@ def _scorer_node(store: Store, node_id: str) -> ScorerNode:
         gist=node.description or "",
         description=node.description or "",
     )
-
-
-def enrich_scope_conversation_dispatch(decision: WorkerRoute) -> WorkerRoute:
-    """Promote substantive scope proposals to dispatch=True (supervisor may omit the bit)."""
-    scope_candidate = str(decision.content or "").strip()
-    if (
-        decision.worker == "project_scope"
-        and decision.intent == "scope_conversation"
-        and len(scope_candidate) >= 100
-    ):
-        return decision.model_copy(update={"dispatch": True})
-    return decision
 
 
 def reconcile_supervisor_source_fields(
@@ -164,25 +135,29 @@ def supervisor_route_on_invoke_failure() -> WorkerRoute:
     return WorkerRoute(worker="conversation", intent="conversation", dispatch=False)
 
 
-def route_intent(text: str, context: dict, project: Any) -> WorkerRoute:
+def build_supervisor_routing_context(
+    context: dict, project: Any
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Merge scope flags, pinned root, planning_contract, and binding hints."""
     fields = context.get("custom_fields") or {}
     intro = (project.introduction or "").strip()
-    routing_context = {
+    routing_context: dict[str, Any] = {
         **context,
         "project_scope_status": "committed" if intro else "unset",
         "scope_approval_pending": bool(context.get("scope_approval_pending")),
     }
-    hints = routing_binding_hints(routing_context)
-    url_field_count = len(hints.get("url_field_rows") or [])
     if fields.get("root_id"):
         routing_context["pinned_root_id"] = str(fields["root_id"])
     else:
         focus = ((context.get("routing_memory") or {}).get("focus_root") or {}).get("id")
         if focus:
             routing_context["pinned_root_id"] = str(focus)
+    hints = routing_binding_hints(routing_context)
+    url_field_count = len(hints.get("url_field_rows") or [])
     planning_contract = {
         "url_field_count": url_field_count,
         "multi_url_requires_dispatch_tasks": url_field_count >= 2,
+        "dock_turn": bool(context.get("dock_turn")),
         "dispatch_tasks_chain_examples": [
             "gist source_summary then link with target_ids for named hub",
             "intradoc source_analysis then link to graph target",
@@ -190,17 +165,24 @@ def route_intent(text: str, context: dict, project: Any) -> WorkerRoute:
         ],
     }
     routing_context["planning_contract"] = planning_contract
-    forced = _authoritative_custom_field_route(text, fields)
-    if forced is not None:
-        return forced
-    pinned_link = structural_pinned_root_single_target_link(fields, routing_context)
-    if pinned_link is not None:
-        return pinned_link
+    return routing_context, hints
+
+
+def invoke_supervisor_route(
+    text: str,
+    routing_context: dict[str, Any],
+    *,
+    project: Any,
+    routing_binding: dict[str, Any],
+) -> WorkerRoute:
+    """Single Supervisor LLM call; no post-LLM plan synthesis."""
+    intro = (project.introduction or "").strip()
+    planning_contract = routing_context.get("planning_contract") or {}
     payload = json.dumps(
         {
             "text": text,
             "context": slim_routing_context(routing_context),
-            "routing_binding_hints": hints,
+            "routing_binding_hints": routing_binding,
             "planning_contract": planning_contract,
         },
         ensure_ascii=False,
@@ -221,98 +203,58 @@ def route_intent(text: str, context: dict, project: Any) -> WorkerRoute:
         )
     except Exception:  # noqa: BLE001 - routing failure must not swallow the conversation turn
         _log.exception("Supervisor routing failed; falling back to conversation-only")
-        decision = supervisor_route_on_invoke_failure()
-    else:
-        decision = parse_supervisor_invoke_result(result)
+        return supervisor_route_on_invoke_failure()
+    return parse_supervisor_invoke_result(result)
 
-    if (
-        not decision.dispatch_tasks
-        and decision.dispatch
-        and decision.worker in {"gist", "intradoc"}
-        and url_field_count == 1
-    ):
-        retry_payload = json.dumps(
-            {
-                **json.loads(payload),
-                "dispatch_plan_retry": True,
-                "retry_instruction": (
-                    "If the user asked for more than one background job in the same turn "
-                    "(e.g. summarize or deep-read AND link/connect to a graph node), "
-                    "respond with dispatch_tasks listing each job in order. "
-                    "Set target_ids on the link task from graph_candidates."
-                ),
-            },
-            ensure_ascii=False,
-        )
-        try:
-            retry_result = get_chains().supervisor.invoke(
-                {
-                    "text": text,
-                    "context": routing_context,
-                    "project_scope": intro if intro else "(empty)",
-                    "introduction": intro,
-                    "payload": retry_payload,
-                    "supervisor_max_tokens": max(
-                        supervisor_max_tokens(routing_context),
-                        supervisor_completion_floor(),
-                    ),
-                }
-            )
-            retry_decision = parse_supervisor_invoke_result(retry_result)
-            if retry_decision.dispatch_tasks:
-                tasks = list(retry_decision.dispatch_tasks)
-                if not any(t.worker == decision.worker for t in tasks):
-                    tasks.insert(
-                        0,
-                        DispatchTask(
-                            worker=decision.worker,
-                            intent=decision.intent,
-                            dispatch=True,
-                            source_field=decision.source_field,
-                            source_reference=decision.source_reference,
-                            title=decision.title,
-                            content=decision.content,
-                        ),
-                    )
-                decision = retry_decision.model_copy(
-                    update={
-                        "dispatch_tasks": tasks,
-                        "multi_action": True,
-                        "worker": "conversation",
-                        "intent": "conversation",
-                        "dispatch": False,
-                    }
-                )
-            elif retry_decision.target_ids and not decision.target_ids:
-                decision = decision.model_copy(update={"target_ids": retry_decision.target_ids})
-        except Exception:  # noqa: BLE001
-            _log.exception("Supervisor dispatch_plan_retry failed")
 
+def apply_protocol_overrides(
+    decision: WorkerRoute,
+    *,
+    text: str,
+    fields: dict[str, Any],
+) -> WorkerRoute:
+    """UI/protocol custom-field overrides after Supervisor (not plan synthesis)."""
     if fields.get("force_scope_commit"):
-        decision = WorkerRoute(
+        return WorkerRoute(
             worker="project_scope",
             intent="scope_conversation",
             dispatch=True,
             content=fields.get("scope") or decision.content or text,
         )
-
-    if fields.get("promote_todo_id"):
-        todo_id = str(fields["promote_todo_id"])
-        decision = WorkerRoute(
+    todo_id = fields.get("promote_todo_id")
+    if todo_id:
+        return WorkerRoute(
             worker="scratch",
             intent="promote_todo",
             dispatch=True,
-            target_id=todo_id,
+            target_id=str(todo_id),
         )
+    if fields.get("force_gist_commit"):
+        source = resolve_source_reference(text, fields)
+        return WorkerRoute(
+            worker="gist",
+            intent="commit_gist",
+            dispatch=True,
+            title=fields.get("title") or decision.title,
+            content=fields.get("gist") or decision.content,
+            source_field=source.field_name or decision.source_field,
+            source_reference=source.url or decision.source_reference,
+        )
+    return decision
 
-    decision = enrich_scope_conversation_dispatch(decision)
 
-    decision = structural_multi_url_dispatch_fallback(decision, routing_context)
-    decision = structural_expand_dual_worker_from_route_targets(decision, routing_context)
-    decision = reconcile_primary_worker_dispatch_tasks(decision)
-    decision = structural_block_phantom_reorg(decision, routing_context)
-    decision = repair_status_only_route(decision, text)
-    decision = repair_job_control_targets(decision, routing_context)
+def route_intent(text: str, context: dict, project: Any) -> WorkerRoute:
+    fields = context.get("custom_fields") or {}
+    forced = _authoritative_custom_field_route(text, fields)
+    if forced is not None:
+        return forced
+
+    routing_context, hints = build_supervisor_routing_context(context, project)
+    decision = invoke_supervisor_route(
+        text, routing_context, project=project, routing_binding=hints
+    )
+    decision = apply_protocol_overrides(decision, text=text, fields=fields)
+    decision = resolve_link_targets_from_binding_hints(decision, routing_context)
 
     has_raw_source = bool(str(fields.get("raw_text") or "").strip())
     needs_source = decision.intent in {"source_summary", "source_analysis"} or (
@@ -327,18 +269,6 @@ def route_intent(text: str, context: dict, project: Any) -> WorkerRoute:
             update={
                 "source_error": "I couldn't identify which supplied source to use. Please select or resend its link."
             }
-        )
-
-    if fields.get("force_gist_commit"):
-        source = resolve_source_reference(text, fields)
-        decision = WorkerRoute(
-            worker="gist",
-            intent="commit_gist",
-            dispatch=True,
-            title=fields.get("title") or decision.title,
-            content=fields.get("gist") or decision.content,
-            source_field=source.field_name or decision.source_field,
-            source_reference=source.url or decision.source_reference,
         )
 
     return reconcile_supervisor_source_fields(decision, text=text, fields=fields)

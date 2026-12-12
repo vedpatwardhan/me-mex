@@ -1,7 +1,7 @@
 """Live Supervisor regressions for multi-action dispatch_tasks (requires .env.test live Colab)."""
 
 import pytest
-from app.agents.supervisor_plan_contract import plan_incomplete
+from app.agents.supervisor_routing_budget import plan_incomplete
 from app.agents.workers import route_intent
 from app.config import settings
 from app.models import Project

@@ -35,7 +35,7 @@ from app.agents.session_plane import (
     record_routing_source,
 )
 from app.agents.source_reference import resolve_source_reference
-from app.agents.supervisor_plan_contract import plan_incomplete, should_append_supervisor_reply
+from app.agents.supervisor_routing_budget import plan_incomplete, should_append_supervisor_reply
 from app.agents.turn_dispatch import (
     is_dock_turn,
     needs_foreground_dispatch,

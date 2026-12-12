@@ -265,6 +265,24 @@ Until scope is saved, **no** gist ROOT / intra-doc / link / reorg **writes** (in
 
 ## 8. Supervisor routing (intent → agent)
 
+### 8.1 Supervisor-only planning (normative)
+
+The **Supervisor LLM** is the sole **planner** for multi-action turns. It must emit a complete `dispatch_tasks` array (or `fan_out_same_worker`) when the user requests multiple sources, chained specialist+link work, or several dock job operations.
+
+| Layer | Role |
+|-------|------|
+| [`workers.invoke_supervisor_route`](../backend/app/agents/workers.py) | One `supervisor.invoke` → `WorkerRoute` JSON |
+| [`workers.apply_protocol_overrides`](../backend/app/agents/workers.py) | `force_*` / `promote_todo_id` custom-field protocol only |
+| [`resolve_link_targets_from_binding_hints`](../backend/app/agents/supervisor_routing_budget.py) | When Supervisor emitted a link task but omitted `target_ids`, fill from the sole `link_target_rows` hint (not plan synthesis) |
+| [`dispatch_materializer.materialize_dispatches`](../backend/app/agents/dispatch_materializer.py) | Validate tasks, fan out routes, same-turn `defer` / `after_affinity_keys` wiring |
+| [`turn_dispatch.normalize_link_decision`](../backend/app/agents/turn_dispatch.py) | Validate link `root_id` / `target_ids` against `graph_candidates` (no silent focus-root backfill) |
+| [`job_chain_resolve`](../backend/app/agents/job_chain_resolve.py) + [`job_chain`](../backend/app/agents/job_chain.py) | Execute declared blockers; materialize successor context when deferred jobs run |
+| [`supervisor_routing_budget`](../backend/app/agents/supervisor_routing_budget.py) | Completion token budget + binding hints for the prompt (no plan synthesis) |
+
+**Forbidden:** post-LLM code that invents, prepends, or expands `dispatch_tasks` (former `supervisor_plan_contract` structural expanders), second Supervisor “plan retry” invokes, or utterance-regex routing for gist/link/intradoc.
+
+Live tests that assert chaining must call **`invoke_supervisor_route`** (or document that `route_intent` is equivalent once protocol overrides are the only post-step)—see [11-testing.md](./11-testing.md) §10.
+
 | User intent (examples) | Agent | Graph write? | Voice foreground (plane 1) |
 |------------------------|-------|--------------|----------------------------|
 | Unmute on empty scope (P1) | ProjectScope worker (on dispatch) | No (until `update_project_scope`) | Convo dialogue; dispatch scope worker when persisting |

@@ -101,13 +101,22 @@ def _supervisor_system_prompt(inp: dict) -> str:
         payload = {}
     contract = payload.get("planning_contract") or {}
     url_count = int(contract.get("url_field_count") or 0)
-    if contract.get("multi_url_requires_dispatch_tasks") or url_count >= 2:
+    routing_ctx = inp.get("context") or {}
+    dock_turn = bool(routing_ctx.get("dock_turn"))
+    session = routing_ctx.get("session_state") or {}
+    open_jobs = len(session.get("active_jobs") or []) + len(session.get("pending_jobs") or [])
+    if (
+        contract.get("multi_url_requires_dispatch_tasks")
+        or url_count >= 2
+        or dock_turn
+        or open_jobs >= 1
+    ):
         core = core + "\n\n" + load_prompt("worker_route_multi")
     return core
 
 
 def _live_supervisor() -> Runnable:
-    from app.agents.supervisor_plan_contract import supervisor_completion_floor
+    from app.agents.supervisor_routing_budget import supervisor_completion_floor
 
     def _run(inp: dict) -> WorkerRoute:
         max_tokens = int(inp.get("supervisor_max_tokens") or supervisor_completion_floor())

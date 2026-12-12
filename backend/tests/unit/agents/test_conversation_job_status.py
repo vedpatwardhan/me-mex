@@ -4,8 +4,6 @@ from app.agents.conversation_utterance import (
     _status_reply_violates,
     build_conversation_turn,
 )
-from app.agents.supervisor_plan_contract import repair_status_only_route
-from app.llm.schemas import WorkerRoute
 
 
 def test_status_reply_violates_control_verbs():
@@ -19,23 +17,6 @@ def test_job_status_fallback_omits_control_verbs():
     )
     assert "running" in text.lower()
     assert "pause" not in text.lower()
-
-
-def test_repair_status_only_route_downgrades_job_control():
-    decision = WorkerRoute(
-        worker="job_control",
-        intent="job_control",
-        dispatch=True,
-        job_action="pause",
-        target_id="job-1",
-    )
-    fixed = repair_status_only_route(
-        decision,
-        "What is the status of the third paper gist? Just a status check.",
-    )
-    assert fixed.intent == "status"
-    assert fixed.worker == "conversation"
-    assert fixed.job_action is None
 
 
 def test_job_status_intent_in_build_conversation_turn():
