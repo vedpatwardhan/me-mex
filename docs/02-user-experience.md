@@ -80,7 +80,7 @@ This replaces v1 **Global Master Chat**; it is **not** a second optional widget.
 
 ### 4.2 Jobs and recommendations (below project scope)
 
-**Job activity graph** — one **pan/zoom** canvas (draggable cards) for **all** jobs in the session: **pending** (upper band), **running/paused/awaiting_approval** (middle), **done / cancelled / error** (lower). **Arrows** appear only for real **`blocked_by_job_ids`** dependencies (e.g. link after gist), including after both jobs finish. **Run**, **Edit**, **Pause**, **Resume**, **Cancel**, and **Remove** stay on each job card; **Reset layout** / **Expand** controls reflow or enlarge the graph. Positions are remembered per thread until reset.
+**Job activity graph** — one **pan/zoom** canvas (draggable cards) for **all** jobs in the session: **pending** (upper band), **running/paused/awaiting_approval** (middle), **done / cancelled / error** (lower). **Arrows** appear only for real **`blocked_by_job_ids`** dependencies (e.g. link after gist), including after both jobs finish. **Run**, **Edit**, **Pause**, **Resume**, **Cancel**, and **Remove** stay on each job card; **Details** (or click the card) opens **output** (`output_summary` / progress) in a panel below the graph. **Revert turn** from that panel uses the job’s `parent_turn_id` (same as turn-thread undo). **Reset layout** / **Expand** controls reflow or enlarge the graph. Positions are remembered per thread until reset.
 
 | Class | Where | What you do |
 |-------|--------|-------------|

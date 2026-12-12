@@ -29,6 +29,7 @@ import {
   saveJobGraphPositions,
 } from '../../utils/jobGraphPositions';
 import { JobGraphProviders } from './jobGraphContexts';
+import { JobDetailPanel } from './JobDetailPanel';
 import { JobGraphNodeView, type JobGraphNodeCallbacks } from './JobGraphNode';
 
 const nodeTypes = { jobGraph: JobGraphNodeView };
@@ -43,6 +44,8 @@ type Props = {
   onCancelJob?: (id: string) => void;
   onDeleteJob?: (id: string) => void;
   onEditPendingJob?: (id: string, requestText: string, editRevision?: number) => void;
+  onRevertTurn?: (turnId: string) => void;
+  revertTurnPending?: boolean;
 };
 
 export const JobActivityGraphPanel: React.FC<Props> = ({
@@ -55,9 +58,12 @@ export const JobActivityGraphPanel: React.FC<Props> = ({
   onCancelJob,
   onDeleteJob,
   onEditPendingJob,
+  onRevertTurn,
+  revertTurnPending = false,
 }) => {
   const [expanded, setExpanded] = useState(false);
   const [hoverId, setHoverId] = useState<string | null>(null);
+  const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
   const [layoutEpoch, setLayoutEpoch] = useState(0);
   const rfRef = useRef<ReactFlowInstance | null>(null);
   const hoverClearTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -84,6 +90,8 @@ export const JobActivityGraphPanel: React.FC<Props> = ({
   const callbacks: JobGraphNodeCallbacks = useMemo(
     () => ({
       pendingJobActions,
+      selectedJobId,
+      onOpenDetails: (id: string) => setSelectedJobId((cur) => (cur === id ? null : id)),
       onPauseJob,
       onResumeJob,
       onCancelJob,
@@ -92,6 +100,7 @@ export const JobActivityGraphPanel: React.FC<Props> = ({
     }),
     [
       pendingJobActions,
+      selectedJobId,
       onPauseJob,
       onResumeJob,
       onCancelJob,
@@ -103,6 +112,11 @@ export const JobActivityGraphPanel: React.FC<Props> = ({
   const graphNodes = useMemo(
     () => buildJobGraphModel(jobItems, jobHistory),
     [jobItems, jobHistory],
+  );
+
+  const selectedNode = useMemo(
+    () => graphNodes.find((n) => n.id === selectedJobId) ?? null,
+    [graphNodes, selectedJobId],
   );
 
   const graphEdges = useMemo(() => buildJobGraphEdges(graphNodes), [graphNodes]);
@@ -301,6 +315,7 @@ export const JobActivityGraphPanel: React.FC<Props> = ({
               panOnDrag
               onNodeMouseEnter={(_, node) => setHover(node.id)}
               onNodeMouseLeave={() => setHover(null)}
+              onNodeClick={(_, node) => setSelectedJobId(node.id)}
               minZoom={0.25}
               maxZoom={1.5}
               proOptions={{ hideAttribution: true }}
@@ -313,6 +328,12 @@ export const JobActivityGraphPanel: React.FC<Props> = ({
             </ReactFlow>
           </JobGraphProviders>
         </div>
+        <JobDetailPanel
+          node={selectedNode}
+          onClose={() => setSelectedJobId(null)}
+          onRevertTurn={onRevertTurn}
+          revertPending={revertTurnPending}
+        />
       </div>
     </>
   );

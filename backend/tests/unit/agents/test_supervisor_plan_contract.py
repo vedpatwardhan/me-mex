@@ -88,106 +88,14 @@ def test_should_append_reply_only_with_tasks_and_executable():
     assert should_append_supervisor_reply(clarify_only, had_executable_tasks=True) is False
 
 
-def test_structural_gist_connect_target_priming_from_genesis_utterance():
-    from app.agents.supervisor_plan_contract import (
-        structural_gist_connect_target_priming,
-        structural_gist_link_companion_expansion,
-    )
+def test_structural_block_phantom_reorg_without_crowded_hubs():
+    from app.agents.supervisor_plan_contract import structural_block_phantom_reorg
 
-    text = "Provide me with a high level summary of this paper and also get it connected to the Genesis node."
-    decision = WorkerRoute(
-        worker="gist",
-        intent="source_summary",
-        dispatch=True,
-        source_field="paper",
-        source_reference="https://arxiv.org/pdf/2610.38568",
-    )
-    ctx = {
-        "graph_candidates": [
-            {"id": "genesis_global", "title": "Genesis", "node_kind": "CONCEPT_M"},
-        ],
-    }
-    primed = structural_gist_connect_target_priming(decision, ctx, text)
-    assert primed.target_ids == ["genesis_global"]
-    out = structural_gist_link_companion_expansion(primed, ctx)
-    assert len(out.dispatch_tasks) == 2
-
-
-def test_structural_running_gist_link_repair_overrides_retrieval():
-    from app.agents.supervisor_plan_contract import structural_running_gist_link_repair
-
-    text = "You are supposed to connect that node to the Genesis node."
-    ctx = {
-        "graph_candidates": [
-            {"id": "genesis_global", "title": "Genesis", "node_kind": "CONCEPT_M"}
-        ],
-        "session_state": {
-            "active_jobs": [
-                {"job_id": "job_gist_run", "worker": "gist", "status": "running"},
-            ],
-        },
-    }
-    decision = WorkerRoute(worker="retrieval", intent="retrieval", dispatch=True)
-    out = structural_running_gist_link_repair(decision, ctx, text)
-    assert out.worker == "link"
-    assert out.defer is True
-    assert out.after_job_ids == ["job_gist_run"]
-    assert out.target_ids == ["genesis_global"]
-
-
-def test_structural_gist_link_companion_without_multi_action_flag():
-    from app.agents.dispatch_materializer import materialize_dispatches
-    from app.agents.supervisor_plan_contract import structural_gist_link_companion_expansion
-
-    decision = WorkerRoute(
-        worker="gist",
-        intent="source_summary",
-        dispatch=True,
-        source_field="paper",
-        source_reference="https://arxiv.org/pdf/2610.38568",
-        target_ids=["genesis_global"],
-    )
-    ctx = {
-        "graph_candidates": [
-            {"id": "genesis_global", "title": "Genesis", "node_kind": "CONCEPT_M"},
-        ],
-    }
-    out = structural_gist_link_companion_expansion(decision, ctx)
-    assert len(out.dispatch_tasks) == 2
-    assert out.dispatch_tasks[1].worker == "link"
-    wired = materialize_dispatches(
-        out,
-        effective_text="summarize and link",
-        custom_fields={"paper": decision.source_reference},
-        session_jobs={},
-        dispatch_allowed=True,
-    )
-    assert wired.decisions[1].defer is True
-    assert "gist" in (wired.decisions[1].after_affinity_keys or [])
-
-
-def test_structural_multi_action_expansion_builds_gist_and_link_tasks():
-    from app.agents.supervisor_plan_contract import structural_multi_action_dispatch_expansion
-
-    decision = WorkerRoute(
-        worker="gist",
-        intent="source_summary",
-        dispatch=True,
-        multi_action=True,
-        source_field="paper",
-        source_reference="https://arxiv.org/pdf/2610.38568",
-        target_ids=["genesis_global"],
-    )
-    ctx = {
-        "graph_candidates": [
-            {"id": "genesis_global", "title": "Genesis", "node_kind": "CONCEPT_M"},
-        ],
-    }
-    out = structural_multi_action_dispatch_expansion(decision, ctx)
-    assert len(out.dispatch_tasks) == 2
-    assert out.dispatch_tasks[0].worker == "gist"
-    assert out.dispatch_tasks[1].worker == "link"
-    assert out.dispatch_tasks[1].target_ids == ["genesis_global"]
+    decision = WorkerRoute(worker="reorg", intent="reorg", dispatch=True, target_id="hub_x")
+    ctx = {"reorg_hub_candidates": []}
+    out = structural_block_phantom_reorg(decision, ctx)
+    assert out.worker == "conversation"
+    assert out.dispatch is False
 
 
 def test_structural_multi_url_fallback_builds_three_tasks():

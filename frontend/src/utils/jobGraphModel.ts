@@ -10,6 +10,10 @@ export type JobGraphNode = {
   band: JobStatusBand;
   detail?: string;
   outputSummary?: string;
+  progressText?: string;
+  sourceTitle?: string;
+  sourceUrl?: string;
+  parentTurnId?: string;
   blockedByJobIds: string[];
   editRevision?: number;
   source: 'live' | 'history';
@@ -28,6 +32,10 @@ export type JobHistoryRef = {
   status?: string;
   label?: string;
   output_summary?: string;
+  source_title?: string;
+  source_url?: string;
+  parent_turn_id?: string;
+  reverted_at?: number;
   updated_at?: number;
   blocked_by_job_ids?: string[];
 };
@@ -56,6 +64,9 @@ export function buildJobGraphModel(
       status,
       band: statusToBand(status),
       outputSummary: row.output_summary,
+      sourceTitle: row.source_title,
+      sourceUrl: row.source_url,
+      parentTurnId: row.parent_turn_id,
       blockedByJobIds: Array.isArray(row.blocked_by_job_ids)
         ? row.blocked_by_job_ids.filter(Boolean)
         : [],
@@ -67,6 +78,7 @@ export function buildJobGraphModel(
   for (const item of jobItems) {
     if (item.className !== 'job') continue;
     const status = item.jobStatus || 'running';
+    const prev = byId.get(item.id);
     byId.set(item.id, {
       id: item.id,
       title: item.title,
@@ -74,10 +86,15 @@ export function buildJobGraphModel(
       status,
       band: statusToBand(status),
       detail: item.detail,
+      progressText: item.jobProgress,
+      outputSummary: prev?.outputSummary ?? item.jobOutputSummary,
+      sourceTitle: prev?.sourceTitle,
+      sourceUrl: prev?.sourceUrl,
+      parentTurnId: prev?.parentTurnId,
       blockedByJobIds: item.blockedByJobIds || [],
       editRevision: item.editRevision,
       source: 'live',
-      updatedAt: undefined,
+      updatedAt: prev?.updatedAt,
     });
   }
 

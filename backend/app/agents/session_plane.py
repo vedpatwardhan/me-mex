@@ -312,8 +312,6 @@ def _gist_followup_utterance(
         worker_output.get("approval_type") == "reorg"
         and (worker_output.get("approval_id") or job.get("status") == "awaiting_approval")
     )
-    if graph_committed and not awaiting and not source_error:
-        return "The gist is on the graph now. You can revert the turn if you want to undo it."
     facts: dict[str, Any] = {
         "worker": "gist",
         "job_id": job.get("job_id"),

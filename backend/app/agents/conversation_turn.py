@@ -23,7 +23,6 @@ from app.agents.conversation_utterance import (
 from app.agents.dispatch_materializer import materialize_dispatches
 from app.agents.job_affinity import affinity_key_for_worker, resolve_job_dispatch
 from app.agents.job_chain_resolve import (
-    augment_link_chain_route,
     resolve_blocked_by_job_ids,
     should_create_pending_job,
 )
@@ -153,10 +152,15 @@ async def astream_conversation_turn(
         ctx_json.get("custom_fields") if isinstance(ctx_json.get("custom_fields"), dict) else {},
     )
     graph_cap = 80 if needs_full_graph_candidates(ctx_json) else 15
+    client_graph = ctx_json.get("graph_candidates")
+    if isinstance(client_graph, list) and client_graph:
+        supervisor_graph = client_graph
+    else:
+        supervisor_graph = graph_candidates_for_supervisor(store, project_id, limit=graph_cap)
     routing_context = {
         **ctx_json,
         "custom_fields": merged_fields,
-        "graph_candidates": graph_candidates_for_supervisor(store, project_id, limit=graph_cap),
+        "graph_candidates": supervisor_graph,
         "reorg_hub_candidates": crowded_hubs_for_supervisor(store, project_id),
         "routing_memory": build_routing_memory(thread_id),
         "session_state": {
@@ -275,7 +279,6 @@ async def astream_conversation_turn(
     jobs_for_chain.extend(job_runtime.list_open_jobs(thread_id))
     for sub in expanded.decisions:
         if sub.worker == "link" and sub.intent == "link":
-            sub = augment_link_chain_route(sub, jobs_for_chain, effective_text=effective_text)
             sub = normalize_link_decision(sub, routing_context, utterance=effective_text)
             if sub.source_error == "link_resolution":
                 async for ev in clarify_and_end(
@@ -372,8 +375,6 @@ async def astream_conversation_turn(
             )
         jobs_snapshot = job_runtime.list_jobs(thread_id)
         jobs_merged = list(jobs_snapshot) + same_turn_jobs
-        if sub_kind == "link":
-            sub = augment_link_chain_route(sub, jobs_merged, effective_text=effective_text)
         plan = resolve_job_dispatch(
             thread_id=thread_id,
             project_id=project_id,
@@ -489,17 +490,23 @@ async def astream_conversation_turn(
 
     if dispatch_pending:
         primary_worker = background_decisions[0].worker if background_decisions else worker_kind
+        pending_approvals = int(briefing.get("pending_approval_count") or 0)
+        dispatched_workers = [d.worker for d in background_decisions]
         if multi_count > 1:
             dispatch_intent = UtteranceIntent.MULTI_DISPATCH_INTERIM
             dispatch_facts = {
                 "job_count": multi_count,
-                "workers": [d.worker for d in background_decisions],
+                "workers": dispatched_workers,
+                "pending_approval_count": pending_approvals,
+                "require_reorg_confirm": pending_approvals > 0 or "reorg" in dispatched_workers,
             }
         else:
             dispatch_intent = UtteranceIntent.DISPATCH_INTERIM
             dispatch_facts = {
                 "worker_kind": primary_worker,
                 "already_running": already_running,
+                "pending_approval_count": pending_approvals,
+                "require_reorg_confirm": pending_approvals > 0 or primary_worker == "reorg",
             }
         foreground_segments.append((dispatch_intent, dispatch_facts))
 

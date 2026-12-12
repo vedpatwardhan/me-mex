@@ -18,8 +18,11 @@ def test_intradoc_prompt_json_examples_compatible_with_chat_template():
         (
             "document_structure",
             (
-                "Purpose: {purpose}\n\nSession context:\n{session_context_json}\n\n"
-                "Candidates:\n{candidates_json}\n\nBody excerpts:\n{body_block}"
+                "Purpose: {purpose}\n"
+                "Max sections: {max_sections}\n\n"
+                "Session context:\n{session_context_json}\n\n"
+                "Outline (id, level, title):\n{outline_json}\n\n"
+                "{body_block}"
             ),
             {},
         ),
@@ -34,9 +37,10 @@ def test_intradoc_prompt_json_examples_compatible_with_chat_template():
             template.invoke(
                 {
                     "purpose": "gist",
+                    "max_sections": 4,
                     "session_context_json": '{"current_utterance": "gist"}',
-                    "candidates_json": '{"candidates": [{"id": "c0", "label": "A", "preview": "p"}]}',
-                    "body_block": "=== LEAD ===\nbody",
+                    "outline_json": ('{"outline": [{"id": "c0", "level": 1, "title": "A"}]}'),
+                    "body_block": "Body excerpts omitted",
                 }
             )
 

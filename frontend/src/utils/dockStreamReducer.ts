@@ -21,7 +21,10 @@ export type JobHistoryRow = {
   status?: string;
   label?: string;
   source_url?: string;
+  source_title?: string;
   output_summary?: string;
+  parent_turn_id?: string;
+  reverted_at?: number;
   updated_at?: number;
   blocked_by_job_ids?: string[];
 };

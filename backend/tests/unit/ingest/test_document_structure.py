@@ -4,10 +4,13 @@ import pytest
 from app.agents.routing_payload import build_structure_session_context
 from app.ingest import fetch_cache
 from app.ingest.document_structure import (
+    _GIST_BODY_OMITTED,
     build_section_candidates,
     build_structure_payload,
     collect_atx_heading_lines,
     materialize_sections_from_selection,
+    max_sections_for_gist,
+    max_sections_for_intradoc,
     resolve_document_structure,
     structure_cache_key,
     structure_context_fingerprint,
@@ -35,6 +38,55 @@ def test_build_section_candidates_uses_headings_when_present():
     candidates = build_section_candidates(text)
     assert [c.id for c in candidates] == ["c0", "c1", "c2"]
     assert candidates[0].start_char == 0
+    assert candidates[0].level == 1
+
+
+def test_max_sections_for_gist_formula():
+    assert max_sections_for_gist(4) == 4
+    assert max_sections_for_gist(10) == 6
+    assert max_sections_for_gist(51) == 12
+
+
+def test_max_sections_for_intradoc_formula():
+    assert max_sections_for_intradoc(3) == 7
+    assert max_sections_for_intradoc(12) == 10
+    assert max_sections_for_intradoc(51) == 18
+
+
+def test_intradoc_outline_only_payload():
+    text = "# Title\n\n## Body\n\ncontent\n"
+    candidates = build_section_candidates(text)
+    payload = build_structure_payload(
+        text,
+        "h1",
+        purpose="intradoc",
+        session_context={"current_utterance": "deep read"},
+        candidates=candidates,
+    )
+    assert payload["purpose"] == "intradoc"
+    assert payload["max_sections"] == max_sections_for_intradoc(len(candidates))
+    assert payload["candidates_json"] == "{}"
+    assert payload["body_block"] == _GIST_BODY_OMITTED
+
+
+def test_gist_rollup_includes_subsections_when_parent_selected():
+    text = "# Title\n\n## Intro\n\nintro body\n\n### Detail\n\ndetail body\n\n## Appendix\n\njunk\n"
+    candidates = build_section_candidates(text)
+    intro = next(c for c in candidates if c.label == "Intro")
+    selection = DocumentSectionSelection(
+        selected_section_ids=[intro.id],
+        section_roles=[SectionRoleEntry(id=intro.id, role="introduction")],
+    )
+    sections = materialize_sections_from_selection(
+        candidates,
+        selection,
+        purpose="gist",
+        total_chars=len(text),
+    )
+    gist_body = text_from_sections(text, sections, flag="include_for_gist")
+    assert "intro body" in gist_body
+    assert "detail body" in gist_body
+    assert "junk" not in gist_body
 
 
 def test_materialize_sections_sets_gist_flags():
@@ -122,8 +174,11 @@ def test_build_structure_payload_includes_session_context():
         candidates=candidates,
     )
     assert payload["purpose"] == "gist"
-    assert "candidates" in json.loads(payload["candidates_json"])
-    assert "LEAD" in payload["body_block"]
+    assert payload["max_sections"] >= 4
+    outline = json.loads(payload["outline_json"])["outline"]
+    assert outline[0]["level"] >= 0
+    assert payload["body_block"] == _GIST_BODY_OMITTED
+    assert payload["candidates_json"] == "{}"
     assert "summarize" in payload["session_context_json"]
 
 
@@ -131,7 +186,7 @@ def test_structure_cache_key_and_fingerprint():
     ctx = {"a": 1, "b": "two"}
     fp = structure_context_fingerprint(ctx)
     key = structure_cache_key("hash1", "gist", fp)
-    assert key.startswith("v2:")
+    assert key.startswith("v4:")
     assert "gist" in key
 
 
@@ -168,6 +223,25 @@ def test_resolve_document_structure_surfaces_chain_errors():
             purpose="gist",
             session_context={"current_utterance": "gist"},
             chain_invoke=boom,
+        )
+
+
+def test_resolve_document_structure_rejects_gist_over_max_sections():
+    text = "# A\n\nx\n\n# B\n\ny\n\n# C\n\nz\n\n# D\n\nw"
+
+    def too_many(_payload):
+        return DocumentSectionSelection(
+            selected_section_ids=["c0", "c1", "c2", "c3", "c4", "c5"],
+            section_roles=[SectionRoleEntry(id=f"c{i}", role="body") for i in range(6)],
+        )
+
+    with pytest.raises(ValueError, match="max_sections"):
+        resolve_document_structure(
+            text,
+            "cap-hash",
+            purpose="gist",
+            session_context={"current_utterance": "gist"},
+            chain_invoke=too_many,
         )
 
 

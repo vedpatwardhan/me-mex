@@ -5,6 +5,7 @@ from app.agents.routing_payload import build_structure_session_context
 from app.config import settings
 from app.ingest.document_structure import (
     build_section_candidates,
+    max_sections_for_gist,
     resolve_document_structure,
     text_from_sections,
 )
@@ -29,13 +30,16 @@ def test_live_structure_selection_materializes_gist_body(store, project):
         "We study widgets.\n\n"
         "## Introduction\n\n"
         "Widgets matter.\n\n"
-        "## References\n\n"
+        "# References\n\n"
         "Prior work on widgets.\n"
     )
     content_hash = "live-structure-fixture"
     session_context = build_structure_session_context(
         {"routing_memory": {"summary": "", "recent_turns": []}, "session_state": {}},
-        current_utterance="Give me a short gist of this paper.",
+        current_utterance=(
+            "Give me a short gist of abstract and introduction only; "
+            "do not include the References section."
+        ),
         project_id=project.id,
         thread_id="live-structure-thread",
     )
@@ -52,11 +56,15 @@ def test_live_structure_selection_materializes_gist_body(store, project):
     gist_sections = [s for s in structure.sections if s.include_for_gist]
     gist_body = text_from_sections(text, structure.sections, flag="include_for_gist")
 
+    cap = max_sections_for_gist(len(candidates))
     assert ms >= 500, "structure selection should reach the live LLM, not fail locally"
-    assert len(gist_sections) >= 2, "gist should select multiple sections, not whole-doc fallback"
+    assert 1 <= len(gist_sections) <= cap, (
+        f"gist should select 1..{cap} sections (parent rollup allowed), got {len(gist_sections)}"
+    )
     assert gist_body.strip()
+    assert "Prior work" not in gist_body, "gist body should omit the References block"
     assert len(gist_body) < len(text), "selection should omit some sections (e.g. references)"
     ref_section = next(s for s in structure.sections if s.title.lower().startswith("refer"))
     assert not ref_section.include_for_gist, (
-        "references should not be in gist selection for this utterance"
+        "references heading should not be selected for gist on this utterance"
     )

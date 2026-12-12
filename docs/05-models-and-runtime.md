@@ -34,7 +34,7 @@ Gateway topology: [colab/TOPOLOGY.md](../colab/TOPOLOGY.md).
 
 Heavy extract/consolidation runs only when **IntraDocWorker** is routed—not on every summary.
 
-**Document structure (ingest):** Before gist/intradoc map-reduce, a small structured **`Ingest.structure`** call selects **candidate section ids** (`c0`, …) from a format-level outline plus **required session context** (routing memory, scope snippet, utterance). Code materializes char spans; the model does not emit indices. Integration tests use live LLM only ([11-testing.md](./11-testing.md)).
+**Document structure (ingest):** Before gist/intradoc map-reduce, structured **`Ingest.structure`** selects section ids from a format-level outline plus **required session context**. **Gist and intradoc (v4):** outline only (`id`, `level`, `title`)—no body excerpts; dynamic **`max_sections`** from candidate count `n` (gist: `max(4, min(12, 4 + n//5))`; intradoc: `max(6, min(18, 6 + n//3))`); parent heading selections **rollup** char spans through child headings; over-cap selections fail closed. Code materializes spans; the model does not emit char indices. Integration tests use live LLM only ([11-testing.md](./11-testing.md)).
 
 **Project scope:** When `projects.introduction` (and synced Genesis description) is set, it is passed into **supervisor** and **worker** chain prompts—see [04-agent-orchestration.md](./04-agent-orchestration.md) §7. No `domain_mode` or alternate model profiles.
 

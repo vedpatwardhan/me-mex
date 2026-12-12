@@ -180,76 +180,6 @@ def supervisor_max_tokens(context: dict[str, Any] | None) -> int:
     return min(supervisor_completion_cap(), max(scaled, floor))
 
 
-_GIST_UTTERANCE_MARKERS = (
-    "summary",
-    "summarize",
-    "gist",
-    "overview",
-    "main findings",
-    "short summary",
-)
-
-
-_INTRADOC_UTTERANCE_MARKERS = ("deep read", "staging", "intradoc", "source analysis")
-
-
-def structural_raw_text_intradoc_fallback(
-    decision: WorkerRoute,
-    context: dict[str, Any] | None,
-    utterance: str,
-) -> WorkerRoute:
-    """When canvas raw_text + root_id are present and user asks for a deep read, dispatch intradoc."""
-    if decision.dispatch or decision.dispatch_tasks:
-        return decision
-    fields = (context or {}).get("custom_fields") or {}
-    raw = str(fields.get("raw_text") or "").strip()
-    root_id = fields.get("root_id")
-    if not raw or not root_id:
-        return decision
-    lower = (utterance or "").casefold()
-    if not any(marker in lower for marker in _INTRADOC_UTTERANCE_MARKERS):
-        return decision
-    return decision.model_copy(
-        update={
-            "worker": "intradoc",
-            "intent": "source_analysis",
-            "dispatch": True,
-            "root_id": str(root_id),
-            "source_error": None,
-        }
-    )
-
-
-def structural_single_url_gist_fallback(
-    decision: WorkerRoute,
-    context: dict[str, Any] | None,
-    utterance: str,
-) -> WorkerRoute:
-    """When Supervisor stayed in conversation but one URL field + gist intent, dispatch gist."""
-    if decision.dispatch or decision.dispatch_tasks or decision.multi_action:
-        return decision
-    if decision.worker != "conversation":
-        return decision
-    fields = (context or {}).get("custom_fields") or {}
-    rows = ordered_field_references(fields)
-    if len(rows) != 1:
-        return decision
-    lower = (utterance or "").casefold()
-    if not any(marker in lower for marker in _GIST_UTTERANCE_MARKERS):
-        return decision
-    field, ref = rows[0]
-    return decision.model_copy(
-        update={
-            "worker": "gist",
-            "intent": "source_summary",
-            "dispatch": True,
-            "source_field": field,
-            "source_reference": ref,
-            "source_error": None,
-        }
-    )
-
-
 def structural_multi_url_dispatch_fallback(
     decision: WorkerRoute,
     context: dict[str, Any] | None,
@@ -296,125 +226,7 @@ def structural_multi_url_dispatch_fallback(
     )
 
 
-_LINK_INTENT_MARKERS = (
-    "connect",
-    "link",
-    "linked",
-    "hook",
-    "attach",
-    "placement",
-    "place it",
-    "get it connected",
-    "connected to",
-)
-
-
-def _graph_candidates_map(context: dict[str, Any] | None) -> dict[str, dict[str, Any]]:
-    return {
-        str(node.get("id")): node
-        for node in ((context or {}).get("graph_candidates") or [])
-        if node.get("id")
-    }
-
-
-def link_targets_named_in_utterance(text: str, context: dict[str, Any] | None) -> list[str]:
-    """Resolve placement targets when the user names a hub (e.g. Genesis) in the utterance."""
-    lowered = (text or "").lower()
-    if not any(marker in lowered for marker in _LINK_INTENT_MARKERS):
-        return []
-    targets: list[str] = []
-    for node_id, node in _graph_candidates_map(context).items():
-        if node.get("node_kind") in {"ROOT", "CONCEPT_I"}:
-            continue
-        title = (node.get("title") or "").strip().lower()
-        node_key = node_id.lower()
-        if (
-            title
-            and title in lowered
-            or "genesis" in lowered
-            and ("genesis" in title or "genesis" in node_key)
-        ):
-            targets.append(node_id)
-    return list(dict.fromkeys(targets))
-
-
-def _running_gist_jobs(context: dict[str, Any] | None) -> list[dict[str, Any]]:
-    session = (context or {}).get("session_state") or {}
-    open_status = {"running", "paused"}
-    return [
-        job
-        for job in session.get("active_jobs") or []
-        if str(job.get("worker")) == "gist" and str(job.get("status")) in open_status
-    ]
-
-
-def structural_gist_connect_target_priming(
-    decision: WorkerRoute,
-    context: dict[str, Any] | None,
-    text: str,
-) -> WorkerRoute:
-    """Gist + named graph link target in the same turn → attach target_ids for companion expansion."""
-    if decision.dispatch_tasks:
-        return decision
-    targets = link_targets_named_in_utterance(text, context)
-    if not targets:
-        return decision
-    if decision.worker != "gist" or not decision.dispatch:
-        return decision
-    candidates = _graph_candidates_map(context)
-    existing = _link_placement_target_ids(decision, candidates)
-    merged = list(dict.fromkeys(existing + [t for t in targets if t not in existing]))
-    if not merged:
-        return decision
-    return decision.model_copy(update={"target_ids": merged})
-
-
-def structural_running_gist_link_repair(
-    decision: WorkerRoute,
-    context: dict[str, Any] | None,
-    text: str,
-) -> WorkerRoute:
-    """Follow-up connect while gist runs → pending link blocked on that gist (not retrieval/conversation)."""
-    if decision.dispatch_tasks:
-        return decision
-    targets = link_targets_named_in_utterance(text, context)
-    running = _running_gist_jobs(context)
-    if not targets or not running:
-        return decision
-    gist_id = str(running[-1]["job_id"])
-
-    if decision.worker == "link" and decision.dispatch:
-        if decision.defer or decision.after_job_ids:
-            return decision
-        return decision.model_copy(
-            update={
-                "target_ids": targets or list(decision.target_ids or []),
-                "defer": True,
-                "after_job_ids": [gist_id],
-                "source_error": None,
-            }
-        )
-
-    if decision.worker in {"retrieval", "conversation"} or (
-        decision.worker == "gist" and not decision.dispatch
-    ):
-        return WorkerRoute(
-            worker="link",
-            intent="link",
-            dispatch=True,
-            target_ids=targets,
-            defer=True,
-            after_job_ids=[gist_id],
-            reply=None,
-            source_error=None,
-        )
-    return decision
-
-
-def _link_placement_target_ids(
-    decision: WorkerRoute,
-    candidates: dict[str, dict[str, Any]],
-) -> list[str]:
+def _link_targets_from_route(decision: WorkerRoute) -> list[str]:
     targets: list[str] = []
     for raw_id in decision.target_ids or []:
         node_id = str(raw_id)
@@ -424,29 +236,59 @@ def _link_placement_target_ids(
         node_id = str(decision.target_id)
         if node_id not in targets:
             targets.append(node_id)
-    misplaced = decision.root_id
-    if misplaced:
-        node = candidates.get(str(misplaced))
-        if node and node.get("node_kind") not in {"ROOT", "CONCEPT_I"}:
-            node_id = str(misplaced)
-            if node_id not in targets:
-                targets.append(node_id)
     return targets
 
 
-def _gist_then_link_dispatch_tasks(
+_LINK_TARGET_NODE_KINDS = frozenset({"CONCEPT_M", "INSIGHT", "HUB"})
+
+
+def _link_targets_from_context_hints(
     decision: WorkerRoute,
     context: dict[str, Any] | None,
-) -> list[DispatchTask]:
+) -> list[str]:
+    """Field- and UI-driven link targets (no utterance matching)."""
+    explicit = _link_targets_from_route(decision)
+    if explicit:
+        return explicit
+    ctx = context or {}
+    selected = [str(node_id) for node_id in (ctx.get("selected_node_ids") or []) if node_id]
+    if selected:
+        return list(dict.fromkeys(selected))
+    if not ctx.get("dock_turn"):
+        return []
+    candidates = ctx.get("graph_candidates") or []
+    if not isinstance(candidates, list) or len(candidates) != 1:
+        return []
+    node = candidates[0] or {}
+    node_id = node.get("id")
+    if not node_id:
+        return []
+    if str(node.get("node_kind") or "") not in _LINK_TARGET_NODE_KINDS:
+        return []
+    return [str(node_id)]
+
+
+def structural_expand_dual_worker_from_route_targets(
+    decision: WorkerRoute,
+    context: dict[str, Any] | None,
+) -> WorkerRoute:
+    """When Supervisor sets link targets on a gist/intradoc route, expand to dispatch_tasks."""
+    if decision.dispatch_tasks:
+        return decision
+    if decision.worker not in {"gist", "intradoc"} or not decision.dispatch:
+        return decision
+    targets = _link_targets_from_context_hints(decision, context)
+    if not targets:
+        return decision
     candidates = {
         str(node.get("id")): node
         for node in ((context or {}).get("graph_candidates") or [])
         if node.get("id")
     }
-    tasks: list[DispatchTask] = []
-    if decision.worker not in {"gist", "intradoc"} or not decision.dispatch:
-        return tasks
-    tasks.append(
+    link_root: str | None = None
+    if decision.root_id and candidates.get(str(decision.root_id), {}).get("node_kind") == "ROOT":
+        link_root = str(decision.root_id)
+    tasks = [
         DispatchTask(
             worker=decision.worker,
             intent=decision.intent,
@@ -455,39 +297,18 @@ def _gist_then_link_dispatch_tasks(
             source_reference=decision.source_reference,
             title=decision.title,
             content=decision.content,
-        )
-    )
-    targets = _link_placement_target_ids(decision, candidates)
-    link_root: str | None = None
-    if decision.root_id and candidates.get(str(decision.root_id), {}).get("node_kind") == "ROOT":
-        link_root = str(decision.root_id)
-    if not targets:
-        return tasks
-    tasks.append(
+        ),
         DispatchTask(
             worker="link",
             intent="link",
             dispatch=True,
             root_id=link_root,
             target_ids=targets,
-            defer=decision.defer,
+            defer=True,
             after_job_ids=list(decision.after_job_ids or []) or None,
-            after_affinity_keys=list(decision.after_affinity_keys or []) or None,
-        )
-    )
-    return tasks
-
-
-def structural_gist_link_companion_expansion(
-    decision: WorkerRoute,
-    context: dict[str, Any] | None,
-) -> WorkerRoute:
-    """Gist (+ link targets on the same route) → dispatch_tasks even when multi_action is false."""
-    if decision.dispatch_tasks:
-        return decision
-    tasks = _gist_then_link_dispatch_tasks(decision, context)
-    if len(tasks) < 2:
-        return decision
+            after_affinity_keys=list(decision.after_affinity_keys or [decision.worker]),
+        ),
+    ]
     return decision.model_copy(
         update={
             "worker": "conversation",
@@ -501,29 +322,65 @@ def structural_gist_link_companion_expansion(
     )
 
 
-def structural_multi_action_dispatch_expansion(
+def structural_block_phantom_reorg(
     decision: WorkerRoute,
     context: dict[str, Any] | None,
 ) -> WorkerRoute:
-    """When multi_action is set but dispatch_tasks is empty, expand from structured route fields."""
+    """Do not dispatch reorg when binding hints list no crowded hubs."""
+    if decision.worker != "reorg" or not decision.dispatch:
+        return decision
     if decision.dispatch_tasks:
+        blocked = False
+        for task in decision.dispatch_tasks:
+            if task.worker == "reorg" and task.dispatch:
+                blocked = True
+                break
+        if not blocked:
+            return decision
+    hints = routing_binding_hints(context)
+    crowded = hints.get("crowded_hub_rows") or []
+    if crowded:
         return decision
-    if not decision.multi_action:
-        return decision
+    if decision.dispatch_tasks:
+        filtered = [t for t in decision.dispatch_tasks if not (t.worker == "reorg" and t.dispatch)]
+        if len(filtered) == len(decision.dispatch_tasks):
+            return decision
+        return decision.model_copy(update={"dispatch_tasks": filtered})
+    return WorkerRoute(
+        worker="conversation",
+        intent="conversation",
+        dispatch=False,
+        reply=decision.reply,
+        source_error=None,
+    )
 
-    tasks = _gist_then_link_dispatch_tasks(decision, context)
-    if len(tasks) < 2:
-        return decision
 
+def reconcile_primary_worker_dispatch_tasks(decision: WorkerRoute) -> WorkerRoute:
+    """When Supervisor lists dispatch_tasks but omits the primary gist/intradoc action."""
+    if decision.worker not in {"gist", "intradoc"} or not decision.dispatch:
+        return decision
+    tasks = list(decision.dispatch_tasks or [])
+    if not tasks or any(t.worker == decision.worker for t in tasks):
+        return decision
+    tasks.insert(
+        0,
+        DispatchTask(
+            worker=decision.worker,
+            intent=decision.intent,
+            dispatch=True,
+            source_field=decision.source_field,
+            source_reference=decision.source_reference,
+            title=decision.title,
+            content=decision.content,
+        ),
+    )
     return decision.model_copy(
         update={
+            "dispatch_tasks": tasks,
+            "multi_action": True,
             "worker": "conversation",
             "intent": "conversation",
             "dispatch": False,
-            "dispatch_tasks": tasks,
-            "multi_action": True,
-            "reply": decision.reply,
-            "source_error": None,
         }
     )
 

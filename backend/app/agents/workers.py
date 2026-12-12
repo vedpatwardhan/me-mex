@@ -15,17 +15,14 @@ from app.agents.dispatch_materializer import ordered_field_references
 from app.agents.routing_payload import build_structure_session_context, slim_routing_context
 from app.agents.source_reference import resolve_source_reference
 from app.agents.supervisor_plan_contract import (
+    reconcile_primary_worker_dispatch_tasks,
     repair_job_control_targets,
     repair_status_only_route,
     routing_binding_hints,
-    structural_gist_connect_target_priming,
-    structural_gist_link_companion_expansion,
-    structural_multi_action_dispatch_expansion,
+    structural_block_phantom_reorg,
+    structural_expand_dual_worker_from_route_targets,
     structural_multi_url_dispatch_fallback,
     structural_pinned_root_single_target_link,
-    structural_raw_text_intradoc_fallback,
-    structural_running_gist_link_repair,
-    structural_single_url_gist_fallback,
     supervisor_completion_floor,
     supervisor_max_tokens,
 )
@@ -35,7 +32,7 @@ from app.errors import NotFoundError
 from app.ingest.document_structure import resolve_document_structure, text_from_sections
 from app.llm import get_chains
 from app.llm.budget import passage_chunk_size_chars
-from app.llm.schemas import WorkerRoute
+from app.llm.schemas import DispatchTask, WorkerRoute
 from app.services.decision_scorer import ScorerNode, get_decision_scorer
 from app.services.decision_trace_context import decision_trace_scope
 from app.services.phase_timing import log_phase
@@ -186,6 +183,11 @@ def route_intent(text: str, context: dict, project: Any) -> WorkerRoute:
     planning_contract = {
         "url_field_count": url_field_count,
         "multi_url_requires_dispatch_tasks": url_field_count >= 2,
+        "dispatch_tasks_chain_examples": [
+            "gist source_summary then link with target_ids for named hub",
+            "intradoc source_analysis then link to graph target",
+            "link then reorg on crowded_hub_rows target_id",
+        ],
     }
     routing_context["planning_contract"] = planning_contract
     forced = _authoritative_custom_field_route(text, fields)
@@ -223,6 +225,69 @@ def route_intent(text: str, context: dict, project: Any) -> WorkerRoute:
     else:
         decision = parse_supervisor_invoke_result(result)
 
+    if (
+        not decision.dispatch_tasks
+        and decision.dispatch
+        and decision.worker in {"gist", "intradoc"}
+        and url_field_count == 1
+    ):
+        retry_payload = json.dumps(
+            {
+                **json.loads(payload),
+                "dispatch_plan_retry": True,
+                "retry_instruction": (
+                    "If the user asked for more than one background job in the same turn "
+                    "(e.g. summarize or deep-read AND link/connect to a graph node), "
+                    "respond with dispatch_tasks listing each job in order. "
+                    "Set target_ids on the link task from graph_candidates."
+                ),
+            },
+            ensure_ascii=False,
+        )
+        try:
+            retry_result = get_chains().supervisor.invoke(
+                {
+                    "text": text,
+                    "context": routing_context,
+                    "project_scope": intro if intro else "(empty)",
+                    "introduction": intro,
+                    "payload": retry_payload,
+                    "supervisor_max_tokens": max(
+                        supervisor_max_tokens(routing_context),
+                        supervisor_completion_floor(),
+                    ),
+                }
+            )
+            retry_decision = parse_supervisor_invoke_result(retry_result)
+            if retry_decision.dispatch_tasks:
+                tasks = list(retry_decision.dispatch_tasks)
+                if not any(t.worker == decision.worker for t in tasks):
+                    tasks.insert(
+                        0,
+                        DispatchTask(
+                            worker=decision.worker,
+                            intent=decision.intent,
+                            dispatch=True,
+                            source_field=decision.source_field,
+                            source_reference=decision.source_reference,
+                            title=decision.title,
+                            content=decision.content,
+                        ),
+                    )
+                decision = retry_decision.model_copy(
+                    update={
+                        "dispatch_tasks": tasks,
+                        "multi_action": True,
+                        "worker": "conversation",
+                        "intent": "conversation",
+                        "dispatch": False,
+                    }
+                )
+            elif retry_decision.target_ids and not decision.target_ids:
+                decision = decision.model_copy(update={"target_ids": retry_decision.target_ids})
+        except Exception:  # noqa: BLE001
+            _log.exception("Supervisor dispatch_plan_retry failed")
+
     if fields.get("force_scope_commit"):
         decision = WorkerRoute(
             worker="project_scope",
@@ -243,12 +308,9 @@ def route_intent(text: str, context: dict, project: Any) -> WorkerRoute:
     decision = enrich_scope_conversation_dispatch(decision)
 
     decision = structural_multi_url_dispatch_fallback(decision, routing_context)
-    decision = structural_gist_connect_target_priming(decision, routing_context, text)
-    decision = structural_gist_link_companion_expansion(decision, routing_context)
-    decision = structural_multi_action_dispatch_expansion(decision, routing_context)
-    decision = structural_running_gist_link_repair(decision, routing_context, text)
-    decision = structural_raw_text_intradoc_fallback(decision, routing_context, text)
-    decision = structural_single_url_gist_fallback(decision, routing_context, text)
+    decision = structural_expand_dual_worker_from_route_targets(decision, routing_context)
+    decision = reconcile_primary_worker_dispatch_tasks(decision)
+    decision = structural_block_phantom_reorg(decision, routing_context)
     decision = repair_status_only_route(decision, text)
     decision = repair_job_control_targets(decision, routing_context)
 

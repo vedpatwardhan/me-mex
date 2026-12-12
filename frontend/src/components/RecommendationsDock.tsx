@@ -28,6 +28,8 @@ export type DockItem = {
   approvalResolution?: string;
   blockedByJobIds?: string[];
   editRevision?: number;
+  jobProgress?: string;
+  jobOutputSummary?: string;
 };
 
 type Props = {
@@ -305,6 +307,7 @@ export const RecommendationsDock: React.FC<Props> = ({
           onCancelJob={onCancelJob}
           onDeleteJob={onDeleteJob}
           onEditPendingJob={onEditPendingJob}
+          onRevertTurn={onRevertTurn}
         />
 
         <section className="glass-panel-elevated space-y-3 rounded-xl p-3">

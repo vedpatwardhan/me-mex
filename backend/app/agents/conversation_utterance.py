@@ -280,6 +280,30 @@ def build_multi_utterance_turn(
     return base
 
 
+def format_dispatch_interim_reply(facts: dict[str, Any]) -> str:
+    """Deterministic dispatch acknowledgement (no LLM) when reorg confirm is not required."""
+    workers = [str(w) for w in (facts.get("workers") or []) if w]
+    job_count = int(facts.get("job_count") or 0)
+    if job_count > 1 or len(workers) > 1:
+        labels = ", ".join(workers) if workers else "background jobs"
+        count = job_count or len(workers) or 2
+        return (
+            f"I've started {count} background jobs ({labels}). I'll update you when there's news."
+        )
+    kind = str(facts.get("worker_kind") or "background")
+    if kind == "reorg" and facts.get("require_reorg_confirm"):
+        return (
+            "I'm starting a reorganization preview. "
+            "Use Confirm reorg in the recommendations dock when you're ready."
+        )
+    if facts.get("already_running"):
+        return (
+            f"I'm already running {kind} work in the background. "
+            "I'll let you know when it finishes."
+        )
+    return f"I'm starting {kind} work in the background. I'll update you when there's news."
+
+
 def _dispatch_violates_evidence_boundary(reply: str) -> bool:
     text = (reply or "").strip()
     if not text:
@@ -292,13 +316,23 @@ async def astream_conversation_utterance(
     *,
     intent: UtteranceIntent,
 ) -> AsyncIterator[str]:
-    """Stream a Conversation reply; apply dispatch evidence lint for interim intents."""
+    """Stream a Conversation reply; dispatch interim uses templates unless reorg confirm is required."""
     dispatch_guard = intent in (
         UtteranceIntent.DISPATCH_INTERIM,
         UtteranceIntent.MULTI_DISPATCH_INTERIM,
     )
     status_guard = intent == UtteranceIntent.JOB_STATUS
-    if not dispatch_guard and not status_guard:
+    if dispatch_guard:
+        facts = _utterance_facts_from_input(inp)
+        if not facts.get("require_reorg_confirm"):
+            for chunk in _yield_chunks(format_dispatch_interim_reply(facts)):
+                yield chunk
+            return
+        text = format_dispatch_interim_reply(facts)
+        for chunk in _yield_chunks(text):
+            yield chunk
+        return
+    if not status_guard:
         async for piece in astream_dock_conversation_reply(inp):
             yield piece
         return
@@ -307,26 +341,6 @@ async def astream_conversation_utterance(
     async for piece in astream_dock_conversation_reply(inp):
         pieces.append(piece)
     text = "".join(pieces).strip()
-    if dispatch_guard and _dispatch_violates_evidence_boundary(text):
-        import logging
-
-        logging.getLogger("memex.v2.dock_turn").warning(
-            "dispatch utterance failed evidence lint; retrying once"
-        )
-        retry_inp = dict(inp)
-        retry_inp["text"] = (
-            inp["text"] + "\n[reminder]Do not mention URLs, hosts, or paper content. "
-            "Acknowledge the background task only; do not tell the user to open the dock "
-            "unless reorg needs Confirm reorg.[/reminder]"
-        )
-        pieces = []
-        async for piece in astream_dock_conversation_reply(retry_inp):
-            pieces.append(piece)
-        text = "".join(pieces).strip()
-        if _dispatch_violates_evidence_boundary(text):
-            text = DISPATCH_INTERIM_FALLBACK
-    if dispatch_guard and not text.strip():
-        text = DISPATCH_INTERIM_FALLBACK
     if status_guard and _status_reply_violates(text):
         facts = _utterance_facts_from_input(inp)
         retry_inp = dict(inp)
@@ -364,10 +378,13 @@ def invoke_conversation_utterance(
         enable_reasoning=False,
         caller="Conversation",
     )
-    text = str(reply or "").strip()
     if intent in (
         UtteranceIntent.DISPATCH_INTERIM,
         UtteranceIntent.MULTI_DISPATCH_INTERIM,
-    ) and _dispatch_violates_evidence_boundary(text):
-        return EMERGENCY_FALLBACK
+    ):
+        facts = _utterance_facts_from_input(inp)
+        if not facts.get("require_reorg_confirm"):
+            return format_dispatch_interim_reply(facts)
+        return format_dispatch_interim_reply(facts)
+    text = str(reply or "").strip()
     return text or EMERGENCY_FALLBACK

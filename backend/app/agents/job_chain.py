@@ -64,7 +64,10 @@ def would_create_cycle(
     return False
 
 
-def _root_id_from_gist_output(output: dict[str, Any]) -> str | None:
+_SOURCE_WORKERS = frozenset({"gist", "intradoc"})
+
+
+def _root_id_from_source_worker_output(output: dict[str, Any]) -> str | None:
     result = output.get("result")
     if isinstance(result, dict):
         if result.get("root_id"):
@@ -93,13 +96,18 @@ def materialize_successor_context(
     for pred in predecessors:
         output = pred.get("output") or {}
         pred_worker = str(pred.get("worker") or pred.get("kind") or "")
-        if pred_worker == "gist":
-            rid = _root_id_from_gist_output(output)
+        if pred_worker in _SOURCE_WORKERS:
+            rid = _root_id_from_source_worker_output(output)
             if rid:
                 merged_fields.setdefault("root_id", rid)
                 decision.setdefault("root_id", rid)
         if output.get("source_url"):
             merged_fields.setdefault("url", str(output["source_url"]))
+        if worker == "reorg" and pred_worker == "link":
+            link_root = output.get("root_id") or decision.get("root_id")
+            if link_root:
+                merged_fields.setdefault("root_id", str(link_root))
+                decision.setdefault("root_id", str(link_root))
 
     base["custom_fields"] = merged_fields
     base["supervisor_decision"] = decision
@@ -112,7 +120,7 @@ def materialize_successor_context(
         worker == "link"
         and not (merged_fields.get("root_id") or decision.get("root_id"))
         and predecessors
-        and str(predecessors[0].get("worker") or "") == "gist"
+        and str(predecessors[0].get("worker") or "") in _SOURCE_WORKERS
     ):
-        return None, "Could not resolve ROOT from gist predecessor for link job."
+        return None, "Could not resolve ROOT from source-worker predecessor for link job."
     return materialized, ""

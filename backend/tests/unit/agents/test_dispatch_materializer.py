@@ -42,6 +42,41 @@ def test_fan_out_same_worker_homogeneous():
     assert {d.source_field for d in r.decisions} == {"paper1", "paper2", "paper3"}
 
 
+def test_dispatch_tasks_link_then_reorg_chains():
+    decision = WorkerRoute(
+        worker="conversation",
+        intent="conversation",
+        dispatch=False,
+        multi_action=True,
+        dispatch_tasks=[
+            DispatchTask(
+                worker="link",
+                intent="link",
+                dispatch=True,
+                root_id="root_x",
+                target_ids=["hub_y"],
+            ),
+            DispatchTask(
+                worker="reorg",
+                intent="reorg",
+                dispatch=True,
+                target_id="hub_y",
+            ),
+        ],
+    )
+    r = materialize_dispatches(
+        decision,
+        effective_text="link then reorg",
+        custom_fields={},
+        session_jobs={},
+        dispatch_allowed=True,
+    )
+    assert r.clarification is None
+    assert len(r.decisions) == 2
+    assert r.decisions[1].defer is True
+    assert "link" in (r.decisions[1].after_affinity_keys or [])
+
+
 def test_dispatch_tasks_sequential_chain_wires_defer():
     decision = WorkerRoute(
         worker="conversation",

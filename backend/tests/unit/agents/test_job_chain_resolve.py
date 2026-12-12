@@ -1,5 +1,4 @@
 from app.agents.job_chain_resolve import (
-    augment_link_chain_route,
     link_route_awaits_predecessor_root,
     resolve_blocked_by_job_ids,
     should_create_pending_job,
@@ -24,7 +23,7 @@ def test_link_route_awaits_predecessor_root():
     )
 
 
-def test_resolve_ignores_unknown_after_job_ids_and_falls_back_to_running_gist():
+def test_resolve_unknown_after_job_ids_without_affinity_returns_empty():
     jobs = [{"job_id": "g-real", "status": "running", "worker": "gist", "affinity_key": "gist:p"}]
     route = WorkerRoute(
         worker="link",
@@ -34,7 +33,26 @@ def test_resolve_ignores_unknown_after_job_ids_and_falls_back_to_running_gist():
         after_job_ids=["job_hallucinated"],
     )
     blockers = resolve_blocked_by_job_ids(route, jobs)
-    assert blockers == ["g-real"]
+    assert blockers == []
+
+
+def test_resolve_after_affinity_intradoc():
+    jobs = [
+        {
+            "job_id": "j-intra",
+            "status": "running",
+            "worker": "intradoc",
+            "affinity_key": "intradoc:p",
+        }
+    ]
+    route = WorkerRoute(
+        worker="link",
+        intent="link",
+        dispatch=True,
+        defer=True,
+        after_affinity_keys=["intradoc"],
+    )
+    assert resolve_blocked_by_job_ids(route, jobs) == ["j-intra"]
 
 
 def test_resolve_after_affinity_by_worker_name():
@@ -48,27 +66,6 @@ def test_resolve_after_affinity_by_worker_name():
     )
     blockers = resolve_blocked_by_job_ids(route, jobs)
     assert blockers == ["j1"]
-
-
-def test_augment_link_waits_on_inflight_gist_without_root():
-    jobs = [{"job_id": "g1", "status": "running", "worker": "gist"}]
-    route = WorkerRoute(worker="link", intent="link", dispatch=True, target_ids=["hub_1"])
-    out = augment_link_chain_route(route, jobs)
-    assert out.defer is True
-    assert out.after_job_ids == ["g1"]
-
-
-def test_augment_link_skips_when_root_id_set():
-    jobs = [{"job_id": "g1", "status": "running", "worker": "gist"}]
-    route = WorkerRoute(
-        worker="link",
-        intent="link",
-        dispatch=True,
-        root_id="paper_root",
-        target_ids=["hub_1"],
-    )
-    out = augment_link_chain_route(route, jobs)
-    assert out.defer is not True
 
 
 def test_should_create_pending_defer_or_blockers():

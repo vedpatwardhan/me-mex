@@ -8,6 +8,8 @@ import { useJobGraphActions, useJobGraphHover } from './jobGraphContexts';
 
 export type JobGraphNodeCallbacks = {
   pendingJobActions: Set<string>;
+  selectedJobId?: string | null;
+  onOpenDetails?: (id: string) => void;
   onEditPendingJob?: (id: string, requestText: string, editRevision?: number) => void;
   onPauseJob?: (id: string) => void;
   onResumeJob?: (id: string) => void;
@@ -43,10 +45,11 @@ export const JobGraphNodeView = memo(function JobGraphNodeView({
   const { highlightIds } = useJobGraphHover();
   const dimmed = highlightIds !== null && !highlightIds.has(data.id);
   const busy = callbacks.pendingJobActions.has(data.id);
+  const selected = callbacks.selectedJobId === data.id;
 
   return (
     <div
-      className={`rounded-lg border bg-[#0f141c]/95 px-2.5 py-2 shadow-md backdrop-blur-sm ${style.border} ${dimmed ? 'opacity-35' : 'opacity-100'}`}
+      className={`rounded-lg border bg-[#0f141c]/95 px-2.5 py-2 shadow-md backdrop-blur-sm ${style.border} ${selected ? 'ring-1 ring-sky-500/60' : ''} ${dimmed ? 'opacity-35' : 'opacity-100'}`}
       style={{ width: JOB_CARD_WIDTH }}
     >
       {(
@@ -87,6 +90,15 @@ export const JobGraphNodeView = memo(function JobGraphNodeView({
         <p className="mt-0.5 line-clamp-1 text-[10px] text-slate-500">{data.detail}</p>
       ) : null}
       <div className="mt-1.5 flex flex-wrap gap-1">
+        {callbacks.onOpenDetails ? (
+          <button
+            type="button"
+            className="rounded-md border border-sky-600/50 px-2 py-0.5 text-[10px] text-sky-100"
+            onClick={() => callbacks.onOpenDetails!(data.id)}
+          >
+            Details
+          </button>
+        ) : null}
         {data.status === 'pending' && callbacks.onEditPendingJob ? (
           <button
             type="button"

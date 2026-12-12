@@ -171,8 +171,11 @@ def _live_document_structure() -> Runnable:
             (
                 "human",
                 (
-                    "Purpose: {purpose}\n\nSession context:\n{session_context_json}\n\n"
-                    "Candidates:\n{candidates_json}\n\nBody excerpts:\n{body_block}"
+                    "Purpose: {purpose}\n"
+                    "Max sections: {max_sections}\n\n"
+                    "Session context:\n{session_context_json}\n\n"
+                    "Outline (id, level, title):\n{outline_json}\n\n"
+                    "{body_block}"
                 ),
             ),
         ]
@@ -180,16 +183,31 @@ def _live_document_structure() -> Runnable:
     return prompt | structured_llm(
         DocumentSectionSelection,
         caller="Ingest.structure",
-        max_tokens=512,
+        max_tokens=1024,
     )
 
 
 def _stub_document_structure() -> Runnable:
     def _run(payload: dict[str, Any]) -> DocumentSectionSelection:
-        candidates = payload.get("candidates") or []
-        ids = [str(row.get("id")) for row in candidates if row.get("id")]
+        purpose = str(payload.get("purpose") or "")
+        max_sections = int(payload.get("max_sections") or 0)
+        outline_raw = payload.get("outline_json") or "{}"
+        try:
+            outline_payload = (
+                json.loads(outline_raw) if isinstance(outline_raw, str) else outline_raw
+            )
+        except json.JSONDecodeError:
+            outline_payload = {}
+        outline = outline_payload.get("outline") if isinstance(outline_payload, dict) else []
+        if outline:
+            ids = [str(row.get("id")) for row in outline if row.get("id")]
+        else:
+            candidates = payload.get("candidates") or []
+            ids = [str(row.get("id")) for row in candidates if row.get("id")]
         if not ids:
             ids = ["c0"]
+        if purpose == "gist" and max_sections > 0:
+            ids = ids[:max_sections]
         return DocumentSectionSelection(
             selected_section_ids=ids,
             section_roles=[SectionRoleEntry(id=cid, role="other") for cid in ids],
