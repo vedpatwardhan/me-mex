@@ -1,6 +1,9 @@
 """W8 — muted session: no uplink text required; canvas context via custom_fields still routes."""
 
 from app.models import Node, NodeKind, new_id
+from tests.colab_markers import LLM
+
+pytestmark = LLM
 
 
 def test_w8_muted_turn_uses_custom_fields(client, store, project_scoped):

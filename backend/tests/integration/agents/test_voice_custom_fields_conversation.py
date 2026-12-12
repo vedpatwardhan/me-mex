@@ -1,9 +1,10 @@
 """Custom fields must reach the Conversation LLM on the voice plane (02 §3)."""
 
 import pytest
+from tests.colab_markers import LLM
 from tests.sse_util import iter_sse_data
 
-pytestmark = [pytest.mark.dock_turn_plane, pytest.mark.live_llm]
+pytestmark = [pytest.mark.dock_turn_plane, *LLM]
 
 
 def test_conversation_turn_stream_passes_custom_fields_to_llm(client, project):

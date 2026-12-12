@@ -1,6 +1,9 @@
 from app.db import ToolContext
 from app.models import Node, NodeKind, new_id
 from app.tools import gist
+from tests.colab_markers import LLM
+
+pytestmark = LLM
 
 
 def test_link_turn_commits_edges_without_separate_resume(client, store, project_scoped):

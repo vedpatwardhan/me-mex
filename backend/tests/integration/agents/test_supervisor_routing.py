@@ -2,8 +2,8 @@ import pytest
 from app.agents.workers import route_intent
 
 
-@pytest.mark.live_llm
-@pytest.mark.xdist_group(name="live_llm")
+@pytest.mark.llm
+@pytest.mark.xdist_group(name="llm")
 def test_live_supervisor_routes_gist_with_url(project_scoped):
     decision = route_intent(
         "Give me a short summary of this paper",
@@ -16,8 +16,8 @@ def test_live_supervisor_routes_gist_with_url(project_scoped):
     assert decision.dispatch is True
 
 
-@pytest.mark.live_llm
-@pytest.mark.xdist_group(name="live_llm")
+@pytest.mark.llm
+@pytest.mark.xdist_group(name="llm")
 def test_live_supervisor_routes_retrieval(project_scoped):
     decision = route_intent(
         "What relates to manipulation in the graph?",

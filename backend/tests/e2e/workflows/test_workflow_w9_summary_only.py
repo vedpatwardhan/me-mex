@@ -1,3 +1,8 @@
+from tests.colab_markers import LLM
+
+pytestmark = LLM
+
+
 def test_w9_summarize_no_graph_write(client, store, project_scoped):
     pid = project_scoped.id
     before = len(store.list_nodes(pid))

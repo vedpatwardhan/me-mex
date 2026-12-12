@@ -6,7 +6,7 @@ from app.agents.workers import route_intent
 from app.config import settings
 from app.models import Project
 
-pytestmark = [pytest.mark.live_llm, pytest.mark.xdist_group(name="live_llm")]
+pytestmark = [pytest.mark.llm, pytest.mark.xdist_group(name="llm")]
 
 
 def _skip_unless_live():
@@ -29,7 +29,7 @@ THREE_PAPER_FIELDS = {
 }
 
 
-@pytest.mark.live_llm
+@pytest.mark.llm
 def test_live_supervisor_three_paper_mixed_dispatch_tasks():
     _skip_unless_live()
     project = Project(
@@ -59,7 +59,7 @@ def test_live_supervisor_three_paper_mixed_dispatch_tasks():
     assert fields == {"paper1", "paper2", "paper3"}
 
 
-@pytest.mark.live_llm
+@pytest.mark.llm
 def test_live_supervisor_multi_job_control_dispatch_tasks():
     _skip_unless_live()
     project = Project(_id="live-multi-jc", name="n", introduction="Research project.")

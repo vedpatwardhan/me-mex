@@ -231,7 +231,7 @@ Legend: **P0–P5** = phase; **—** = reference only, no implementation row; **
 ### Agents (headless)
 
 - Harness: Supervisor routes to Conversation, GistWorker, IntraDocWorker, LinkPlaceWorker, ReorgRecommend/ReorgApply, RetrievalWorker.
-- IntraDocWorker: real or fixture LLM for extract tests; DecisionScorer **live gateway reranker** on integration path (`-m vllm`).
+- IntraDocWorker: real or fixture LLM for extract tests; DecisionScorer **live gateway reranker** on integration path (`-m scorer`).
 - Mock/score-only unit tests for tools; no LLM inside tools.
 
 ### Workflows (automated)
@@ -251,7 +251,7 @@ Legend: **P0–P5** = phase; **—** = reference only, no implementation row; **
 - `backend/data/decision_training/` populated.
 - Per-tool latency baseline; LLMTracer on extract path [07 §3](./07-performance-and-observability.md#3-instrumentation-required).
 
-**Testing ([11 §7](./11-testing.md#7-phase-gates-testing)):** `tests/unit/tools/*` for every [04 §6](./04-agent-orchestration.md#6-deterministic-tools) tool; `tests/e2e/workflows` for W2–W4, W7, W3, W6, W9, W11a; `tests/e2e/anti_patterns`; integration agents (mock LLM); `-m vllm` gateway smoke (chat + `decision/score`) for Phase 1 exit.
+**Testing ([11 §7](./11-testing.md#7-phase-gates-testing)):** `tests/unit/tools/*` for every [04 §6](./04-agent-orchestration.md#6-deterministic-tools) tool; `tests/e2e/workflows` for W2–W4, W7, W3, W6, W9, W11a; `tests/e2e/anti_patterns`; integration agents (mock LLM); `-m scorer` gateway smoke (chat + `decision/score`) for Phase 1 exit.
 
 **Exit:** Gist ROOT, deep-read commit, placement suggest, reorg preview via agents + **live reranker**; all [§5.2](#52-deterministic-tools-04-6) tools pass pytest; bootstrap eval documented; [11](./11-testing.md) Phase 1 gate green.
 

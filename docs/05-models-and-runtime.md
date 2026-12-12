@@ -98,7 +98,7 @@ Import tooling: [08-migration-and-reuse.md](./08-migration-and-reuse.md).
 - **Server:** Cross-encoder forward on **query × each frontier** → logits → **softmax** → `relevance_probs`
 - **Output:** **one entry per frontier `id`** (normalized). **Must cover 100%** of input ids. Agent applies top‑k **after** scoring.
 - **Config (local):** `DECISION_SCORER_MODE=live|mock`; default HF id set on **gateway** env (e.g. `BGE_RERANKER_MODEL`)
-- **Tests:** pytest uses **mock**; integration uses **live** gateway (`pytest -m vllm`) for chat + decision ([09-phasing.md](./09-phasing.md), [11-testing.md](./11-testing.md))
+- **Tests:** pytest uses **mock** offline; integration uses **live** gateway — `pytest -m llm` (chat), `pytest -m scorer` (reranker) ([09-phasing.md](./09-phasing.md), [11-testing.md](./11-testing.md))
 
 ### 3.5 Future: fine-tuned reranker
 

@@ -1,6 +1,9 @@
 from uuid import uuid4
 
 from app.services.checkpoints import JsonCheckpointStore
+from tests.colab_markers import LLM
+
+pytestmark = LLM
 
 
 def test_p1_empty_scope_forces_project_scope_worker(client, store, empty_project):

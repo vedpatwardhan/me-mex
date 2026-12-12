@@ -1,9 +1,8 @@
 import pytest
-
 from app.services.decision_scorer import HttpDecisionScorer, ScorerNode
 
 
-@pytest.mark.vllm
+@pytest.mark.scorer
 def test_http_decision_scorer_smoke():
     scorer = HttpDecisionScorer()
     q = ScorerNode(id="q", title="query", node_kind="ROOT")

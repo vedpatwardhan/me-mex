@@ -45,7 +45,7 @@ def test_intradoc_prompt_json_examples_compatible_with_chat_template():
             )
 
 
-@pytest.mark.live_llm
+@pytest.mark.llm
 def test_intradoc_chain_invoke():
     analysis = get_chains().intradoc.invoke(
         {

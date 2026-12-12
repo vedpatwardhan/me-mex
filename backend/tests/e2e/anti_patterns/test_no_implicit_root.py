@@ -1,3 +1,8 @@
+from tests.colab_markers import LLM
+
+pytestmark = LLM
+
+
 def test_gist_question_no_implicit_root(client, store, project):
     client.post(
         "/api/agent/turn",

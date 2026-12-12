@@ -47,5 +47,5 @@ Routing uses **BGE cross-encoder** on [`colab/inference_gateway.py`](../../colab
 Live gate:
 
 ```bash
-DECISION_SCORER_MODE=live uv run pytest tests/integration/decision -m vllm
+DECISION_SCORER_MODE=live uv run pytest tests/integration/decision -m scorer
 ```

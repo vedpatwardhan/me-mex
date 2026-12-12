@@ -1,8 +1,10 @@
 import pytest
+from tests.colab_markers import LLM
 from tests.sse_util import iter_sse_data
 
+pytestmark = [pytest.mark.dock_turn_plane, *LLM]
 
-@pytest.mark.dock_turn_plane
+
 def test_chit_chat_no_dispatch(client, voice_context_json):
     r = client.post(
         "/api/conversation/turn/stream",

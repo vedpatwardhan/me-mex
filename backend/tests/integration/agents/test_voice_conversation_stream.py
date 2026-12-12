@@ -5,9 +5,10 @@ import pytest
 from app.agents import session_plane
 from app.db import ToolContext
 from app.tools import gist
+from tests.colab_markers import LLM
 from tests.sse_util import iter_sse_data
 
-pytestmark = pytest.mark.dock_turn_plane
+pytestmark = [pytest.mark.dock_turn_plane, *LLM]
 
 
 def test_conversation_turn_stream(client, project, voice_context_json):
@@ -99,8 +100,6 @@ def test_gist_for_another_source_leaves_running_intradoc_job_running(
     assert job_runtime.get_job(existing["job_id"])["status"] == "running"
 
 
-@pytest.mark.live_llm
-@pytest.mark.dock_turn_plane
 def test_multi_paper_mixed_workers_dispatches_several_jobs(client, project_scoped):
     from app.agents import job_runtime
 
@@ -176,8 +175,6 @@ def test_scope_completion_acknowledgement_stays_in_conversation(client, store, p
     assert store.list_pending(project_scoped.id, thread_id) == []
 
 
-@pytest.mark.live_llm
-@pytest.mark.dock_turn_plane
 def test_post_scope_next_steps_after_committed_scope(client, project_scoped):
     response = client.post(
         "/api/conversation/turn/stream",
@@ -245,9 +242,6 @@ def test_dock_turn_job_control_cancels_selected_job_without_dispatching_new_work
         assert job_runtime.get_job(job["job_id"])["status"] == "cancelled"
 
 
-@pytest.mark.live_llm
-@pytest.mark.xdist_group(name="live_llm")
-@pytest.mark.dock_turn_plane
 def test_dock_turn_status_check_does_not_pause_misrouted_job_control(
     client, project_scoped, tmpdir_checkpoint, monkeypatch
 ):
@@ -298,8 +292,6 @@ def test_dock_turn_status_check_does_not_pause_misrouted_job_control(
     )
 
 
-@pytest.mark.live_llm
-@pytest.mark.dock_turn_plane
 def test_dock_turn_link_resolves_named_nodes_and_commits_the_requested_edge(
     client, store, project_scoped, tmpdir_checkpoint, monkeypatch
 ):

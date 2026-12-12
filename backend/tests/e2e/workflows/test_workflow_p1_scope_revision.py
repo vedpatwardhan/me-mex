@@ -3,6 +3,9 @@
 from uuid import uuid4
 
 from app.agents import scope_proposal, session_plane
+from tests.colab_markers import LLM
+
+pytestmark = LLM
 from app.api import routes
 from app.services.checkpoints import JsonCheckpointStore
 

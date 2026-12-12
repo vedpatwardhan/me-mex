@@ -41,10 +41,10 @@ Do **not** commit real tunnel URLs.
 From `me-mex/`:
 
 ```bash
-uv run pytest -m "not vllm and not livekit and not slow"
+uv run pytest -m "not scorer and not livekit and not slow"
 uv run pytest -m livekit -n 0
 # If Colab is up:
-cd backend && TESTING=1 DECISION_SCORER_MODE=live uv run pytest tests/integration/decision -m vllm -n 0
+cd backend && TESTING=1 DECISION_SCORER_MODE=live uv run pytest tests/integration/decision -m scorer -n 0
 ```
 
 ### 2.3 Bring up UI stack
@@ -296,7 +296,7 @@ If REST works but voice fails, focus debugging on LiveKit + `voice_worker.log` b
 | No STT / empty utterance | Muted too soon or model/mic issue | `backend.log`; network tab shows `utterance.webm`; try `WHISPER_MODEL=tiny`; unmute → speak → mute |
 | Long monologue cut off | `VOICE_MAX_UTTERANCE_MS` (default **60s**) — Silero drops audio after cap | Voice rail **segment timer** turns amber ~85%, red at cap — **mute & unmute** for the next clip; optional `VOICE_MAX_UTTERANCE_MS` in `voice_worker/.env` |
 | Dock never streams | Worker ↔ backend SSE | `voice_worker.log` (`turn_bridge`), `backend.log` |
-| Rerank / retrieval errors | Gateway `decision/score` | `gateway.log`; run `-m vllm` test |
+| Rerank / retrieval errors | Gateway `decision/score` | `gateway.log`; run `-m scorer` test |
 | Token / join failure | LiveKit Docker | `docker ps`; `LIVEKIT_*` in `backend/.env` |
 | TTS cuts off | Barge-in on unmute | Mute during playback (by design) |
 | Wrong project graph | Tab not switched | Navbar project tab + voice rail `Project:` line |

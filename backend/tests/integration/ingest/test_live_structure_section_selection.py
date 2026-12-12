@@ -11,7 +11,7 @@ from app.ingest.document_structure import (
 )
 from app.llm import get_chains
 
-pytestmark = [pytest.mark.live_llm, pytest.mark.xdist_group(name="live_llm")]
+pytestmark = [pytest.mark.llm, pytest.mark.xdist_group(name="llm")]
 
 
 def _skip_unless_live():
@@ -21,7 +21,7 @@ def _skip_unless_live():
         pytest.skip("COLAB_INFERENCE_BASE_URL is not set in backend/.env.test")
 
 
-@pytest.mark.live_llm
+@pytest.mark.llm
 def test_live_structure_selection_materializes_gist_body(store, project):
     _skip_unless_live()
     text = (

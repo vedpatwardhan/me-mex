@@ -98,7 +98,7 @@ def _attr_tail(node: ast.AST) -> str | None:
 class _ModuleScan(ast.NodeVisitor):
     def __init__(self) -> None:
         self.llm_agent_surface = False
-        self.has_live_llm_marker = False
+        self.has_llm_marker = False
         self.has_dock_turn_plane_marker = False
         self.violations: list[tuple[int, str]] = []
         self._set_chains_override_non_none = False
@@ -199,8 +199,8 @@ def _chains_override_context(assign: ast.Assign) -> bool:
 
 
 def _read_source_markers(source: str, scanner: _ModuleScan) -> None:
-    if "@pytest.mark.live_llm" in source or "pytest.mark.live_llm" in source:
-        scanner.has_live_llm_marker = True
+    if "@pytest.mark.llm" in source or "pytest.mark.llm" in source:
+        scanner.has_llm_marker = True
         scanner.llm_agent_surface = True
     if "dock_turn_plane" in source:
         scanner.has_dock_turn_plane_marker = True
@@ -252,12 +252,12 @@ def scan_test_file(path: Path) -> list[BypassViolation]:
             (1, "set_chains_override with non-None chains (forbidden LLM stub)")
         )
 
-    if scanner.has_live_llm_marker:
+    if scanner.has_llm_marker:
         for line, msg in list(scanner.violations):
             if "set_chains_override" in msg:
                 continue
         if scanner._set_chains_override_non_none:
-            scanner.violations.append((1, "live_llm module must not stub chains"))
+            scanner.violations.append((1, "llm-marked module must not stub chains"))
 
     out: list[BypassViolation] = []
     enforce = scanner.llm_agent_surface or scanner._set_chains_override_non_none
@@ -336,3 +336,66 @@ def format_violation(v: BypassViolation) -> str:
 def scan_should_enforce(*, chat_llm_mode: str, decision_scorer_mode: str) -> bool:
     _ = decision_scorer_mode
     return (chat_llm_mode or "").strip().lower() == "live"
+
+
+COLAB_CHAT_SURFACE = (
+    "/api/conversation/turn/stream",
+    "/api/agent/turn",
+    "route_intent(",
+    "get_chains().",
+    "astream_dock_conversation_reply",
+    "_astream_dock_conversation_reply",
+    "gist_worker(",
+    "intradoc_worker(",
+    "_summarize_source(",
+)
+
+COLAB_SCORER_SURFACE = (
+    'worker_handler("retrieval")',
+    "HttpDecisionScorer(",
+)
+
+MARKER_EXEMPT_FILES = frozenset(
+    {
+        "test_turn_dispatch_policy.py",
+        "test_retrieval_seed.py",
+        "test_intradoc_pipeline.py",
+        "test_workers_mock_llm.py",
+    }
+)
+
+
+def scan_colab_markers(tests_dir: Path | None = None) -> list[BypassViolation]:
+    """Require llm / scorer markers on tests that hit Colab when .env.test is live."""
+    root = tests_dir or TESTS_ROOT
+    violations: list[BypassViolation] = []
+    for path in sorted(root.rglob("test_*.py")):
+        if path.name in MARKER_EXEMPT_FILES:
+            continue
+        try:
+            source = path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        has_llm_marker = "pytest.mark.llm" in source or "colab_markers" in source
+        has_scorer_marker = "pytest.mark.scorer" in source or "LLM_AND_SCORER" in source
+        if any(t in source for t in COLAB_CHAT_SURFACE) and not has_llm_marker:
+            violations.append(
+                BypassViolation(
+                    path=path,
+                    line=1,
+                    message="Colab chat/supervisor surface requires pytest.mark.llm (see tests.colab_markers)",
+                )
+            )
+        if any(t in source for t in COLAB_SCORER_SURFACE) and not has_scorer_marker:
+            violations.append(
+                BypassViolation(
+                    path=path,
+                    line=1,
+                    message="Live decision reranker surface requires pytest.mark.scorer",
+                )
+            )
+    return violations
+
+
+def format_marker_violation(v: BypassViolation) -> str:
+    return f"Missing Colab pytest marker: {_rel(v.path)} — {v.message}"

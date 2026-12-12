@@ -1,6 +1,9 @@
 from app.db import ToolContext
 from app.models import Node, NodeKind, new_id
 from app.tools import gist
+from tests.colab_markers import LLM
+
+pytestmark = LLM
 
 
 def test_w4_auto_commit_creates_edges(client, store, project_scoped):

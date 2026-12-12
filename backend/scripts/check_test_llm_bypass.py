@@ -12,7 +12,13 @@ if str(BACKEND) not in sys.path:
 
 os.environ.setdefault("TESTING", "1")
 
-from tests.llm_bypass_scan import format_violation, scan_all_tests, scan_should_enforce
+from tests.llm_bypass_scan import (
+    format_marker_violation,
+    format_violation,
+    scan_all_tests,
+    scan_colab_markers,
+    scan_should_enforce,
+)
 
 
 def main() -> int:
@@ -28,9 +34,14 @@ def main() -> int:
         )
         return 0
     violations = scan_all_tests()
+    marker_violations = scan_colab_markers()
     if violations:
         for v in violations:
             print(format_violation(v), file=sys.stderr)
+        return 1
+    if marker_violations:
+        for v in marker_violations:
+            print(format_marker_violation(v), file=sys.stderr)
         return 1
     print("check_test_llm_bypass: OK")
     return 0

@@ -5,7 +5,7 @@ from app.agents import workers
 from app.config import settings
 from app.db import ToolContext
 
-pytestmark = [pytest.mark.live_llm, pytest.mark.xdist_group(name="live_llm")]
+pytestmark = [pytest.mark.llm, pytest.mark.xdist_group(name="llm")]
 
 
 def _skip_unless_live():
@@ -15,7 +15,7 @@ def _skip_unless_live():
         pytest.skip("COLAB_INFERENCE_BASE_URL is not set in backend/.env.test")
 
 
-@pytest.mark.live_llm
+@pytest.mark.llm
 def test_live_gist_worker_fetches_resolved_source_and_summarizes(store, project, monkeypatch):
     _skip_unless_live()
     fetched_urls = []
@@ -46,7 +46,7 @@ def test_live_gist_worker_fetches_resolved_source_and_summarizes(store, project,
     assert root.source_uri == fetched_urls[0]
 
 
-@pytest.mark.live_llm
+@pytest.mark.llm
 def test_live_gist_worker_does_not_summarize_when_fetch_is_empty(store, project, monkeypatch):
     _skip_unless_live()
 
@@ -66,7 +66,7 @@ def test_live_gist_worker_does_not_summarize_when_fetch_is_empty(store, project,
     assert out.get("source_summary") is None
 
 
-@pytest.mark.live_llm
+@pytest.mark.llm
 @pytest.mark.slow
 def test_live_intradoc_uses_field_independent_source_resolution(store, project, monkeypatch):
     _skip_unless_live()

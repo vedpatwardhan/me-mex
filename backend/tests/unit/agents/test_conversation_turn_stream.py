@@ -11,8 +11,8 @@ from app.prompts import load_prompt
 
 
 @pytest.mark.asyncio
-@pytest.mark.live_llm
-@pytest.mark.xdist_group(name="live_llm")
+@pytest.mark.llm
+@pytest.mark.xdist_group(name="llm")
 async def test_astream_live_yields_tokens_before_full_reply():
     if settings.CHAT_LLM_MODE != "live":
         pytest.skip("CHAT_LLM_MODE is not live (set in backend/.env.test)")

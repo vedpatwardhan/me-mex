@@ -10,8 +10,8 @@ from app.config import settings
 from tests.sse_util import iter_sse_data
 
 pytestmark = [
-    pytest.mark.live_llm,
-    pytest.mark.xdist_group(name="live_llm"),
+    pytest.mark.llm,
+    pytest.mark.xdist_group(name="llm"),
     pytest.mark.dock_turn_plane,
 ]
 
@@ -130,7 +130,7 @@ def _assert_running_gist_and_pending_link(
     return gist_job, pending_job
 
 
-@pytest.mark.live_llm
+@pytest.mark.llm
 def test_live_first_turn_summary_and_genesis_creates_gist_plus_pending_link(client, project_scoped):
     """Turn 1 (trace 05): high-level summary + connect to Genesis → gist running + pending link."""
     _skip_unless_live()
@@ -158,7 +158,7 @@ def test_live_first_turn_summary_and_genesis_creates_gist_plus_pending_link(clie
     assert gist_job["job_id"] in (api_pending.get("blocked_by_job_ids") or [])
 
 
-@pytest.mark.live_llm
+@pytest.mark.llm
 def test_live_second_turn_reminder_while_gist_running_creates_pending_link(client, project_scoped):
     """Turn 2 (trace 07): remind to connect to Genesis while gist runs → pending link, not retrieval."""
     _skip_unless_live()

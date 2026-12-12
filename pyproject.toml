@@ -50,11 +50,11 @@ python_functions = ["test_*"]
 asyncio_mode = "auto"
 addopts = "-n auto --dist=loadgroup -v --tb=short"
 markers = [
-    "vllm: requires live Colab vLLM + gateway decision/score",
+    "scorer: requires live Colab gateway decision/score reranker",
     "mongodb: requires MongoDB",
     "slow: long-running intra-doc extract",
     "dock_turn_plane: voice conversation and dispatch HTTP/SSE tests",
-    "live_llm: supervisor/conversation checks against live chat (skip if CHAT_LLM_MODE != live)",
+    "llm: supervisor/conversation checks against live chat (skip if CHAT_LLM_MODE != live)",
 ]
 
 [tool.ruff]

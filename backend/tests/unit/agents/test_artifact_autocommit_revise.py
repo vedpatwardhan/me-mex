@@ -2,6 +2,9 @@ from app.agents import workers
 from app.db import ToolContext
 from app.llm.schemas import WorkerRoute
 from app.tools import gist, link
+from tests.colab_markers import LLM
+
+pytestmark = LLM
 
 
 def test_gist_update_reuses_root_id(store, project, monkeypatch):

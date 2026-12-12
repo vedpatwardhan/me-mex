@@ -68,7 +68,7 @@ me-mex/
 | Reorg | preview diff shape; apply plan; split/relocate; illegal immutable write → `ImmutableNodeViolation` |
 | Project | `update_project_scope` |
 | Dock | `enqueue_pending_approval`, `list_pending_approvals` ordering |
-| Job chains | `test_job_chain`, `test_job_chain_resolve`, materializer same-turn defer wiring; **unit** `test_job_chain_scheduler` (pending → done + root materialization); **live_llm** `test_live_job_chain_dock` (dock SSE pending + `blocked_by` running gist) |
+| Job chains | `test_job_chain`, `test_job_chain_resolve`, materializer same-turn defer wiring; **unit** `test_job_chain_scheduler` (pending → done + root materialization); **llm** `test_live_job_chain_dock` (dock SSE pending + `blocked_by` running gist) |
 
 **Contract:** Calling a tool twice with same args → same Mongo state (idempotent where spec says so).
 
@@ -109,7 +109,7 @@ me-mex/
 | Component | Tests |
 |-----------|--------|
 | Bootstrap parser | Unit: robotics three files → JSONL rows; held-out split reproducible |
-| DecisionScorer | Integration `-m vllm`: output keys = 100% frontier ids |
+| DecisionScorer | Integration `-m scorer`: output keys = 100% frontier ids |
 | Reranker eval | Script/test: ranking metric on held-out bootstrap (optional gate) [00 §9](./00-vision-and-principles.md) |
 | Checkpoint JSON | Unit: save/load `thread_id`, resume after interrupt |
 
@@ -164,22 +164,22 @@ Every workflow row **must** have at least one **e2e** test (REST Phase 1; + voic
 | `empty_project` | P0/P1 |
 | `robotics_seed_graph` | W4/W5/W11 (small import or hand-built) |
 | `tmpdir_checkpoint` | JSON checkpointer dir per test |
-| `mock_vllm_chat` | Returns fixed assistant + tool calls |
+| `colab_markers.LLM` / `LLM_AND_SCORER` | Standard `pytestmark` lists in `backend/tests/colab_markers.py` for Colab-backed tests |
 | `recorded_intra_doc_chunks` | IntraDoc without live LLM |
 
 **pytest markers** (extend `pytest.ini`):
 
 | Marker | Meaning |
 |--------|---------|
-| `vllm` | Needs live Colab gateway (vLLM chat + `decision/score` reranker) |
+| `scorer` | Needs live Colab gateway `decision/score` reranker (`DECISION_SCORER_MODE=live`) |
 | `mongodb` | Needs real Mongo (testcontainers or local `me_mex_test`) |
 | `livekit` | Phase 2 worker + room |
-| `live_llm` | Extra supervisor/conversation assertions (skip if `CHAT_LLM_MODE` != live in `.env.test`) |
+| `llm` | Hits live Colab chat (supervisor, conversation, gist/intradoc chains, dock `/api/conversation/turn/stream`, REST `/api/agent/turn`) when `.env.test` is live |
 | `slow` | Long intra-doc extract |
 
 **Test env:** `conftest.py` sets `TESTING=1` → `config.py` loads **`backend/.env.test`**. That file is the only source of truth for `CHAT_LLM_MODE`, `DECISION_SCORER_MODE`, and `COLAB_INFERENCE_BASE_URL`. Do not override those in conftest.
 
-Default gate: `uv run pytest` from repo root with **pytest-xdist** `-n auto --dist=loadgroup` — **no marker exclusions**. Colab-backed tests (`vllm`, `live_llm`, `slow`, etc.) and local-only tests run in the same invocation when `backend/.env.test` has `CHAT_LLM_MODE=live` and `COLAB_INFERENCE_BASE_URL` set. Each xdist worker gets its own Mongo database (`test-me-mex-gw0`, …), checkpoint directory (`backend/data/pytest_runtime/gw0/checkpoints`, …), and trace directories under the same `pytest_runtime` tree. Override worker count: `uv run pytest -n 4`.
+Default gate: `uv run pytest` from repo root with **pytest-xdist** `-n auto --dist=loadgroup` — **no marker exclusions**. Colab-backed tests (`scorer`, `llm`, `slow`, etc.) and local-only tests run in the same invocation when `backend/.env.test` has `CHAT_LLM_MODE=live` and `COLAB_INFERENCE_BASE_URL` set. Each xdist worker gets its own Mongo database (`test-me-mex-gw0`, …), checkpoint directory (`backend/data/pytest_runtime/gw0/checkpoints`, …), and trace directories under the same `pytest_runtime` tree. Override worker count: `uv run pytest -n 4`.
 
 **Agents / CI:** Always use the full default gate above. Do **not** pass `-n0` to debug unless reproducing a single test; serial mode hides cross-worker checkpoint/log races.
 
@@ -192,7 +192,7 @@ Default gate: `uv run pytest` from repo root with **pytest-xdist** `-n auto --di
 | **Lint / typecheck** | ruff + mypy (or project standard) on `backend/`, `voice_worker/`; `python backend/scripts/check_test_llm_bypass.py` when `CHAT_LLM_MODE=live` | Required |
 | **Backend** | `uv run pytest` from repo root (Mongo + Colab per `.env.test`) | Required |
 | **Frontend** | `npm test` (dock + canvas utils) | Required (Phase 2+) |
-| **Decision eval** | `uv run pytest backend/tests/integration/decision -m vllm -n 0` | **Phase 1 exit** |
+| **Decision eval** | `uv run pytest backend/tests/integration/decision -m scorer -n 0` | **Phase 1 exit** |
 | **LiveKit / Playwright** | `-m livekit` or browser smokes | Phase 2+ |
 
 Do **not** treat a phase as complete if any workflow in [§4](#4-workflow-test-matrix-06) lacks a passing test for that phase.
@@ -232,7 +232,7 @@ When `backend/.env.test` sets `CHAT_LLM_MODE=live` (default in [`.env.test.examp
 - Agent tests must call the real stack: `resolve_turn_route_async` → `route_intent` → `get_chains()` → Colab.
 - **Forbidden:** `monkeypatch` on `resolve_turn_route_async`, `astream_conversation_utterance`, `set_chains_override(non-None)`, fake supervisor `RunnableLambda`, or skipping workers on dock turns that claim to validate routing.
 - **Allowed:** fetch/trafilatura mocks at the tool boundary; pure unit tests on materializers, `job_chain_resolve`, and post-supervisor heuristics (`enrich_scope_conversation_dispatch`, `reconcile_supervisor_source_fields`).
-- **Enforcement:** `backend/tests/pytest_llm_bypass_guard.py` (collection + runtime) and `backend/scripts/check_test_llm_bypass.py` (CI). Offline dev may copy `.env.test` to stub mode: `CHAT_LLM_MODE=stub` (built-in stub chains only—still no per-test routing fakes).
+- **Enforcement:** `backend/tests/pytest_llm_bypass_guard.py` (collection + runtime) and `backend/scripts/check_test_llm_bypass.py` (CI). The same script requires `llm` / `scorer` markers on any test that posts to agent turn endpoints, calls `route_intent` / `get_chains()`, or runs the live retrieval worker (`scan_colab_markers` in `llm_bypass_scan.py`). Offline dev may copy `.env.test` to stub mode: `CHAT_LLM_MODE=stub` (built-in stub chains only—still no per-test routing fakes).
 
 ### Coverage migration (job chain)
 

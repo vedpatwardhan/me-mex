@@ -1,6 +1,6 @@
 import pytest
 
-pytestmark = [pytest.mark.live_llm, pytest.mark.xdist_group(name="live_llm")]
+pytestmark = [pytest.mark.llm, pytest.mark.xdist_group(name="llm")]
 
 from app.agents.conversation_turn import (
     _astream_dock_conversation_reply,
@@ -12,7 +12,7 @@ from app.config import settings
 from app.models import Project
 
 
-@pytest.mark.live_llm
+@pytest.mark.llm
 @pytest.mark.asyncio
 async def test_live_conversation_defers_source_claims_until_gist_is_complete():
     if settings.CHAT_LLM_MODE != "live":
@@ -72,7 +72,7 @@ async def test_live_conversation_defers_source_claims_until_gist_is_complete():
     assert says_pending and defers_claims, answer
 
 
-@pytest.mark.live_llm
+@pytest.mark.llm
 @pytest.mark.asyncio
 async def test_live_empty_scope_conversation_guides_user_to_define_scope():
     if settings.CHAT_LLM_MODE != "live":
@@ -103,7 +103,7 @@ async def test_live_empty_scope_conversation_guides_user_to_define_scope():
     assert "?" in answer, answer
 
 
-@pytest.mark.live_llm
+@pytest.mark.llm
 def test_live_supervisor_routes_natural_cancel_to_the_active_job():
     if settings.CHAT_LLM_MODE != "live":
         pytest.skip("CHAT_LLM_MODE is not live (set in backend/.env.test)")
@@ -133,7 +133,7 @@ def test_live_supervisor_routes_natural_cancel_to_the_active_job():
     assert decision.target_id == "job-active-gist"
 
 
-@pytest.mark.live_llm
+@pytest.mark.llm
 def test_live_supervisor_returns_foreground_reply_without_second_conversation_call():
     if settings.CHAT_LLM_MODE != "live":
         pytest.skip("CHAT_LLM_MODE is not live (set in backend/.env.test)")
@@ -168,7 +168,7 @@ def test_live_supervisor_returns_foreground_reply_without_second_conversation_ca
     assert "self-improvement" in decision.reply.lower()
 
 
-@pytest.mark.live_llm
+@pytest.mark.llm
 def test_live_supervisor_resolves_recent_node_pronoun_for_link():
     if settings.CHAT_LLM_MODE != "live":
         pytest.skip("CHAT_LLM_MODE is not live (set in backend/.env.test)")

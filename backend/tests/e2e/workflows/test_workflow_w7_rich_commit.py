@@ -1,6 +1,9 @@
 from app.db import ToolContext
 from app.models import NodeKind
 from app.tools import gist
+from tests.colab_markers import LLM
+
+pytestmark = LLM
 
 
 def test_w7_root_then_staging_commit(client, store, project_scoped):

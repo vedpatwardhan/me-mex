@@ -1,4 +1,7 @@
 from app.models import Edge, Node, NodeKind, new_id
+from tests.colab_markers import LLM_AND_SCORER
+
+pytestmark = LLM_AND_SCORER
 
 
 def test_w11_retrieval_highlight(client, store, project_scoped):

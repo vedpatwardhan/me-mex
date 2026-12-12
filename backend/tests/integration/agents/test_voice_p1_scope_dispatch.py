@@ -3,9 +3,10 @@ from uuid import uuid4
 
 import pytest
 from app.agents import job_runtime
+from tests.colab_markers import LLM
 from tests.sse_util import iter_sse_data
 
-pytestmark = pytest.mark.dock_turn_plane
+pytestmark = [pytest.mark.dock_turn_plane, *LLM]
 
 
 def test_empty_scope_dispatches_project_scope_job(client, empty_project):

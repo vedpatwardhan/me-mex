@@ -89,7 +89,7 @@ vllm serve mistralai/Ministral-3-8B-Reasoning-2512 \
     --enable-prefix-caching
 ```
 
-In a **notebook** code cell, prefix with `!` on the first line only, or paste into a **tmux** `vllm` window.
+In a **notebook** code cell, prefix with `!` on the first line only, or paste into a **tmux** `scorer` window.
 
 Ready check (another cell or shell):
 
@@ -174,7 +174,7 @@ Session name: **`me-mex-inference`**
 
 | Window | Starts | Log file |
 |--------|--------|----------|
-| `vllm` | vLLM on `:8000` | `logs/vllm.log` |
+| `scorer` | vLLM on `:8000` | `logs/vllm.log` |
 | `gateway` | after ~90s, gateway `:7860` | `logs/gateway.log` |
 | `tunnel` | after ~120s, cloudflared → `:7860` | `logs/cloudflared.log` |
 | `logs` | `tail -F` on all three logs | — |
@@ -334,7 +334,7 @@ Voice STT: local Mac `POST /api/voice/stt/transcribe` (not Colab).
 curl -sS "https://YOUR_SUBDOMAIN.trycloudflare.com/health"
 ```
 
-Expect `status`, `vllm`, `reranker_model`.
+Expect `status`, `scorer`, `reranker_model`.
 
 ### Decision `/v1/decision/score`
 
@@ -360,10 +360,10 @@ Colab does **not** host STT/TTS. On the Mac: `uv sync`, dev stack up, then `POST
 
 ```bash
 cd me-mex/backend
-DECISION_SCORER_MODE=live uv run pytest tests/integration/decision -m vllm -v
+DECISION_SCORER_MODE=live uv run pytest tests/integration/decision -m scorer -v
 ```
 
-Marker `vllm` = live **inference gateway** (chat proxy + reranker). Phase 1 ops gate per [docs/11-testing.md](../docs/11-testing.md).
+Marker `scorer` = live **inference gateway** (chat proxy + reranker). Phase 1 ops gate per [docs/11-testing.md](../docs/11-testing.md).
 
 ### Chat (optional)
 
@@ -392,7 +392,7 @@ Optional thresholds: `data/decision_training/eval_gate.json`.
 - [ ] vLLM healthy on Colab `8000`
 - [ ] Gateway `/health` shows reranker model
 - [ ] Tunnel URL in `COLAB_INFERENCE_BASE_URL` (no `/v1` suffix)
-- [ ] `pytest -m vllm` (decision integration) green
+- [ ] `pytest -m scorer` (decision integration) green
 - [ ] (Optional) `eval_decision_model.py --live` + saved report
 - [ ] (Optional) full `uv run pytest` with Mongo
 

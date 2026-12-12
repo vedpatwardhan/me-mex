@@ -1,4 +1,7 @@
 from app.models import NodeKind
+from tests.colab_markers import LLM
+
+pytestmark = LLM
 
 
 def test_w6_note_and_promote(client, store, project_scoped):

@@ -1,10 +1,12 @@
 import time
 
 import pytest
+from tests.colab_markers import LLM_AND_SCORER
 from tests.sse_util import iter_sse_data
 
+pytestmark = [pytest.mark.dock_turn_plane, *LLM_AND_SCORER]
 
-@pytest.mark.dock_turn_plane
+
 def test_turn_dispatch_retrieval(client, project_scoped, voice_context_json):
     r = client.post(
         "/api/conversation/turn/stream",

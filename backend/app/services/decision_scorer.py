@@ -43,7 +43,7 @@ class MockDecisionScorer:
 
 
 class HttpDecisionScorer:
-    """POST to Colab gateway cross-encoder reranker (pytest -m vllm)."""
+    """POST to Colab gateway cross-encoder reranker (pytest -m scorer)."""
 
     def __init__(self, base_url: str | None = None):
         self.base_url = (base_url or settings.colab_vllm_api_base).rstrip("/")

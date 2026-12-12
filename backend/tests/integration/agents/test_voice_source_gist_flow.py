@@ -4,15 +4,12 @@ import time
 
 import pytest
 from app.agents import job_runtime, session_plane
+from tests.colab_markers import LLM
 from tests.sse_util import iter_sse_data
 
 _FORBIDDEN = re.compile(r"predictive world model|arxiv\.org|2605\.11550", re.IGNORECASE)
 
-pytestmark = [
-    pytest.mark.dock_turn_plane,
-    pytest.mark.live_llm,
-    pytest.mark.xdist_group(name="live_llm"),
-]
+pytestmark = [pytest.mark.dock_turn_plane, *LLM]
 
 
 def test_dock_turn_source_gist_holds_then_creates_reviewable_root_proposal(

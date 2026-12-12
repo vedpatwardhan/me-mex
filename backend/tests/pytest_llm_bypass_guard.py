@@ -15,7 +15,7 @@ from tests.llm_bypass_scan import (
 def pytest_configure(config):
     config.addinivalue_line(
         "markers",
-        "live_llm: live Colab supervisor/conversation tests (no routing stubs)",
+        "llm: live Colab supervisor/conversation tests (no routing stubs)",
     )
 
 

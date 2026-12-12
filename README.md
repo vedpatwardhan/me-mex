@@ -15,7 +15,7 @@ The monolithic v1 stack (orchestrator ingest, `/api/chat`) is preserved only on 
 | Workflow-driven writes + explicit approval | URL → auto ingest + link + reorg |
 | Deterministic tools + LangGraph workers | v1 `ExecutiveOrchestrator` |
 | Headless REST + interactive voice/dock MVP (LiveKit, canvas, HITL) | Formal Phase 2 exit: manual demo sign-off and full voice-workflow parity |
-| Agents call live `get_chains()` / `get_decision_scorer()` per `backend/.env.test` | Colab gateway required for default pytest; `-m vllm` adds decision/score integration |
+| Agents call live `get_chains()` / `get_decision_scorer()` per `backend/.env.test` | Colab gateway required for default pytest; markers `llm` (chat) and `scorer` (reranker) |
 
 Canon: **[`docs/`](./docs/)** — [docs/README.md](./docs/README.md), [docs/09-phasing.md](./docs/09-phasing.md), [docs/11-testing.md](./docs/11-testing.md).
 
@@ -74,7 +74,7 @@ From repo root (`me-mex/`):
 uv run pytest
 
 # Extra gateway suites (still uses .env.test)
-uv run pytest backend/tests/integration/decision -m vllm -n 0
+uv run pytest backend/tests/integration/decision -m scorer -n 0
 
 # Optional: chat/score eval script (see backend/data/decision_training/README.md)
 uv run python backend/scripts/eval_decision_model.py --live

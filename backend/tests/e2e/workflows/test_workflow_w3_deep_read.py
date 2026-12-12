@@ -1,6 +1,10 @@
+import pytest
 from app.db import ToolContext
 from app.models import NodeKind
 from app.tools import gist
+from tests.colab_markers import LLM
+
+pytestmark = [*LLM, pytest.mark.slow]
 
 
 def test_w3_staging_then_commit(client, store, project_scoped):

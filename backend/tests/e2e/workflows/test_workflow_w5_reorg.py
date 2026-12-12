@@ -1,4 +1,7 @@
 from app.models import Edge, Node, NodeKind, new_id
+from tests.colab_markers import LLM
+
+pytestmark = LLM
 
 
 def _crowded_hub(store, project_id: str) -> str:
