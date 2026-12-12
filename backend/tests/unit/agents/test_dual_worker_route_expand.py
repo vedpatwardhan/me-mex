@@ -71,4 +71,5 @@ def test_expand_when_supervisor_sets_target_ids_on_gist_route():
         dispatch_allowed=True,
     )
     assert wired.decisions[1].defer is True
-    assert "gist" in (wired.decisions[1].after_affinity_keys or [])
+    keys = wired.decisions[1].after_affinity_keys or []
+    assert keys and keys[0].startswith("gist:")

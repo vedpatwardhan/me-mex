@@ -101,10 +101,37 @@ def _task_to_route(task: DispatchTask) -> WorkerRoute:
     )
 
 
-def _wire_same_turn_dispatch_chain(routes: list[WorkerRoute]) -> list[WorkerRoute]:
+def _predecessor_affinity_key(
+    route: WorkerRoute,
+    *,
+    custom_fields: dict[str, Any],
+    project_id: str,
+    introduction: str,
+) -> str:
+    from app.agents.job_affinity import affinity_key_for_worker
+
+    return affinity_key_for_worker(
+        route.worker,
+        project_id=project_id or "default",
+        context_json={
+            "custom_fields": custom_fields,
+            "supervisor_decision": route.model_dump(),
+        },
+        introduction=introduction,
+    )
+
+
+def _wire_same_turn_dispatch_chain(
+    routes: list[WorkerRoute],
+    *,
+    custom_fields: dict[str, Any] | None = None,
+    project_id: str = "",
+    introduction: str = "",
+) -> list[WorkerRoute]:
     """When dispatch_tasks list sequential specialists, chain via defer + affinity."""
     if len(routes) < 2:
         return routes
+    fields = custom_fields or {}
     out: list[WorkerRoute] = []
     for route in routes:
         if route.worker == "job_control" or route.intent == "job_control":
@@ -117,12 +144,21 @@ def _wire_same_turn_dispatch_chain(routes: list[WorkerRoute]) -> list[WorkerRout
                 prev.worker not in {"job_control", "conversation"}
                 and wired.worker not in {"job_control", "conversation"}
                 and wired.dispatch
-                and not wired.defer
-                and not (wired.after_job_ids or wired.after_affinity_keys)
+                and not wired.after_job_ids
             ):
                 keys = list(wired.after_affinity_keys or [])
-                keys.append(str(prev.worker))
-                wired = wired.model_copy(update={"defer": True, "after_affinity_keys": keys})
+                pred_key = _predecessor_affinity_key(
+                    prev,
+                    custom_fields=fields,
+                    project_id=project_id,
+                    introduction=introduction,
+                )
+                if pred_key not in keys:
+                    keys.append(pred_key)
+                updates: dict[str, Any] = {"after_affinity_keys": keys}
+                if not wired.defer:
+                    updates["defer"] = True
+                wired = wired.model_copy(update=updates)
         out.append(wired)
     return out
 
@@ -225,6 +261,8 @@ def materialize_dispatches(
     custom_fields: dict[str, Any] | None,
     session_jobs: dict[str, Any] | None,
     dispatch_allowed: bool,
+    project_id: str = "",
+    introduction: str = "",
 ) -> MultiDispatchResult:
     """Validate Supervisor output and emit one WorkerRoute per action."""
     fields = custom_fields or {}
@@ -252,7 +290,14 @@ def materialize_dispatches(
                 decisions=[],
                 clarification=ClarificationDetail(code="dispatch_tasks_empty"),
             )
-        return MultiDispatchResult(decisions=_wire_same_turn_dispatch_chain(routes))
+        return MultiDispatchResult(
+            decisions=_wire_same_turn_dispatch_chain(
+                routes,
+                custom_fields=fields,
+                project_id=project_id,
+                introduction=introduction,
+            )
+        )
 
     if decision.fan_out_same_worker and dispatch_allowed and decision.dispatch:
         if decision.worker not in {"gist", "intradoc"}:

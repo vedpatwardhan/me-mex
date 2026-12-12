@@ -21,6 +21,41 @@ def test_intradoc_predecessor_sets_root_for_link_successor():
     assert ctx["custom_fields"]["root_id"] == "root_paper"
 
 
+def test_link_ignores_wrong_extra_source_predecessor_for_root():
+    pending = {
+        "worker": "link",
+        "dispatch_context": {
+            "custom_fields": {"paper": "https://arxiv.org/pdf/2"},
+            "supervisor_decision": {
+                "source_field": "paper",
+                "source_reference": "https://arxiv.org/pdf/2",
+            },
+        },
+    }
+    preds = [
+        {
+            "job_id": "job_gist_1",
+            "worker": "gist",
+            "output": {
+                "root_id": "root_paper_1",
+                "source_url": "https://arxiv.org/pdf/1",
+            },
+        },
+        {
+            "job_id": "job_intra_2",
+            "worker": "intradoc",
+            "output": {
+                "root_id": "root_paper_2",
+                "source_url": "https://arxiv.org/pdf/2",
+            },
+        },
+    ]
+    ctx, err = materialize_successor_context(pending, preds)
+    assert err == ""
+    assert ctx is not None
+    assert ctx["custom_fields"]["root_id"] == "root_paper_2"
+
+
 def test_link_predecessor_passes_root_hint_for_reorg():
     pending = {
         "worker": "reorg",

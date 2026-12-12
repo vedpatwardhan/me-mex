@@ -1,6 +1,6 @@
 import type { JobGraphEdge, JobGraphNode, JobStatusBand } from './jobGraphModel';
 
-export const JOB_CARD_WIDTH = 174;
+export const JOB_CARD_WIDTH = 200;
 export const JOB_CARD_HEIGHT = 104;
 const GAP_X = 22;
 const GAP_Y = 18;

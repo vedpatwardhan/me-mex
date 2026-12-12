@@ -243,7 +243,7 @@ When `backend/.env.test` sets `CHAT_LLM_MODE=live` (default in [`.env.test.examp
 | `test_follow_up_link_after_running_gist_creates_pending_without_paper_root` | Same second-turn test (no retrieval job; pending `blocked_by` running gist) |
 | `test_pending_link_auto_starts_when_gist_finishes` | `test_job_chain_scheduler::test_pending_link_auto_starts_when_gist_finishes` |
 
-**Chaining matrix (unit + live):** `test_dispatch_materializer` (ordered `dispatch_tasks`, any worker pair), `test_job_chain_resolve`, `test_job_chain_pairs`, `test_job_chain_scheduler` (gist and intradoc predecessors), `test_live_supervisor_chaining` (Supervisor emits `dispatch_tasks` without structural expanders), `test_live_job_chain_dock`.
+**Chaining matrix (unit + live):** `test_dispatch_materializer` (ordered `dispatch_tasks`, any worker pair), `test_job_chain_resolve`, `test_resolve_chain_blockers`, `test_job_chain_pairs`, `test_job_chain_scheduler` (gist and intradoc predecessors), `test_live_supervisor_chaining` (Supervisor emits `dispatch_tasks` without structural expanders), `test_live_job_chain_dock`. **Multi-job thread DAG isolation:** same-turn registry + scoped `after_affinity_keys` (`test_resolve_chain_blockers`).
 
 **PR rule:** Do not delete bypass tests without a row above (or equivalent) still asserting the same behavior.
 

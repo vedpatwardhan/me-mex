@@ -23,7 +23,7 @@ from app.agents.conversation_utterance import (
 from app.agents.dispatch_materializer import materialize_dispatches
 from app.agents.job_affinity import affinity_key_for_worker, resolve_job_dispatch
 from app.agents.job_chain_resolve import (
-    resolve_blocked_by_job_ids,
+    resolve_chain_blockers,
     should_create_pending_job,
 )
 from app.agents.routing_payload import needs_full_graph_candidates
@@ -258,6 +258,8 @@ async def astream_conversation_turn(
         custom_fields=fields,
         session_jobs=session_jobs,
         dispatch_allowed=dispatch,
+        project_id=project_id,
+        introduction=project.introduction or "",
     )
     if expanded.clarification:
         clar = expanded.clarification
@@ -389,9 +391,11 @@ async def astream_conversation_turn(
         fallback_blocker = (
             str(plan.job_id) if plan.reason == "already_running" and plan.job_id else None
         )
-        blocked_by = resolve_blocked_by_job_ids(
+        blocked_by = resolve_chain_blockers(
             sub,
             jobs_merged,
+            same_turn_jobs=same_turn_jobs,
+            parent_turn_id=turn_id,
             effective_text=effective_text,
             fallback_job_id=fallback_blocker,
         )
@@ -581,27 +585,34 @@ async def astream_conversation_turn(
                 _, sub, blocked_by, _plan = entry
                 sub_kind = sub.worker
                 merged_jobs = list(job_runtime.list_jobs(thread_id)) + same_turn_jobs
-                blocked_by_resolved = resolve_blocked_by_job_ids(
-                    sub,
-                    merged_jobs,
-                    effective_text=effective_text,
-                    fallback_job_id=(
-                        str(_plan.job_id)
-                        if getattr(_plan, "reason", None) == "already_running" and _plan.job_id
-                        else None
-                    ),
+                blocked_by = (
+                    resolve_chain_blockers(
+                        sub,
+                        merged_jobs,
+                        same_turn_jobs=same_turn_jobs,
+                        parent_turn_id=turn_id,
+                        effective_text=effective_text,
+                        fallback_job_id=(
+                            str(_plan.job_id)
+                            if getattr(_plan, "reason", None) == "already_running" and _plan.job_id
+                            else None
+                        ),
+                    )
+                    or blocked_by
                 )
-                blocked_by = blocked_by_resolved or blocked_by
+                sub_dump = sub.model_dump()
+                if blocked_by:
+                    sub_dump = {**sub_dump, "after_job_ids": blocked_by}
                 affinity = affinity_key_for_worker(
                     sub_kind,
                     project_id=project_id,
-                    context_json={**routing_context, "supervisor_decision": sub.model_dump()},
+                    context_json={**routing_context, "supervisor_decision": sub_dump},
                     introduction=project.introduction or "",
                 )
                 ctx_json_dispatch = {
                     **routing_context,
                     "foreground_dispatch": True,
-                    "supervisor_decision": sub.model_dump(),
+                    "supervisor_decision": sub_dump,
                     "turn_id": turn_id,
                     "custom_fields": fields,
                 }

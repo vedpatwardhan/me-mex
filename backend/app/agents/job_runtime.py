@@ -400,6 +400,45 @@ def _activate_pending_job(
 
     dispatch_ctx = dict(dispatch_context)
     dispatch_ctx.setdefault("affinity_key", record.get("affinity_key"))
+    if worker_kind == "link":
+        from app.agents.turn_dispatch import normalize_link_decision
+        from app.llm.schemas import WorkerRoute
+
+        raw_decision = dispatch_ctx.get("supervisor_decision") or {}
+        fields = dict(dispatch_ctx.get("custom_fields") or {})
+        if isinstance(raw_decision, dict):
+            root_id = fields.get("root_id") or raw_decision.get("root_id")
+            target_ids = raw_decision.get("target_ids") or []
+            if dispatch_ctx.get("graph_candidates"):
+                route = WorkerRoute(
+                    worker="link",
+                    intent=str(raw_decision.get("intent") or "link"),
+                    dispatch=bool(raw_decision.get("dispatch", True)),
+                    **{
+                        k: v
+                        for k, v in raw_decision.items()
+                        if k not in {"worker", "intent", "dispatch"}
+                    },
+                )
+                normalized = normalize_link_decision(
+                    route,
+                    dispatch_ctx,
+                    utterance=text,
+                )
+                dispatch_ctx["supervisor_decision"] = normalized.model_dump()
+                if normalized.root_id:
+                    fields["root_id"] = normalized.root_id
+            elif root_id and target_ids:
+                dispatch_ctx["supervisor_decision"] = {
+                    **raw_decision,
+                    "worker": "link",
+                    "intent": "link",
+                    "dispatch": True,
+                    "root_id": root_id,
+                    "target_ids": target_ids,
+                }
+                fields["root_id"] = str(root_id)
+            dispatch_ctx["custom_fields"] = fields
 
     def _run() -> None:
         _execute_worker_thread(

@@ -74,7 +74,8 @@ def test_dispatch_tasks_link_then_reorg_chains():
     assert r.clarification is None
     assert len(r.decisions) == 2
     assert r.decisions[1].defer is True
-    assert "link" in (r.decisions[1].after_affinity_keys or [])
+    reorg_keys = r.decisions[1].after_affinity_keys or []
+    assert reorg_keys and reorg_keys[0].startswith("link:")
 
 
 def test_dispatch_tasks_sequential_chain_wires_defer():
@@ -110,7 +111,8 @@ def test_dispatch_tasks_sequential_chain_wires_defer():
     assert len(r.decisions) == 2
     assert r.decisions[0].defer is not True
     assert r.decisions[1].defer is True
-    assert "gist" in (r.decisions[1].after_affinity_keys or [])
+    keys = r.decisions[1].after_affinity_keys or []
+    assert keys and keys[0].startswith("gist:")
 
 
 def test_dispatch_tasks_mixed_workers():

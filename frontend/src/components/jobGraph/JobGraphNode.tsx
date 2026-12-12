@@ -89,7 +89,7 @@ export const JobGraphNodeView = memo(function JobGraphNodeView({
       ) : data.detail ? (
         <p className="mt-0.5 line-clamp-1 text-[10px] text-slate-500">{data.detail}</p>
       ) : null}
-      <div className="mt-1.5 flex flex-wrap gap-1">
+      <div className="mt-1.5 flex flex-nowrap gap-1">
         {callbacks.onOpenDetails ? (
           <button
             type="button"

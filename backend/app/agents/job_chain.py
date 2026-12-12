@@ -67,6 +67,45 @@ def would_create_cycle(
 _SOURCE_WORKERS = frozenset({"gist", "intradoc"})
 
 
+def _pending_route_source_url(
+    merged_fields: dict[str, Any],
+    decision: dict[str, Any],
+) -> str:
+    from app.agents.source_reference import resolve_source_reference
+
+    resolved = resolve_source_reference(
+        "",
+        merged_fields,
+        selected_reference=decision.get("source_reference"),
+        selected_field=decision.get("source_field"),
+    )
+    return str(resolved.url or "")
+
+
+def _pick_source_predecessor(
+    predecessors: list[dict[str, Any]],
+    *,
+    pending_url: str,
+) -> dict[str, Any] | None:
+    if not predecessors:
+        return None
+    if pending_url:
+        matched = [
+            p
+            for p in predecessors
+            if str((p.get("output") or {}).get("source_url") or "") == pending_url
+        ]
+        if matched:
+            for p in reversed(matched):
+                if str(p.get("worker") or "") == "intradoc":
+                    return p
+            return matched[-1]
+    for p in reversed(predecessors):
+        if str(p.get("worker") or "") == "intradoc":
+            return p
+    return predecessors[-1]
+
+
 def _root_id_from_source_worker_output(output: dict[str, Any]) -> str | None:
     result = output.get("result")
     if isinstance(result, dict):
@@ -93,21 +132,36 @@ def materialize_successor_context(
     decision = dict(base.get("supervisor_decision") or {})
 
     worker = str(pending_job.get("worker") or pending_job.get("kind") or "")
-    for pred in predecessors:
-        output = pred.get("output") or {}
-        pred_worker = str(pred.get("worker") or pred.get("kind") or "")
-        if pred_worker in _SOURCE_WORKERS:
+    source_preds = [
+        p for p in predecessors if str(p.get("worker") or p.get("kind") or "") in _SOURCE_WORKERS
+    ]
+    if worker == "link" and source_preds:
+        pending_url = _pending_route_source_url(merged_fields, decision)
+        chosen = _pick_source_predecessor(source_preds, pending_url=pending_url)
+        if chosen:
+            output = chosen.get("output") or {}
             rid = _root_id_from_source_worker_output(output)
             if rid:
-                merged_fields.setdefault("root_id", rid)
-                decision.setdefault("root_id", rid)
-        if output.get("source_url"):
-            merged_fields.setdefault("url", str(output["source_url"]))
-        if worker == "reorg" and pred_worker == "link":
-            link_root = output.get("root_id") or decision.get("root_id")
-            if link_root:
-                merged_fields.setdefault("root_id", str(link_root))
-                decision.setdefault("root_id", str(link_root))
+                merged_fields["root_id"] = rid
+                decision["root_id"] = rid
+            if output.get("source_url"):
+                merged_fields["url"] = str(output["source_url"])
+    else:
+        for pred in predecessors:
+            output = pred.get("output") or {}
+            pred_worker = str(pred.get("worker") or pred.get("kind") or "")
+            if pred_worker in _SOURCE_WORKERS:
+                rid = _root_id_from_source_worker_output(output)
+                if rid:
+                    merged_fields.setdefault("root_id", rid)
+                    decision.setdefault("root_id", rid)
+            if output.get("source_url"):
+                merged_fields.setdefault("url", str(output["source_url"]))
+            if worker == "reorg" and pred_worker == "link":
+                link_root = output.get("root_id") or decision.get("root_id")
+                if link_root:
+                    merged_fields.setdefault("root_id", str(link_root))
+                    decision.setdefault("root_id", str(link_root))
 
     base["custom_fields"] = merged_fields
     base["supervisor_decision"] = decision
@@ -118,9 +172,8 @@ def materialize_successor_context(
 
     if (
         worker == "link"
+        and source_preds
         and not (merged_fields.get("root_id") or decision.get("root_id"))
-        and predecessors
-        and str(predecessors[0].get("worker") or "") in _SOURCE_WORKERS
     ):
         return None, "Could not resolve ROOT from source-worker predecessor for link job."
     return materialized, ""

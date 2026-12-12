@@ -306,7 +306,7 @@ def structural_expand_dual_worker_from_route_targets(
             target_ids=targets,
             defer=True,
             after_job_ids=list(decision.after_job_ids or []) or None,
-            after_affinity_keys=list(decision.after_affinity_keys or [decision.worker]),
+            after_affinity_keys=None,
         ),
     ]
     return decision.model_copy(
