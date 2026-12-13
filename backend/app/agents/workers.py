@@ -1160,7 +1160,7 @@ def project_scope_worker(ctx: ToolContext, text: str, context: dict | None = Non
     _job_checkpoint(context)
     try:
         result = normalize_scope_result(raw_result, payload)
-    except ValueError as exc:
+    except (TypeError, ValueError) as exc:
         return {"reply": str(exc), "graph_write": False, "error": True}
     proposed = result.proposed_introduction.strip()
     if not proposed:
