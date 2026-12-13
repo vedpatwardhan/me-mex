@@ -38,33 +38,6 @@ def _valid_root_id(candidates: dict[str, dict[str, Any]], node_id: str | None) -
     return None
 
 
-def _root_ids_in_target_list(
-    target_ids: list[str] | None,
-    candidates: dict[str, dict[str, Any]],
-) -> list[str]:
-    roots: list[str] = []
-    for raw_id in target_ids or []:
-        node_id = str(raw_id)
-        if candidates.get(node_id, {}).get("node_kind") == "ROOT":
-            roots.append(node_id)
-    return roots
-
-
-def _swap_recover_root_id(
-    decision: WorkerRoute,
-    candidates: dict[str, dict[str, Any]],
-) -> str | None:
-    roots_in_targets = _root_ids_in_target_list(decision.target_ids, candidates)
-    if len(roots_in_targets) == 1:
-        return roots_in_targets[0]
-    explicit = _valid_root_id(candidates, decision.root_id)
-    if explicit:
-        return None
-    if decision.root_id and len(roots_in_targets) == 1:
-        return roots_in_targets[0]
-    return None
-
-
 def _resolve_link_root_id(
     decision: WorkerRoute,
     *,
@@ -88,10 +61,6 @@ def _resolve_link_root_id(
     ]
     if len(selected_roots) == 1:
         return selected_roots[0]
-
-    swap_root = _swap_recover_root_id(decision, candidates)
-    if swap_root:
-        return swap_root
 
     return None
 

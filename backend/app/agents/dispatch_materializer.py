@@ -26,6 +26,11 @@ CLARIFICATION_CODES = {
     "supervisor_source_error": "Supervisor reported a source resolution problem.",
     "task_validation_error": "A dispatch task failed validation.",
     "link_resolution": "Link placement needs a clear ROOT and destination node.",
+    "chain_plan_incomplete": (
+        "Chained work in dispatch_tasks must set defer, after_job_ids, or after_affinity_keys "
+        "on each successor task."
+    ),
+    "supervisor_invoke_failed": "Routing could not be planned for this turn. Please try again.",
 }
 
 
@@ -101,66 +106,30 @@ def _task_to_route(task: DispatchTask) -> WorkerRoute:
     )
 
 
-def _predecessor_affinity_key(
-    route: WorkerRoute,
-    *,
-    custom_fields: dict[str, Any],
-    project_id: str,
-    introduction: str,
-) -> str:
-    from app.agents.job_affinity import affinity_key_for_worker
-
-    return affinity_key_for_worker(
-        route.worker,
-        project_id=project_id or "default",
-        context_json={
-            "custom_fields": custom_fields,
-            "supervisor_decision": route.model_dump(),
-        },
-        introduction=introduction,
-    )
+_CHAIN_SPECIALISTS = frozenset({"gist", "intradoc", "link", "reorg", "retrieval"})
 
 
-def _wire_same_turn_dispatch_chain(
-    routes: list[WorkerRoute],
-    *,
-    custom_fields: dict[str, Any] | None = None,
-    project_id: str = "",
-    introduction: str = "",
-) -> list[WorkerRoute]:
-    """When dispatch_tasks list sequential specialists, chain via defer + affinity."""
-    if len(routes) < 2:
-        return routes
-    fields = custom_fields or {}
-    out: list[WorkerRoute] = []
-    for route in routes:
-        if route.worker == "job_control" or route.intent == "job_control":
-            out.append(route)
+def _parallel_dispatch_pair(prev: DispatchTask, curr: DispatchTask) -> bool:
+    """Independent jobs in one list (different sources) — no ordering blockers."""
+    return bool(prev.source_field and curr.source_field and prev.source_field != curr.source_field)
+
+
+def _validate_dispatch_tasks_chain(tasks: list[DispatchTask]) -> ClarificationDetail | None:
+    """Require explicit blockers on ordered specialist pairs (no auto-wire)."""
+    for index in range(1, len(tasks)):
+        prev, curr = tasks[index - 1], tasks[index]
+        if prev.worker not in _CHAIN_SPECIALISTS or curr.worker not in _CHAIN_SPECIALISTS:
             continue
-        wired = route
-        if out:
-            prev = out[-1]
-            if (
-                prev.worker not in {"job_control", "conversation"}
-                and wired.worker not in {"job_control", "conversation"}
-                and wired.dispatch
-                and not wired.after_job_ids
-            ):
-                keys = list(wired.after_affinity_keys or [])
-                pred_key = _predecessor_affinity_key(
-                    prev,
-                    custom_fields=fields,
-                    project_id=project_id,
-                    introduction=introduction,
-                )
-                if pred_key not in keys:
-                    keys.append(pred_key)
-                updates: dict[str, Any] = {"after_affinity_keys": keys}
-                if not wired.defer:
-                    updates["defer"] = True
-                wired = wired.model_copy(update=updates)
-        out.append(wired)
-    return out
+        if not curr.dispatch:
+            continue
+        if _parallel_dispatch_pair(prev, curr):
+            continue
+        if curr.defer and not curr.after_job_ids and not curr.after_affinity_keys:
+            return ClarificationDetail(code="chain_plan_incomplete")
+        if curr.defer or curr.after_job_ids or curr.after_affinity_keys:
+            continue
+        return ClarificationDetail(code="chain_plan_incomplete")
+    return None
 
 
 def _validate_task(
@@ -207,6 +176,18 @@ def _validate_task(
                 code="job_not_in_queue",
                 detail={"job_id": job_id},
             )
+
+    if (
+        route.worker == "link"
+        and route.intent == "link"
+        and route.dispatch
+        and not route.target_ids
+        and not route.target_id
+    ):
+        return ClarificationDetail(
+            code="link_resolution",
+            detail={"message": "Supervisor plan missing link target_ids."},
+        )
     return None
 
 
@@ -267,7 +248,19 @@ def materialize_dispatches(
     """Validate Supervisor output and emit one WorkerRoute per action."""
     fields = custom_fields or {}
 
+    if decision.source_error and decision.source_error in CLARIFICATION_CODES:
+        return MultiDispatchResult(
+            decisions=[],
+            clarification=ClarificationDetail(
+                code=str(decision.source_error),
+                detail={"message": str(decision.content or "")} if decision.content else {},
+            ),
+        )
+
     if decision.dispatch_tasks:
+        chain_err = _validate_dispatch_tasks_chain(list(decision.dispatch_tasks))
+        if chain_err:
+            return MultiDispatchResult(decisions=[], clarification=chain_err)
         routes: list[WorkerRoute] = []
         for task in decision.dispatch_tasks:
             route = _task_to_route(task)
@@ -290,14 +283,7 @@ def materialize_dispatches(
                 decisions=[],
                 clarification=ClarificationDetail(code="dispatch_tasks_empty"),
             )
-        return MultiDispatchResult(
-            decisions=_wire_same_turn_dispatch_chain(
-                routes,
-                custom_fields=fields,
-                project_id=project_id,
-                introduction=introduction,
-            )
-        )
+        return MultiDispatchResult(decisions=routes)
 
     if decision.fan_out_same_worker and dispatch_allowed and decision.dispatch:
         if decision.worker not in {"gist", "intradoc"}:

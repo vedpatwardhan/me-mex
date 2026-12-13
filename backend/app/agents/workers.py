@@ -12,10 +12,10 @@ from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 from app.agents.context_preprocessor import apply_custom_fields_to_text
 from app.agents.dispatch_materializer import ordered_field_references
-from app.agents.routing_payload import build_structure_session_context, slim_routing_context
+from app.agents.routing_payload import build_structure_session_context
 from app.agents.source_reference import resolve_source_reference
+from app.agents.supervisor_human_payload import supervisor_human_payload
 from app.agents.supervisor_routing_budget import (
-    resolve_link_targets_from_binding_hints,
     routing_binding_hints,
     supervisor_completion_floor,
     supervisor_max_tokens,
@@ -124,15 +124,23 @@ def reconcile_supervisor_source_fields(
 def parse_supervisor_invoke_result(result: Any) -> WorkerRoute:
     if isinstance(result, WorkerRoute):
         return result.model_copy(update={"source_error": None})
-    worker = str(result if isinstance(result, str) else result.worker)
     return WorkerRoute(
-        worker=worker,
-        dispatch=worker not in {"conversation"},
+        worker="conversation",
+        intent="conversation",
+        dispatch=False,
+        source_error="supervisor_invoke_failed",
+        content="I couldn't interpret the routing plan for this turn. Please try again.",
     )
 
 
 def supervisor_route_on_invoke_failure() -> WorkerRoute:
-    return WorkerRoute(worker="conversation", intent="conversation", dispatch=False)
+    return WorkerRoute(
+        worker="conversation",
+        intent="conversation",
+        dispatch=False,
+        source_error="supervisor_invoke_failed",
+        content="Routing is temporarily unavailable. Please try again.",
+    )
 
 
 def build_supervisor_routing_context(
@@ -154,17 +162,27 @@ def build_supervisor_routing_context(
             routing_context["pinned_root_id"] = str(focus)
     hints = routing_binding_hints(routing_context)
     url_field_count = len(hints.get("url_field_rows") or [])
-    planning_contract = {
+    link_target_ids = [
+        str(row["id"]) for row in (hints.get("link_target_rows") or []) if row.get("id")
+    ]
+    planning_contract: dict[str, Any] = {
         "url_field_count": url_field_count,
         "multi_url_requires_dispatch_tasks": url_field_count >= 2,
         "dock_turn": bool(context.get("dock_turn")),
+        "link_target_ids": link_target_ids,
         "dispatch_tasks_chain_examples": [
             "gist source_summary then link with target_ids for named hub",
             "intradoc source_analysis then link to graph target",
             "link then reorg on crowded_hub_rows target_id",
         ],
     }
+    if url_field_count >= 2:
+        planning_contract["required_dispatch_task_count"] = url_field_count
+        planning_contract["url_field_keys"] = [
+            str(row.get("field")) for row in (hints.get("url_field_rows") or []) if row.get("field")
+        ]
     routing_context["planning_contract"] = planning_contract
+    planning_contract["supervisor_max_tokens"] = supervisor_max_tokens(routing_context)
     return routing_context, hints
 
 
@@ -177,14 +195,8 @@ def invoke_supervisor_route(
 ) -> WorkerRoute:
     """Single Supervisor LLM call; no post-LLM plan synthesis."""
     intro = (project.introduction or "").strip()
-    planning_contract = routing_context.get("planning_contract") or {}
     payload = json.dumps(
-        {
-            "text": text,
-            "context": slim_routing_context(routing_context),
-            "routing_binding_hints": routing_binding,
-            "planning_contract": planning_contract,
-        },
+        supervisor_human_payload(text, routing_context, routing_binding),
         ensure_ascii=False,
     )
     try:
@@ -254,7 +266,6 @@ def route_intent(text: str, context: dict, project: Any) -> WorkerRoute:
         text, routing_context, project=project, routing_binding=hints
     )
     decision = apply_protocol_overrides(decision, text=text, fields=fields)
-    decision = resolve_link_targets_from_binding_hints(decision, routing_context)
 
     has_raw_source = bool(str(fields.get("raw_text") or "").strip())
     needs_source = decision.intent in {"source_summary", "source_analysis"} or (
@@ -842,14 +853,6 @@ def link_place_worker(ctx: ToolContext, context: dict) -> dict:
         return {"reply": "Connection note updated.", "graph_write": True, "edge_id": str(edge_id)}
     root_id = fields.get("root_id") or decision.get("root_id")
     if not root_id:
-        selected_roots = [
-            node_id
-            for node_id in (context.get("selected_node_ids") or [])
-            if _is_project_root(ctx.store, str(node_id), ctx.project_id)
-        ]
-        if len(selected_roots) == 1:
-            root_id = selected_roots[0]
-    if not root_id:
         return {
             "reply": "I couldn't identify the source ROOT to connect. Select it or clarify its title.",
             "graph_write": False,
@@ -1155,7 +1158,10 @@ def project_scope_worker(ctx: ToolContext, text: str, context: dict | None = Non
         {"payload": json.dumps(payload, ensure_ascii=False)}
     )
     _job_checkpoint(context)
-    result = normalize_scope_result(raw_result, payload)
+    try:
+        result = normalize_scope_result(raw_result, payload)
+    except ValueError as exc:
+        return {"reply": str(exc), "graph_write": False, "error": True}
     proposed = result.proposed_introduction.strip()
     if not proposed:
         return {

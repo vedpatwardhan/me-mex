@@ -137,10 +137,7 @@ def normalize_scope_result(raw_result: Any, payload: dict[str, Any]) -> ProjectS
     elif isinstance(raw_result, dict):
         result = ProjectScopeResult.model_validate(raw_result)
     else:
-        result = ProjectScopeResult(
-            revision_mode="incremental" if payload.get("baseline_proposal") else "replace",
-            proposed_introduction=str(raw_result or "").strip(),
-        )
+        raise TypeError("Scope model returned an invalid structured result.")
 
     if payload.get("force_scope_rewrite") or not payload.get("baseline_proposal"):
         return result.model_copy(update={"revision_mode": "replace"})

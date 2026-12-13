@@ -61,6 +61,8 @@ def test_dispatch_tasks_link_then_reorg_chains():
                 intent="reorg",
                 dispatch=True,
                 target_id="hub_y",
+                defer=True,
+                after_affinity_keys=["link"],
             ),
         ],
     )
@@ -74,11 +76,10 @@ def test_dispatch_tasks_link_then_reorg_chains():
     assert r.clarification is None
     assert len(r.decisions) == 2
     assert r.decisions[1].defer is True
-    reorg_keys = r.decisions[1].after_affinity_keys or []
-    assert reorg_keys and reorg_keys[0].startswith("link:")
+    assert r.decisions[1].after_affinity_keys == ["link"]
 
 
-def test_dispatch_tasks_sequential_chain_wires_defer():
+def test_dispatch_tasks_sequential_chain_requires_explicit_blockers():
     decision = WorkerRoute(
         worker="conversation",
         intent="conversation",
@@ -97,6 +98,8 @@ def test_dispatch_tasks_sequential_chain_wires_defer():
                 dispatch=True,
                 root_id="root_x",
                 target_ids=["hub_y"],
+                defer=True,
+                after_affinity_keys=["gist"],
             ),
         ],
     )
@@ -109,10 +112,61 @@ def test_dispatch_tasks_sequential_chain_wires_defer():
     )
     assert r.clarification is None
     assert len(r.decisions) == 2
-    assert r.decisions[0].defer is not True
     assert r.decisions[1].defer is True
-    keys = r.decisions[1].after_affinity_keys or []
-    assert keys and keys[0].startswith("gist:")
+    assert r.decisions[1].after_affinity_keys == ["gist"]
+
+
+def test_dispatch_tasks_chain_plan_incomplete_without_blockers():
+    decision = WorkerRoute(
+        worker="conversation",
+        intent="conversation",
+        dispatch=False,
+        multi_action=True,
+        dispatch_tasks=[
+            DispatchTask(
+                worker="gist",
+                intent="source_summary",
+                dispatch=True,
+                source_reference="https://arxiv.org/pdf/2601.00001",
+            ),
+            DispatchTask(
+                worker="link",
+                intent="link",
+                dispatch=True,
+                target_ids=["hub_y"],
+            ),
+        ],
+    )
+    r = materialize_dispatches(
+        decision,
+        effective_text="gist and link",
+        custom_fields={"paper": "https://arxiv.org/pdf/2601.00001"},
+        session_jobs={},
+        dispatch_allowed=True,
+    )
+    assert r.decisions == []
+    assert r.clarification is not None
+    assert r.clarification.code == "chain_plan_incomplete"
+
+
+def test_supervisor_invoke_failed_source_error_clarifies():
+    decision = WorkerRoute(
+        worker="conversation",
+        intent="conversation",
+        dispatch=False,
+        source_error="supervisor_invoke_failed",
+        content="Routing failed.",
+    )
+    r = materialize_dispatches(
+        decision,
+        effective_text="hello",
+        custom_fields={},
+        session_jobs={},
+        dispatch_allowed=True,
+    )
+    assert r.decisions == []
+    assert r.clarification is not None
+    assert r.clarification.code == "supervisor_invoke_failed"
 
 
 def test_dispatch_tasks_mixed_workers():

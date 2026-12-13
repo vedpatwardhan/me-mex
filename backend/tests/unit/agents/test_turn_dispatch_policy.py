@@ -166,8 +166,9 @@ def test_link_explicit_dawn_while_other_gist_unrooted_current_source():
         worker="link",
         intent="link",
         dispatch=True,
+        root_id="root_dawn",
         target_id="genesis_global",
-        target_ids=["root_dawn"],
+        target_ids=["genesis_global"],
     )
     context = {
         "graph_candidates": [

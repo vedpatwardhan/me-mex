@@ -230,11 +230,15 @@ async def astream_conversation_turn(
             "jobs": job_runtime.list_open_jobs(thread_id),
         }
 
-    if decision.source_error == "link_resolution":
+    if decision.source_error in {"link_resolution", "supervisor_invoke_failed"}:
         async for ev in clarify_and_end(
-            error_code="link_resolution",
+            error_code=str(decision.source_error),
             detail={"message": str(decision.content or "")},
-            route="link_clarification",
+            route=(
+                "link_clarification"
+                if decision.source_error == "link_resolution"
+                else "supervisor_invoke_failed"
+            ),
         ):
             yield ev
         return

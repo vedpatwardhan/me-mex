@@ -73,3 +73,12 @@ def test_project_scope_result_mode_fallbacks_and_force_override():
         ).revision_mode
         == "replace"
     )
+
+
+def test_normalize_scope_result_rejects_non_structured_output():
+    try:
+        normalize_scope_result("free text scope only", {"baseline_proposal": ""})
+    except TypeError as exc:
+        assert "invalid structured" in str(exc).casefold()
+    else:
+        raise AssertionError("expected TypeError")

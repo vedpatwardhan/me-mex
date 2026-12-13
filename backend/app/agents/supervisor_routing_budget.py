@@ -6,7 +6,7 @@ from typing import Any
 
 from app.agents.dispatch_materializer import ordered_field_references
 from app.config import settings
-from app.llm.schemas import DispatchTask, WorkerRoute
+from app.llm.schemas import WorkerRoute
 
 _SOURCE_WORKERS = frozenset({"gist", "intradoc", "link", "reorg", "retrieval"})
 
@@ -57,12 +57,32 @@ def routing_binding_hints(context: dict[str, Any] | None) -> dict[str, Any]:
                     "blocked_by_job_ids": list(job.get("blocked_by_job_ids") or []),
                 }
             )
+    singular_active_jobs: list[dict[str, str]] = []
+    by_worker: dict[str, list[str]] = {}
+    for job in session.get("active_jobs") or []:
+        worker = str(job.get("worker") or "")
+        job_id = job.get("job_id")
+        if worker and job_id:
+            by_worker.setdefault(worker, []).append(str(job_id))
+    for worker, job_ids in by_worker.items():
+        if len(job_ids) == 1:
+            singular_active_jobs.append({"worker": worker, "job_id": job_ids[0]})
+    memory = (context or {}).get("routing_memory") or {}
+    preferred_link_root_id: str | None = None
+    current_source = memory.get("current_source") or {}
+    if current_source.get("root_id"):
+        preferred_link_root_id = str(current_source["root_id"])
+    focus = memory.get("focus_root") or {}
+    if focus.get("id"):
+        preferred_link_root_id = str(focus["id"])
     return {
         "url_field_rows": url_field_rows,
         "job_rows": job_rows,
         "pending_job_rows": pending_rows,
         "crowded_hub_rows": crowded,
         "link_target_rows": link_target_rows,
+        "singular_active_jobs": singular_active_jobs,
+        "preferred_link_root_id": preferred_link_root_id,
     }
 
 
@@ -119,7 +139,7 @@ def supervisor_completion_floor() -> int:
 
 
 def supervisor_completion_cap() -> int:
-    return int(getattr(settings, "SUPERVISOR_COMPLETION_MAX_TOKENS", 2048) or 2048)
+    return int(getattr(settings, "SUPERVISOR_COMPLETION_MAX_TOKENS", 3072) or 3072)
 
 
 def supervisor_max_tokens(context: dict[str, Any] | None) -> int:
@@ -127,54 +147,31 @@ def supervisor_max_tokens(context: dict[str, Any] | None) -> int:
     job_count = _active_job_count(context)
     session = (context or {}).get("session_state") or {}
     pending_count = len(session.get("pending_jobs") or [])
+    graph_targets = len((context or {}).get("graph_candidates") or [])
     scale = max(
-        url_count, job_count, pending_count, len((context or {}).get("custom_fields") or {})
+        url_count,
+        job_count,
+        pending_count,
+        len((context or {}).get("custom_fields") or {}),
+        graph_targets,
     )
-    if (context or {}).get("dock_turn"):
+    dock_turn = bool((context or {}).get("dock_turn"))
+    if dock_turn:
         scale = max(scale, 2)
-    if scale < 2:
-        floor = supervisor_completion_floor()
-        if (context or {}).get("dock_turn"):
-            return max(floor, 1280)
-        return floor
-    scaled = min(supervisor_completion_cap(), max(768, 192 * scale))
+    cap = supervisor_completion_cap()
     floor = supervisor_completion_floor()
+    if dock_turn:
+        floor = max(floor, 1408)
     if scale >= 2:
-        floor = max(floor, 1024)
-    if scale >= 3:
         floor = max(floor, 1280)
-    return min(supervisor_completion_cap(), max(scaled, floor))
-
-
-def resolve_link_targets_from_binding_hints(
-    decision: WorkerRoute,
-    context: dict[str, Any] | None,
-) -> WorkerRoute:
-    """Fill missing link target_ids from routing_binding_hints when exactly one hub exists."""
-    hints = routing_binding_hints(context)
-    rows = hints.get("link_target_rows") or []
-    if len(rows) != 1:
-        return decision
-    hub_id = str(rows[0]["id"])
-
-    def _patch_task(task: DispatchTask) -> DispatchTask:
-        if task.worker != "link" or task.intent != "link" or task.target_ids:
-            return task
-        return task.model_copy(update={"target_ids": [hub_id]})
-
-    if decision.dispatch_tasks:
-        tasks = [_patch_task(t) for t in decision.dispatch_tasks]
-        return decision.model_copy(update={"dispatch_tasks": tasks})
-
-    if (
-        decision.worker == "link"
-        and decision.intent == "link"
-        and decision.dispatch
-        and not decision.target_ids
-        and not decision.target_id
-    ):
-        return decision.model_copy(update={"target_ids": [hub_id]})
-    return decision
+    if scale >= 3:
+        floor = max(floor, 1760)
+    if job_count + pending_count >= 1 and url_count >= 1:
+        floor = max(floor, 1408)
+    if scale < 2 and not dock_turn:
+        return max(floor, min(cap, floor))
+    scaled = min(cap, max(768, 256 * scale))
+    return min(cap, max(scaled, floor))
 
 
 def should_append_supervisor_reply(decision: WorkerRoute, *, had_executable_tasks: bool) -> bool:

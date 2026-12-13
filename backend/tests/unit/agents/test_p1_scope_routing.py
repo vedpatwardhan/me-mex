@@ -3,66 +3,28 @@ from app.llm.schemas import WorkerRoute
 from app.models import Project
 
 
-def test_shorter_scope_onboarding_routes_scope_worker():
+def test_empty_scope_blocks_gist_write_worker():
     project = Project(_id="p", name="n", introduction="")
     decision, worker, scope_blocked = apply_p1_scope_routing(
-        WorkerRoute(worker="conversation", intent="conversation", dispatch=False),
+        WorkerRoute(worker="gist", intent="source_summary", dispatch=True),
         introduction=project.introduction,
-        effective_text="Robotics manipulation and sim-to-real for warehouse picking.",
+        effective_text="Summarize this paper.",
         context_json={},
     )
     assert worker == "project_scope"
+    assert decision.worker == "project_scope"
     assert decision.dispatch is True
     assert scope_blocked is False
 
 
-def test_scope_done_next_steps_stays_conversation():
+def test_committed_scope_does_not_override_conversation_route():
     project = Project(_id="p", name="n", introduction="Robotics manipulation baseline.")
-    decision, worker, _ = apply_p1_scope_routing(
+    decision, worker, scope_blocked = apply_p1_scope_routing(
         WorkerRoute(worker="conversation", intent="conversation", dispatch=False),
         introduction=project.introduction,
         effective_text="The project scope is done; what is next?",
         context_json={},
     )
     assert worker == "conversation"
-    assert decision.dispatch is False
-
-
-def test_scope_revision_routes_project_scope_worker():
-    project = Project(_id="p", name="n", introduction="Robotics manipulation baseline.")
-    decision, worker, _ = apply_p1_scope_routing(
-        WorkerRoute(worker="conversation", intent="conversation", dispatch=False),
-        introduction=project.introduction,
-        effective_text="Start over — this project is computational biology, not robotics.",
-        context_json={},
-    )
-    assert worker == "project_scope"
-    assert decision.dispatch is True
-
-
-def test_scoped_retrieval_question_routes_retrieval():
-    project = Project(_id="p", name="n", introduction="Robotics manipulation scope.")
-    decision, worker, scope_blocked = apply_p1_scope_routing(
-        WorkerRoute(worker="conversation", intent="conversation", dispatch=False),
-        introduction=project.introduction,
-        effective_text="What relates to grasping?",
-        context_json={},
-    )
-    assert worker == "retrieval"
-    assert decision.dispatch is True
-    assert scope_blocked is False
-
-
-def test_substantive_empty_project_routes_scope_worker():
-    project = Project(_id="p", name="n", introduction="")
-    decision, worker, scope_blocked = apply_p1_scope_routing(
-        WorkerRoute(worker="conversation", intent="conversation", dispatch=False),
-        introduction=project.introduction,
-        effective_text=(
-            "My project studies recursive self-improvement in AI, including systems and infrastructure."
-        ),
-        context_json={},
-    )
-    assert worker == "project_scope"
-    assert decision.dispatch is True
+    assert decision.worker == "conversation"
     assert scope_blocked is False

@@ -94,7 +94,11 @@ def _concepts_from_consolidated(
 
 def _supervisor_system_prompt(inp: dict) -> str:
     scope = inp.get("project_scope") or ""
-    core = load_prompt("worker_route_core", project_scope=scope)
+    core = (
+        load_prompt("worker_route_compact")
+        + "\n\n"
+        + load_prompt("worker_route_core", project_scope=scope)
+    )
     try:
         payload = json.loads(inp.get("payload") or "{}")
     except json.JSONDecodeError:
@@ -112,6 +116,31 @@ def _supervisor_system_prompt(inp: dict) -> str:
         or open_jobs >= 1
     ):
         core = core + "\n\n" + load_prompt("worker_route_multi")
+    link_ids = contract.get("link_target_ids") or []
+    if link_ids:
+        core += "\n\n**Link destinations (copy ids exactly into link `target_ids`):** " + ", ".join(
+            link_ids
+        )
+    required = contract.get("required_dispatch_task_count")
+    if required:
+        keys = contract.get("url_field_keys") or []
+        key_hint = f" Fields: {', '.join(keys)}." if keys else ""
+        core += (
+            f"\n\n**Multi-source plan:** emit exactly {required} `dispatch_tasks` rows; "
+            f"`reply` must be null.{key_hint}"
+        )
+    hints = payload.get("routing_binding_hints") or {}
+    pref_root = hints.get("preferred_link_root_id")
+    if pref_root:
+        core += (
+            f"\n\n**Current paper ROOT for link (`root_id`):** `{pref_root}` "
+            "(when the user says “it” / “this paper” and names a hub)."
+        )
+    singular = hints.get("singular_active_jobs") or []
+    if singular:
+        core += "\n\n**Single active jobs (job_control `target_id`):** " + ", ".join(
+            f"{r.get('worker')}={r.get('job_id')}" for r in singular
+        )
     return core
 
 

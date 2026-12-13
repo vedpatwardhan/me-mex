@@ -1,10 +1,7 @@
 """Live Supervisor output before materializer (no structural plan synthesis)."""
 
 import pytest
-from app.agents.supervisor_routing_budget import (
-    plan_incomplete,
-    resolve_link_targets_from_binding_hints,
-)
+from app.agents.supervisor_routing_budget import plan_incomplete
 from app.agents.workers import (
     apply_protocol_overrides,
     build_supervisor_routing_context,
@@ -58,7 +55,6 @@ def _supervisor_decision(
     )
     decision = apply_protocol_overrides(decision, text=utterance, fields=fields)
     decision = reconcile_supervisor_source_fields(decision, text=utterance, fields=fields)
-    decision = resolve_link_targets_from_binding_hints(decision, routing_context)
     assert not plan_incomplete(decision, routing_context), decision.model_dump()
     return decision.model_dump()
 
@@ -74,6 +70,7 @@ def _assert_gist_genesis_chain(raw: dict, *, source_substr: str) -> None:
     link = link_rows[0]
     assert link.get("defer") is True
     assert "genesis_global" in (link.get("target_ids") or [])
+    assert link.get("after_job_ids") or link.get("after_affinity_keys")
     after = link.get("after_job_ids") or []
     assert not after or all(isinstance(j, str) for j in after), (
         "link must not borrow unrelated open job ids without explicit user request"
