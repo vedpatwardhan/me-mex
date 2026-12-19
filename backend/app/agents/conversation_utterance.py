@@ -57,7 +57,6 @@ def conversation_prompt_inputs(
             "active_jobs",
             "recent_jobs",
             "pending_approval_count",
-            "scope_proposal_preview",
             "current_source",
         )
         if briefing.get(key) not in (None, [], "")

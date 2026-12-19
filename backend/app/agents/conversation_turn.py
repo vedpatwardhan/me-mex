@@ -31,7 +31,7 @@ from app.agents.session_plane import (
     build_routing_memory,
     build_session_briefing,
     merge_persisted_custom_fields,
-    persisted_url_fields_for_checkpoint,
+    persisted_custom_fields_for_checkpoint,
     record_routing_source,
 )
 from app.agents.source_reference import resolve_source_reference
@@ -268,7 +268,7 @@ async def astream_conversation_turn(
             turn_id,
             user_text=effective_text,
             assistant_text=reply,
-            persisted_custom_fields=persisted_url_fields_for_checkpoint(merged_fields),
+            persisted_custom_fields=persisted_custom_fields_for_checkpoint(merged_fields),
         )
         yield {
             "type": "turn_end",
@@ -757,7 +757,7 @@ async def astream_conversation_turn(
         turn_id,
         user_text=effective_text,
         assistant_text=reply,
-        persisted_custom_fields=persisted_url_fields_for_checkpoint(fields),
+        persisted_custom_fields=persisted_custom_fields_for_checkpoint(fields),
     )
 
     jobs = job_runtime.list_open_jobs(thread_id)

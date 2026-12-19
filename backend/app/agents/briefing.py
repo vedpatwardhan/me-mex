@@ -40,7 +40,6 @@ class SessionBriefing(TypedDict, total=False):
     pending_approval_count: int
     scope_committed: bool
     completed_worker_results: list[dict[str, str]]
-    scope_proposal_preview: str
     worker_result_snippet: str
     recommendation_cards: list[RecommendationCard]
     proactive_script: str

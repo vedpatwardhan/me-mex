@@ -104,7 +104,15 @@ def _routing_snapshot(state: dict[str, Any]) -> dict[str, Any]:
 
 
 def begin_turn_journal(thread_id: str, turn_id: str) -> dict[str, Any]:
-    """Start a pending turn: baseline snapshot and empty effect list.
+    """Open bookkeeping for the **current** turn only (``pending_turn``).
+
+    This is a per-turn ledger for abort, commit, revert, and effect recording—not
+    rolling conversation history. Prior dialogue lives in checkpoint ``transcript``
+    (see ``session_plane.append_transcript_turn``); Supervisor short context is
+    ``build_routing_memory``.
+
+    Initializes ``baseline`` (routing snapshot before this turn), empty
+    ``effects``, and placeholders for this turn's user/assistant text.
 
     Args:
         thread_id: Session thread to update in the checkpoint store.
@@ -220,7 +228,7 @@ def commit_turn_journal(
         turn_id: Turn being committed.
         user_text: Final user utterance (may override pending snapshot).
         assistant_text: Streamed assistant reply text.
-        persisted_custom_fields: Optional URL fields to persist on checkpoint.
+        persisted_custom_fields: Custom fields to persist on checkpoint (merged map).
     """
     with _checkpoint_lock:
         state = _checkpoint.load(thread_id) or {}

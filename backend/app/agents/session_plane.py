@@ -16,7 +16,6 @@ from app.agents.conversation_utterance import (
     build_conversation_turn,
     invoke_conversation_utterance,
 )
-from app.agents.scope_proposal import load_scope_proposal
 from app.agents.session_events import publish_session_event
 from app.agents.workflow_agent import run_workflow_agent
 from app.db import ToolContext, get_store
@@ -55,34 +54,30 @@ def merge_persisted_custom_fields(
     thread_id: str,
     incoming: dict[str, Any] | None,
 ) -> dict[str, Any]:
-    """Merge stored URL fields with incoming; persistence happens on turn commit."""
-    from app.agents.source_reference import _references_in
-
+    """Merge checkpoint-stored custom fields with this turn's incoming map."""
     with _checkpoint_lock:
         state = _checkpoint.load(thread_id) or {}
     stored = dict(state.get("persisted_custom_fields") or {})
     inc = dict(incoming or {})
     merged = {**stored, **inc}
-    for name, value in inc.items():
-        if value is None or value == "":
+    for name, value in list(merged.items()):
+        if name == "raw_text" or value is None or value == "":
             merged.pop(name, None)
-    url_fields = {
-        name: value
-        for name, value in merged.items()
-        if name != "raw_text" and value is not None and _references_in(str(value))
+    return merged
+
+
+def persisted_custom_fields_for_checkpoint(fields: dict[str, Any] | None) -> dict[str, Any]:
+    """Normalize custom fields written to ``persisted_custom_fields`` on turn commit."""
+    return {
+        str(name): str(value)[:2000]
+        for name, value in (fields or {}).items()
+        if name != "raw_text" and value is not None and str(value).strip() != ""
     }
-    return {**url_fields, **{k: v for k, v in inc.items() if k not in url_fields}}
 
 
 def persisted_url_fields_for_checkpoint(fields: dict[str, Any] | None) -> dict[str, Any]:
-    """Extract URL-like custom fields suitable for long-lived checkpoint persistence."""
-    from app.agents.source_reference import _references_in
-
-    return {
-        name: value
-        for name, value in (fields or {}).items()
-        if name != "raw_text" and value is not None and _references_in(str(value))
-    }
+    """Alias for ``persisted_custom_fields_for_checkpoint`` (all fields persist, not URLs only)."""
+    return persisted_custom_fields_for_checkpoint(fields)
 
 
 def build_routing_memory(thread_id: str) -> dict[str, Any]:
@@ -613,8 +608,6 @@ def build_session_briefing(
 
     scope = (project.introduction or "")[:500]
     complete = project_scope_complete(project.introduction)
-    draft = load_scope_proposal(thread_id)
-    proposal_preview = str(draft.get("proposed_introduction") or "")[:400]
     show_worker_snippet = include_worker_result or complete
     worker_snippet = ""
     if show_worker_snippet:
@@ -658,7 +651,6 @@ def build_session_briefing(
         "pending_approval_count": pending_count,
         "scope_committed": complete,
         "completed_worker_results": list(reversed(completed_worker_results)),
-        "scope_proposal_preview": proposal_preview if not complete else "",
         "worker_result_snippet": worker_snippet,
         "recommendation_cards": list(ckpt.get("recommendation_cards") or []),
         "proactive_script": str(ckpt.get("proactive_script") or ""),
