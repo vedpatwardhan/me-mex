@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Callable
 from functools import wraps
-from typing import Callable, TypeVar
+from typing import TypeVar
 
 logger = logging.getLogger("memex.v2.tools")
 F = TypeVar("F", bound=Callable)

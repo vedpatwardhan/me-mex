@@ -14,6 +14,7 @@ def predecessor_unblocks_successors(job: dict[str, Any]) -> bool:
 
 
 def predecessor_failed(job: dict[str, Any]) -> bool:
+    """Return True when a predecessor finished in a state that blocks chained successors."""
     return str(job.get("status") or "") in _FAILED_PREDECESSOR_STATUSES
 
 
@@ -21,6 +22,11 @@ def all_predecessors_satisfied(
     blocked_by: list[str],
     job_by_id: dict[str, dict[str, Any]],
 ) -> tuple[bool, str]:
+    """Check whether every listed predecessor job exists and completed successfully.
+
+    Returns:
+        Tuple of (satisfied, human-readable reason when not satisfied).
+    """
     if not blocked_by:
         return True, ""
     for pid in blocked_by:
@@ -45,6 +51,7 @@ def would_create_cycle(
         return False
 
     def depends_on(job_id: str, target: str, visiting: set[str]) -> bool:
+        """DFS helper: True if ``job_id`` transitively depends on ``target``."""
         if job_id == target:
             return True
         if job_id in visiting:
@@ -71,6 +78,7 @@ def _pending_route_source_url(
     merged_fields: dict[str, Any],
     decision: dict[str, Any],
 ) -> str:
+    """Resolve the URL implied by a pending link job's fields and supervisor decision."""
     from app.agents.source_reference import resolve_source_reference
 
     resolved = resolve_source_reference(
@@ -87,6 +95,7 @@ def _pick_source_predecessor(
     *,
     pending_url: str,
 ) -> dict[str, Any] | None:
+    """Choose the gist/intradoc predecessor whose output best matches ``pending_url``."""
     if not predecessors:
         return None
     if pending_url:
@@ -107,6 +116,7 @@ def _pick_source_predecessor(
 
 
 def _root_id_from_source_worker_output(output: dict[str, Any]) -> str | None:
+    """Extract committed ROOT id from nested gist/intradoc worker output shapes."""
     result = output.get("result")
     if isinstance(result, dict):
         if result.get("root_id"):

@@ -1,3 +1,5 @@
+"""FastAPI application entrypoint for the Me-Mex backend graph and agent engine."""
+
 from app.services.app_logging import configure_memex_logging
 
 configure_memex_logging()
@@ -21,4 +23,9 @@ app.include_router(api_router)
 
 @app.get("/")
 def read_root():
+    """Expose a minimal GET / health payload for uptime probes and local dev checks.
+
+    Returns:
+        dict: ``status`` (online) and ``system`` (Me-Mex Engine identifier).
+    """
     return {"status": "online", "system": "Me-Mex Engine"}

@@ -69,6 +69,8 @@ class DispatchTask(BaseModel):
 
 
 class WorkerRoute(BaseModel):
+    """Structured Supervisor routing decision for one user turn."""
+
     worker: WorkerName
     intent: WorkerIntent
     dispatch: bool
@@ -91,27 +93,37 @@ class WorkerRoute(BaseModel):
 
 
 class ProjectScopeResult(BaseModel):
+    """Proposed project introduction after scope worker LLM pass."""
+
     revision_mode: ScopeRevisionMode
     proposed_introduction: str
 
 
 class PassageConcept(BaseModel):
+    """One concept extracted from a single passage chunk."""
+
     idx: int
     title: str
     description: str
 
 
 class PassageExtractResult(BaseModel):
+    """Map-step output: concepts from one intra-doc passage."""
+
     concepts: list[PassageConcept] = Field(default_factory=list)
 
 
 class CanonicalConcept(BaseModel):
+    """Merged concept with provenance passage indices."""
+
     title: str
     description: str
     passage_indices: list[int] = Field(default_factory=list)
 
 
 class ConsolidateResult(BaseModel):
+    """Reduce-step output: doc metadata and deduplicated concepts."""
+
     doc_description: str = ""
     doc_type: str = "paper"
     concepts: list[CanonicalConcept] = Field(default_factory=list)
@@ -129,6 +141,8 @@ DocumentSectionRole = Literal[
 
 
 class DocumentSection(BaseModel):
+    """Materialized span with gist/intradoc inclusion flags."""
+
     id: str
     title: str
     start_char: int
@@ -139,32 +153,44 @@ class DocumentSection(BaseModel):
 
 
 class SectionRoleEntry(BaseModel):
+    """Semantic role label for one outline candidate id."""
+
     id: str
     role: DocumentSectionRole = "other"
 
 
 class DocumentSectionSelection(BaseModel):
+    """LLM-picked section ids and roles before span materialization."""
+
     selected_section_ids: list[str] = Field(default_factory=list)
     section_roles: list[SectionRoleEntry] = Field(default_factory=list)
 
 
 class DocumentStructureResult(BaseModel):
+    """Validated section list stored in structure cache."""
+
     sections: list[DocumentSection] = Field(default_factory=list)
 
 
 class IntradocManifestConcept(BaseModel):
+    """Manifest row: concept id, title, and backing section ids."""
+
     concept_id: str
     title: str
     section_ids: list[str] = Field(default_factory=list)
 
 
 class IntradocManifestResult(BaseModel):
+    """Manifest v2 step: doc summary and concept outline per section."""
+
     doc_description: str = ""
     doc_type: str = "paper"
     concepts: list[IntradocManifestConcept] = Field(default_factory=list)
 
 
 class IntradocHydrateResult(BaseModel):
+    """Hydrate v2 step: full title and description for one manifest concept."""
+
     concept_id: str
     title: str
     description: str

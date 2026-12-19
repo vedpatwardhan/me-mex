@@ -1,3 +1,5 @@
+"""Deterministic intra-doc staging bundles and CONCEPT_I commit."""
+
 from __future__ import annotations
 
 import hashlib
@@ -9,6 +11,7 @@ from app.services.timing import timed_tool
 
 
 def _staging_key(root_id: str | None, url: str | None) -> str:
+    """Stable Mongo key for a staging bundle by root id or pending URL hash."""
     if root_id:
         return f"staging_root_{root_id}"
     return f"staging_url_{hashlib.sha256((url or '').encode()).hexdigest()[:16]}"
@@ -27,6 +30,7 @@ def upsert_staging_bundle(
     doc_type: str = "paper",
     content_hash: str = "",
 ) -> dict:
+    """Replace or insert a ``StagingBundle`` keyed by root or URL."""
     bundle = StagingBundle(
         root_id=root_id,
         pending_url=pending_url,
@@ -59,6 +63,7 @@ def edit_staging_concept(
     description: str | None = None,
     dropped: bool | None = None,
 ) -> dict:
+    """Patch one staged concept's title, description, or dropped flag."""
     bundle = ctx.store.get_staging(staging_key)
     for c in bundle.concepts:
         if c.concept_id == concept_id:
@@ -82,6 +87,7 @@ def commit_intra_doc_graph(
     staging_key: str,
     root_id: str,
 ) -> dict:
+    """Materialize passages and immutable CONCEPT_I nodes under a ROOT."""
     bundle = ctx.store.get_staging(staging_key)
     root = ctx.store.get_node(root_id)
     if root.node_kind != NodeKind.ROOT:
@@ -144,6 +150,7 @@ def commit_intra_doc_graph(
 
 
 def enqueue_staging_approval(ctx: ToolContext, staging_key: str) -> str:
+    """Dock a pending approval for reviewing intra-doc staging."""
     from app.tools.dock import enqueue_pending_approval
 
     return enqueue_pending_approval(

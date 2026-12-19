@@ -1,3 +1,5 @@
+"""Deterministic graph edits: reorg proposals, edges, and mutable nodes."""
+
 from __future__ import annotations
 
 from typing import Any
@@ -9,6 +11,7 @@ from app.services.timing import timed_tool
 
 @timed_tool
 def write_reorg_proposal(ctx: ToolContext, *, proposal: dict[str, Any]) -> dict:
+    """Persist a before/after reorg plan document in Mongo."""
     key = new_id("reorg_prop")
     ctx.store._db.reorg_proposals.replace_one(
         {"_id": key},
@@ -20,6 +23,7 @@ def write_reorg_proposal(ctx: ToolContext, *, proposal: dict[str, Any]) -> dict:
 
 @timed_tool
 def preview_reorg_diff(ctx: ToolContext, *, proposal_id: str) -> dict:
+    """Return stored before/after snapshots for a proposal id."""
     doc = ctx.store._db.reorg_proposals.find_one({"_id": proposal_id})
     if not doc:
         raise ValueError("proposal not found")
@@ -32,6 +36,7 @@ def preview_reorg_diff(ctx: ToolContext, *, proposal_id: str) -> dict:
 
 @timed_tool
 def apply_reorg_plan(ctx: ToolContext, *, proposal_id: str) -> dict:
+    """Execute ``moves`` from a proposal via ``relocate_under_parent``."""
     doc = ctx.store._db.reorg_proposals.find_one({"_id": proposal_id})
     if not doc:
         raise ValueError("proposal not found")
@@ -42,6 +47,7 @@ def apply_reorg_plan(ctx: ToolContext, *, proposal_id: str) -> dict:
 
 
 def split_section(ctx: ToolContext, *, hub_id: str, new_hub_title: str) -> dict:
+    """Add a child CONCEPT_M hub linked from an existing mutable hub."""
     ctx.store.assert_mutable(hub_id)
     new_id_hub = new_id("hub")
     from app.models import Node
@@ -66,6 +72,7 @@ def split_section(ctx: ToolContext, *, hub_id: str, new_hub_title: str) -> dict:
 
 
 def merge_mutable_nodes(ctx: ToolContext, *, source_id: str, target_id: str) -> dict:
+    """Rewire source neighbors to target, then delete the source node."""
     ctx.store.assert_mutable(source_id)
     ctx.store.assert_mutable(target_id)
     for nid in ctx.store.neighbors(source_id):
@@ -78,6 +85,7 @@ def merge_mutable_nodes(ctx: ToolContext, *, source_id: str, target_id: str) -> 
 
 
 def relocate_under_parent(ctx: ToolContext, *, node_id: str, new_parent_id: str) -> dict:
+    """Add a parent→child edge without removing existing edges."""
     ctx.store.assert_mutable(node_id)
     eid = new_id("edge")
     ctx.store.add_edge(
@@ -92,6 +100,7 @@ def relocate_under_parent(ctx: ToolContext, *, node_id: str, new_parent_id: str)
 
 
 def add_edge(ctx: ToolContext, *, source_id: str, target_id: str, note: str = "") -> dict:
+    """Insert a directed edge between two nodes."""
     eid = new_id("edge")
     ctx.store.add_edge(
         Edge(
@@ -106,11 +115,13 @@ def add_edge(ctx: ToolContext, *, source_id: str, target_id: str, note: str = ""
 
 
 def remove_edge(ctx: ToolContext, *, edge_id: str) -> dict:
+    """Delete an edge by id."""
     ctx.store.remove_edge(edge_id)
     return {"edge_id": edge_id}
 
 
 def update_edge_note(ctx: ToolContext, *, edge_id: str, note: str) -> dict:
+    """Update the note/description fields on an edge document."""
     doc = ctx.store._db.edges.find_one({"_id": edge_id})
     if not doc:
         raise ValueError("edge not found")
@@ -125,6 +136,7 @@ def edit_mutable_node(
     title: str | None = None,
     description: str | None = None,
 ) -> dict:
+    """Patch title and/or description on a mutable node."""
     node = ctx.store.assert_mutable(node_id)
     if title is not None:
         node.title = title
@@ -135,10 +147,12 @@ def edit_mutable_node(
 
 
 def rename_node(ctx: ToolContext, *, node_id: str, title: str) -> dict:
+    """Convenience wrapper around ``edit_mutable_node`` for title only."""
     return edit_mutable_node(ctx, node_id=node_id, title=title)
 
 
 def set_todo_status(ctx: ToolContext, *, node_id: str, status: str) -> dict:
+    """Set ``metadata.status`` on a TODO node."""
     node = ctx.store.get_node(node_id)
     if node.node_kind != NodeKind.TODO:
         raise ValueError("not a TODO")
@@ -148,11 +162,13 @@ def set_todo_status(ctx: ToolContext, *, node_id: str, status: str) -> dict:
 
 
 def delete_node(ctx: ToolContext, *, node_id: str) -> dict:
+    """Delete a node and its incident edges (immutable nodes raise)."""
     ctx.store.delete_node(node_id)
     return {"node_id": node_id}
 
 
 def archive_node(ctx: ToolContext, *, node_id: str) -> dict:
+    """Mark a node ``metadata.archived`` without deleting it."""
     node = ctx.store.get_node(node_id)
     node.metadata["archived"] = True
     ctx.store.upsert_node(node)

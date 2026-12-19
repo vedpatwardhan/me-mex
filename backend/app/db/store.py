@@ -28,22 +28,29 @@ MUTABLE_KINDS = {NodeKind.CONCEPT_M, NodeKind.INSIGHT, NodeKind.NOTE, NodeKind.T
 
 @dataclass
 class ToolContext:
+    """Project/thread scope and ``Store`` handle for deterministic tools."""
+
     project_id: str
     thread_id: str = "default"
     store: Store = None  # type: ignore[assignment]
 
 
 class Store:
+    """Mongo persistence for projects, graph, passages, staging, and dock."""
+
     def __init__(self, db_name: str | None = None):
+        """Open a Mongo client; default database from settings."""
         self._client = MongoClient(settings.MONGO_URI, serverSelectionTimeoutMS=2000)
         self._db = self._client[db_name or settings.DB_NAME]
 
     def close(self) -> None:
+        """Close the underlying Mongo client."""
         self._client.close()
 
     # --- projects ---
 
     def create_project(self, name: str, project_id: str | None = None) -> Project:
+        """Insert project row and genesis CONCEPT_M hub node."""
         pid = project_id or new_id("proj")
         genesis_id = f"genesis_{pid}"
         project = Project(
@@ -79,6 +86,7 @@ class Store:
             )
 
     def get_project(self, project_id: str) -> Project:
+        """Load project by id or raise ``NotFoundError``."""
         doc = self._db.projects.find_one({"_id": project_id})
         if not doc:
             raise NotFoundError(project_id)
@@ -91,9 +99,11 @@ class Store:
         )
 
     def list_projects(self) -> list[dict[str, Any]]:
+        """Return raw project documents sorted by creation time."""
         return list(self._db.projects.find().sort("created_at", 1))
 
     def update_project_scope(self, project_id: str, introduction: str) -> None:
+        """Set project introduction and mirror text on genesis node."""
         self._db.projects.update_one(
             {"_id": project_id},
             {"$set": {"introduction": introduction, "description": introduction}},
@@ -107,17 +117,20 @@ class Store:
     # --- nodes ---
 
     def get_node(self, node_id: str) -> Node:
+        """Fetch one node as ``Node`` or raise ``NotFoundError``."""
         doc = self._db.nodes.find_one({"_id": node_id})
         if not doc:
             raise NotFoundError(node_id)
         return Node.from_mongo(doc)
 
     def upsert_node(self, node: Node) -> None:
+        """Replace or insert a node document with ``project_ids`` index field."""
         doc = node.to_mongo()
         doc["project_ids"] = [node.project_id]
         self._db.nodes.replace_one({"_id": node.id}, doc, upsert=True)
 
     def delete_node(self, node_id: str, *, force: bool = False) -> None:
+        """Remove node and incident edges; immutable nodes require ``force``."""
         node = self.get_node(node_id)
         if not force and self._is_immutable(node):
             raise ImmutableNodeViolation(f"Cannot delete {node_id}")
@@ -125,6 +138,7 @@ class Store:
         self._db.edges.delete_many({"$or": [{"source_id": node_id}, {"target_id": node_id}]})
 
     def list_nodes(self, project_id: str, kinds: list[NodeKind] | None = None) -> list[Node]:
+        """List nodes in project, optionally filtered by ``NodeKind``."""
         query: dict[str, Any] = {"project_ids": project_id}
         docs = self._db.nodes.find(query)
         nodes = [Node.from_mongo(d) for d in docs]
@@ -133,6 +147,7 @@ class Store:
         return nodes
 
     def _is_immutable(self, node: Node) -> bool:
+        """True for ROOT, CONCEPT_I, or nodes with ``metadata.immutable``."""
         if node.node_kind == NodeKind.ROOT:
             return True
         if node.node_kind == NodeKind.CONCEPT_I:
@@ -140,6 +155,7 @@ class Store:
         return bool(node.metadata.get("immutable"))
 
     def assert_mutable(self, node_id: str) -> Node:
+        """Return node or raise ``ImmutableNodeViolation``."""
         node = self.get_node(node_id)
         if self._is_immutable(node):
             raise ImmutableNodeViolation(node_id)
@@ -148,12 +164,15 @@ class Store:
     # --- edges ---
 
     def add_edge(self, edge: Edge) -> None:
+        """Upsert an edge document by id."""
         self._db.edges.replace_one({"_id": edge.id}, edge.to_mongo(), upsert=True)
 
     def remove_edge(self, edge_id: str) -> None:
+        """Delete edge by primary key."""
         self._db.edges.delete_one({"_id": edge_id})
 
     def list_edges(self, project_id: str) -> list[Edge]:
+        """All edges tagged with ``project_ids`` containing ``project_id``."""
         out: list[Edge] = []
         for doc in self._db.edges.find({"project_ids": project_id}):
             out.append(
@@ -169,6 +188,7 @@ class Store:
         return out
 
     def find_edge(self, source_id: str, target_id: str) -> Edge | None:
+        """Find an undirected edge between two node ids, if any."""
         doc = self._db.edges.find_one(
             {
                 "$or": [
@@ -188,6 +208,7 @@ class Store:
         )
 
     def neighbors(self, node_id: str) -> list[str]:
+        """Adjacent node ids across all incident edges."""
         ids: set[str] = set()
         for doc in self._db.edges.find({"$or": [{"source_id": node_id}, {"target_id": node_id}]}):
             other = doc["target_id"] if doc["source_id"] == node_id else doc["source_id"]
@@ -195,11 +216,13 @@ class Store:
         return list(ids)
 
     def degree(self, node_id: str) -> int:
+        """Count of neighbor nodes for ``node_id``."""
         return len(self.neighbors(node_id))
 
     # --- passages ---
 
     def upsert_passage(self, passage_id: str, doc_id: str, text: str, index: int = 0) -> None:
+        """Store passage text linked to a document/root id."""
         self._db.passages.replace_one(
             {"_id": passage_id},
             {
@@ -213,11 +236,13 @@ class Store:
         )
 
     def get_passages(self, passage_ids: list[str]) -> list[dict[str, Any]]:
+        """Batch-fetch passage documents by id."""
         return list(self._db.passages.find({"_id": {"$in": passage_ids}}))
 
     # --- staging ---
 
     def upsert_staging(self, key: str, bundle: StagingBundle) -> None:
+        """Persist intra-doc staging bundle under opaque key."""
         self._db.staging.replace_one(
             {"_id": key},
             {"_id": key, **bundle.model_dump()},
@@ -225,6 +250,7 @@ class Store:
         )
 
     def get_staging(self, key: str) -> StagingBundle:
+        """Load staging bundle or raise ``NotFoundError``."""
         doc = self._db.staging.find_one({"_id": key})
         if not doc:
             raise NotFoundError(key)
@@ -234,10 +260,12 @@ class Store:
     # --- dock ---
 
     def enqueue_approval(self, item: PendingApproval) -> str:
+        """Insert dock pending-approval row; return approval id."""
         self._db.pending_approvals.insert_one(item.model_dump(by_alias=True))
         return item.id
 
     def list_pending(self, project_id: str, thread_id: str | None = None) -> list[PendingApproval]:
+        """Pending approvals for project, optionally scoped to thread."""
         q: dict[str, Any] = {"project_id": project_id, "status": "pending"}
         if thread_id:
             q["thread_id"] = thread_id
@@ -252,6 +280,7 @@ class Store:
         title: str | None = None,
         payload: dict[str, Any] | None = None,
     ) -> None:
+        """Patch title and/or payload on a still-pending approval."""
         sets: dict[str, Any] = {}
         if title is not None:
             sets["title"] = title
@@ -265,6 +294,7 @@ class Store:
         )
 
     def resolve_approval(self, approval_id: str, action: str) -> PendingApproval:
+        """Mark approval approved or dismissed; return updated model."""
         doc = self._db.pending_approvals.find_one({"_id": approval_id})
         if not doc:
             raise NotFoundError(approval_id)
@@ -276,6 +306,7 @@ class Store:
     # --- highlights (session) ---
 
     def set_highlight_ids(self, thread_id: str, node_ids: list[str]) -> None:
+        """Replace session highlight node id list for a thread."""
         self._db.highlights.replace_one(
             {"_id": thread_id},
             {"_id": thread_id, "node_ids": node_ids},
@@ -283,6 +314,7 @@ class Store:
         )
 
     def get_highlight_ids(self, thread_id: str) -> list[str]:
+        """Return highlighted node ids for thread (empty if none)."""
         doc = self._db.highlights.find_one({"_id": thread_id})
         return doc.get("node_ids", []) if doc else []
 
@@ -291,6 +323,7 @@ _store: Store | None = None
 
 
 def get_store(db_name: str | None = None) -> Store:
+    """Process singleton ``Store``; explicit ``db_name`` returns a fresh instance."""
     global _store
     if db_name is not None:
         return Store(db_name=db_name)

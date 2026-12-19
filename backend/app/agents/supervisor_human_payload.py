@@ -10,10 +10,32 @@ def supervisor_human_payload(
     routing_context: dict[str, Any],
     routing_binding: dict[str, Any],
 ) -> dict[str, Any]:
+    """Build the minimal JSON user message for the Supervisor routing LLM call.
+
+    Includes utterance text, slim graph/session/memory slices, and binding hints
+    without duplicating full briefing payloads.
+
+    Args:
+        text: Effective user utterance for this turn.
+        routing_context: Dock routing context after preprocessing.
+        routing_binding: Output of ``routing_binding_hints`` for this context.
+
+    Returns:
+        Dict suitable as the human side of the Supervisor chat payload.
+    """
     session = routing_context.get("session_state") or {}
     memory = routing_context.get("routing_memory") or {}
 
     def _jobs(bucket: str, limit: int = 10) -> list[dict[str, str]]:
+        """Extract compact job rows from a session_state bucket.
+
+        Args:
+            bucket: Key on ``session_state`` (e.g. ``active_jobs``).
+            limit: Maximum rows to include.
+
+        Returns:
+            List of dicts with job_id, worker, and status strings.
+        """
         rows: list[dict[str, str]] = []
         for job in (session.get(bucket) or [])[:limit]:
             job_id = job.get("job_id")

@@ -43,6 +43,10 @@ def conversation_prompt_inputs(
     project_scope: str,
     user_fields: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    """Build base ``text`` / ``project_scope`` inputs for the Conversation chain or gateway.
+
+    Strips raw source-like custom fields and injects session briefing JSON for dock turns.
+    """
     conversation_briefing = {
         key: briefing.get(key)
         for key in (
@@ -84,6 +88,7 @@ def conversation_prompt_inputs(
 
 
 def _conversation_openai_messages(inp: dict[str, Any]) -> list[dict[str, Any]]:
+    """Convert Conversation chain input to OpenAI-style chat messages for live streaming."""
     system = load_prompt("conversation", project_scope=inp.get("project_scope") or "")
     return [
         {"role": "system", "content": system},
@@ -92,6 +97,7 @@ def _conversation_openai_messages(inp: dict[str, Any]) -> list[dict[str, Any]]:
 
 
 def _p1_onboarding_turn(inp: dict[str, Any]) -> bool:
+    """Detect P1 scope-onboarding turns that must end with a clarifying question."""
     blob = str(inp.get("text") or "")
     if "utterance_context" in blob:
         return False
@@ -99,6 +105,7 @@ def _p1_onboarding_turn(inp: dict[str, Any]) -> bool:
 
 
 def _ensure_p1_question_suffix(reply: str) -> str:
+    """Append a default onboarding question when the model omitted a question mark."""
     text = (reply or "").strip()
     if not text or "?" in text:
         return text
@@ -140,10 +147,12 @@ async def astream_dock_conversation_reply(inp: dict[str, Any]) -> AsyncIterator[
 
 
 def _yield_chunks(text: str, width: int = 32) -> list[str]:
+    """Split a string into fixed-width chunks for pseudo-streaming template replies."""
     return [text[i : i + width] for i in range(0, len(text), width)]
 
 
 def _utterance_facts_from_input(inp: dict[str, Any]) -> dict[str, Any]:
+    """Parse ``utterance_facts`` JSON embedded in ``[utterance_context]`` blocks."""
     blob = str(inp.get("text") or "")
     start = blob.find("[utterance_context]")
     end = blob.find("[/utterance_context]")
@@ -158,16 +167,20 @@ def _utterance_facts_from_input(inp: dict[str, Any]) -> dict[str, Any]:
 
 
 def _job_status_fallback(facts: dict[str, Any]) -> str:
+    """Deterministic one-line job status when the LLM violates status-only guardrails."""
     label = str(facts.get("label") or facts.get("worker") or "That job")
     status = str(facts.get("job_status") or "running")
     return f"{label} is {status}."
 
 
 def _status_reply_violates(text: str) -> bool:
+    """Return True when a job-status reply suggests pause/resume/cancel control verbs."""
     return bool(_STATUS_CONTROL_VERBS.search(text or ""))
 
 
 class UtteranceIntent(StrEnum):
+    """Conversation utterance kinds controlling prompts, guards, and template fallbacks."""
+
     NORMAL_TURN = "normal_turn"
     DISPATCH_INTERIM = "dispatch_interim"
     MULTI_DISPATCH_INTERIM = "multi_dispatch_interim"
@@ -221,6 +234,7 @@ def build_conversation_turn(
 
 
 def segments_coalesce_compatible(intents: list[UtteranceIntent]) -> bool:
+    """Return False when mixed segments cannot share one multi-intent Conversation call."""
     if len(intents) <= 1:
         return True
     return UtteranceIntent.CLARIFICATION not in intents
@@ -305,6 +319,7 @@ def format_dispatch_interim_reply(facts: dict[str, Any]) -> str:
 
 
 def _dispatch_violates_evidence_boundary(reply: str) -> bool:
+    """Return True when dispatch interim copy includes URLs or citation-like evidence."""
     text = (reply or "").strip()
     if not text:
         return True

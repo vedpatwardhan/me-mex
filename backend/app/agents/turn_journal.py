@@ -19,20 +19,43 @@ _pending_baselines: dict[str, dict[str, Any]] = {}
 
 
 def new_turn_id() -> str:
+    """Allocate a new opaque turn identifier for journaling and SSE metadata.
+
+    Returns:
+        String of the form ``turn_<12 hex chars>``.
+    """
     return f"turn_{uuid.uuid4().hex[:12]}"
 
 
 def register_abort(turn_id: str) -> None:
+    """Mark a turn as aborted so streaming and commit paths roll back.
+
+    Args:
+        turn_id: Turn id from ``new_turn_id`` or client ``context_json``.
+    """
     with _abort_lock:
         _aborted_turn_ids.add(turn_id)
 
 
 def clear_abort(turn_id: str) -> None:
+    """Remove a turn id from the in-memory abort registry.
+
+    Args:
+        turn_id: Turn id to clear after commit, rollback, or revert.
+    """
     with _abort_lock:
         _aborted_turn_ids.discard(turn_id)
 
 
 def is_aborted(turn_id: str | None) -> bool:
+    """Return whether the client or server registered an abort for this turn.
+
+    Args:
+        turn_id: Active turn id; None is treated as not aborted.
+
+    Returns:
+        True if ``register_abort`` was called for this id.
+    """
     if not turn_id:
         return False
     with _abort_lock:
@@ -40,16 +63,38 @@ def is_aborted(turn_id: str | None) -> bool:
 
 
 def _load_state(thread_id: str) -> dict[str, Any]:
+    """Load checkpoint JSON for a thread under the journal lock.
+
+    Args:
+        thread_id: Session thread key.
+
+    Returns:
+        Checkpoint dict or empty dict when missing.
+    """
     with _checkpoint_lock:
         return _checkpoint.load(thread_id) or {}
 
 
 def _save_state(thread_id: str, state: dict[str, Any]) -> None:
+    """Persist checkpoint JSON for a thread.
+
+    Args:
+        thread_id: Session thread key.
+        state: Full checkpoint payload to write.
+    """
     with _checkpoint_lock:
         _checkpoint.save(thread_id, state)
 
 
 def _routing_snapshot(state: dict[str, Any]) -> dict[str, Any]:
+    """Capture routing-related checkpoint fields for turn rollback baselines.
+
+    Args:
+        state: Loaded checkpoint dict.
+
+    Returns:
+        Shallow snapshot with transcript length and copies of routing fields.
+    """
     return {
         "transcript_len": len(state.get("transcript") or []),
         "current_source": copy.deepcopy(state.get("current_source")),
@@ -59,6 +104,15 @@ def _routing_snapshot(state: dict[str, Any]) -> dict[str, Any]:
 
 
 def begin_turn_journal(thread_id: str, turn_id: str) -> dict[str, Any]:
+    """Start a pending turn: baseline snapshot and empty effect list.
+
+    Args:
+        thread_id: Session thread to update in the checkpoint store.
+        turn_id: Id for this dock turn.
+
+    Returns:
+        The ``pending_turn`` dict written to checkpoint state.
+    """
     with _checkpoint_lock:
         state = _checkpoint.load(thread_id) or {}
         baseline = _routing_snapshot(state)
@@ -77,6 +131,13 @@ def begin_turn_journal(thread_id: str, turn_id: str) -> dict[str, Any]:
 
 
 def set_pending_user_text(thread_id: str, turn_id: str, text: str) -> None:
+    """Store truncated user text on the open pending turn.
+
+    Args:
+        thread_id: Session thread key.
+        turn_id: Must match ``pending_turn.turn_id`` or the update is skipped.
+        text: Raw user message (clipped to 2000 chars).
+    """
     with _checkpoint_lock:
         state = _checkpoint.load(thread_id) or {}
         pending = state.get("pending_turn") or {}
@@ -95,6 +156,15 @@ def append_turn_effect(
     forward: dict[str, Any],
     inverse: dict[str, Any] | None = None,
 ) -> None:
+    """Record a reversible side effect (job dispatch, pending job, etc.) for a turn.
+
+    Args:
+        thread_id: Session thread key.
+        turn_id: Causal turn id for revert and abort bookkeeping.
+        kind: Effect type label (e.g. ``job_dispatch``, ``pending_job``).
+        forward: Forward payload describing what was applied.
+        inverse: Optional inverse payload for ``revert_turn``.
+    """
     with _checkpoint_lock:
         state = _checkpoint.load(thread_id) or {}
         pending = state.get("pending_turn") or {}
@@ -143,6 +213,15 @@ def commit_turn_journal(
     assistant_text: str,
     persisted_custom_fields: dict[str, Any] | None = None,
 ) -> None:
+    """Finalize a turn: append journal entry, transcript, and clear pending state.
+
+    Args:
+        thread_id: Session thread key.
+        turn_id: Turn being committed.
+        user_text: Final user utterance (may override pending snapshot).
+        assistant_text: Streamed assistant reply text.
+        persisted_custom_fields: Optional URL fields to persist on checkpoint.
+    """
     with _checkpoint_lock:
         state = _checkpoint.load(thread_id) or {}
         pending = state.pop("pending_turn", None) or {}
@@ -179,6 +258,15 @@ def commit_turn_journal(
 
 
 def rollback_pending_turn(thread_id: str, turn_id: str) -> None:
+    """Abort an in-flight turn: restore baseline routing state and drop pending.
+
+    Does not undo job effects already enqueued; used when ``is_aborted`` during
+    streaming before or instead of commit.
+
+    Args:
+        thread_id: Session thread key.
+        turn_id: Pending turn id to roll back.
+    """
     with _checkpoint_lock:
         state = _checkpoint.load(thread_id) or {}
         pending = state.pop("pending_turn", None)
@@ -201,10 +289,35 @@ def rollback_pending_turn(thread_id: str, turn_id: str) -> None:
 
 
 def list_turn_journal(thread_id: str) -> list[dict[str, Any]]:
+    """Return committed turn journal entries for a thread.
+
+    Args:
+        thread_id: Session thread key.
+
+    Returns:
+        List of journal rows (newest entries retained up to checkpoint cap).
+    """
     return list(_load_state(thread_id).get("turn_journal") or [])
 
 
 def revert_turn(*, thread_id: str, turn_id: str, store, project_id: str) -> dict[str, Any]:
+    """Revert a committed turn and all later turns: inverse effects and truncate journal.
+
+    Applies effect inverses via ``turn_revert``, cancels/deletes dispatched jobs,
+    restores routing baseline from the reverted entry, and publishes a session event.
+
+    Args:
+        thread_id: Session thread key.
+        turn_id: Earliest turn id to remove (inclusive).
+        store: Graph store for inverse application.
+        project_id: Project owning jobs and graph writes.
+
+    Returns:
+        Dict with ``ok``, removed turn metadata, or ``blocking`` reasons on failure.
+
+    Raises:
+        ValueError: When ``turn_id`` is not found in the journal.
+    """
     from app.agents import job_runtime
     from app.agents.turn_revert import apply_effect_inverse
 

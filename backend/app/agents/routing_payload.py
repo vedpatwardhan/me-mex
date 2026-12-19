@@ -6,6 +6,14 @@ from typing import Any
 
 
 def needs_full_graph_candidates(context: dict[str, Any] | None) -> bool:
+    """Whether Supervisor routing should load a larger ``graph_candidates`` cap.
+
+    Args:
+        context: Dock routing context with custom fields and selection.
+
+    Returns:
+        True when ROOT is pinned or nodes are selected (needs broader graph slice).
+    """
     ctx = context or {}
     fields = ctx.get("custom_fields") or {}
     if fields.get("root_id") or ctx.get("pinned_root_id"):
@@ -14,7 +22,14 @@ def needs_full_graph_candidates(context: dict[str, Any] | None) -> bool:
 
 
 def slim_routing_context(context: dict[str, Any]) -> dict[str, Any]:
-    """Drop bulky copies from Supervisor human message while keeping routing essentials."""
+    """Drop bulky copies from Supervisor human message while keeping routing essentials.
+
+    Args:
+        context: Full routing context built for a dock turn.
+
+    Returns:
+        Subset with trimmed session, memory, and graph fields for the LLM payload.
+    """
     session = context.get("session_state") or {}
     slim_session = {
         "active_jobs": session.get("active_jobs") or [],
@@ -51,7 +66,17 @@ def build_structure_session_context(
     project_id: str,
     thread_id: str,
 ) -> dict[str, Any]:
-    """Bounded session payload for ingest section selection (required, never empty)."""
+    """Bounded session payload for ingest section selection (required, never empty).
+
+    Args:
+        worker_context: Worker or supervisor context with optional memory/session.
+        current_utterance: User text for this ingest pass.
+        project_id: Project for briefing scope snippet.
+        thread_id: Thread for routing memory when not embedded in context.
+
+    Returns:
+        Compact dict with utterance, memory, jobs, and scope snippet.
+    """
     from app.agents.session_plane import build_routing_memory, build_session_briefing
 
     memory = worker_context.get("routing_memory")

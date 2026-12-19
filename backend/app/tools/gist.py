@@ -1,7 +1,9 @@
+"""Deterministic ROOT, NOTE, and TODO node mutations."""
+
 from __future__ import annotations
 
 from app.db import ToolContext
-from app.models import NodeKind, Node, new_id
+from app.models import Node, NodeKind, new_id
 from app.services.timing import timed_tool
 
 
@@ -13,6 +15,7 @@ def create_or_update_root_gist(
     gist: str,
     root_id: str | None = None,
 ) -> dict:
+    """Upsert an immutable ROOT with title and gist text."""
     store = ctx.store
     rid = root_id or new_id("root")
     node = Node(
@@ -27,6 +30,7 @@ def create_or_update_root_gist(
 
 
 def attach_source_uri(ctx: ToolContext, *, root_id: str, uri: str) -> dict:
+    """Set ``source_uri`` on an existing ROOT node."""
     node = ctx.store.get_node(root_id)
     if node.node_kind != NodeKind.ROOT:
         raise ValueError("attach_source_uri requires ROOT")
@@ -37,6 +41,7 @@ def attach_source_uri(ctx: ToolContext, *, root_id: str, uri: str) -> dict:
 
 
 def create_note(ctx: ToolContext, *, title: str, body: str) -> dict:
+    """Insert a mutable NOTE node."""
     nid = new_id("note")
     node = Node(
         _id=nid,
@@ -50,6 +55,7 @@ def create_note(ctx: ToolContext, *, title: str, body: str) -> dict:
 
 
 def create_todo(ctx: ToolContext, *, title: str, body: str = "") -> dict:
+    """Insert a TODO node with ``status: open`` metadata."""
     nid = new_id("todo")
     node = Node(
         _id=nid,
@@ -64,6 +70,7 @@ def create_todo(ctx: ToolContext, *, title: str, body: str = "") -> dict:
 
 
 def promote_todo_to_concept_m(ctx: ToolContext, *, todo_id: str) -> dict:
+    """Change a TODO's kind to CONCEPT_M and clear task status."""
     node = ctx.store.get_node(todo_id)
     if node.node_kind != NodeKind.TODO:
         raise ValueError("promote_todo requires TODO")

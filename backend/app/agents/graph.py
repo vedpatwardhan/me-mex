@@ -27,6 +27,8 @@ _log = logging.getLogger("memex.v2.graph")
 
 
 class AgentState(TypedDict, total=False):
+    """LangGraph state for one agent turn: routing, worker output, and job side-effects."""
+
     text: str
     effective_text: str
     context_json: dict
@@ -92,6 +94,7 @@ def _supervisor(state: AgentState) -> AgentState:
 
 
 def _worker_node(state: AgentState) -> AgentState:
+    """Dispatch to the headless worker named by Supervisor (or background intradoc shortcut)."""
     ctx = ToolContext(
         project_id=state["project_id"],
         thread_id=state["thread_id"],
@@ -157,6 +160,7 @@ def _worker_node(state: AgentState) -> AgentState:
 
 
 def _hitl_gate(state: AgentState) -> AgentState:
+    """Interrupt for reorg approval or apply ``resume_approval`` when the user approves."""
     out = state.get("output") or {}
     approval_id = out.get("approval_id")
     if not approval_id or out.get("approval_type") != "reorg":
@@ -201,6 +205,7 @@ def _hitl_gate(state: AgentState) -> AgentState:
 
 
 def _workflow_observer(state: AgentState) -> AgentState:
+    """Record a lightweight job summary for workflow UI (skipped for job_control turns)."""
     out = state.get("output") or {}
     w = state.get("worker", "conversation")
     if w == "job_control":
@@ -210,6 +215,7 @@ def _workflow_observer(state: AgentState) -> AgentState:
 
 
 def build_graph(*, checkpointer=None):
+    """Wire supervisor → worker → observer → HITL gate and compile with a checkpointer."""
     g = StateGraph(AgentState)
     g.add_node("supervisor", _supervisor)
     g.add_node("worker", _worker_node)
@@ -228,6 +234,7 @@ _compiled = None
 
 
 def get_compiled_graph():
+    """Return a process-wide singleton compiled LangGraph agent."""
     global _compiled
     if _compiled is None:
         _compiled = build_graph()
@@ -243,6 +250,11 @@ def run_agent_turn(
     context_json: dict | None = None,
     checkpointer: JsonCheckpointStore | None = None,
 ) -> dict:
+    """Run one synchronous agent turn and optionally mirror state into JSON checkpoints.
+
+    Returns:
+        Dict with worker name, reply, graph_write flag, details, and merged job list.
+    """
     graph = get_compiled_graph()
     state: AgentState = {
         "text": text,
@@ -285,6 +297,19 @@ def resume_approval(
     action: str,
     context_json: dict | None = None,
 ) -> dict:
+    """Resolve a dock approval (placement, intradoc, reorg, gist, scope) and update jobs.
+
+    Args:
+        store: Persistence store.
+        project_id: Active project id.
+        thread_id: Conversation thread id.
+        approval_id: Pending approval row id.
+        action: ``approve`` or dismiss-style action strings.
+        context_json: Optional turn context (e.g. ``turn_id`` for journal effects).
+
+    Returns:
+        Result dict with status, reply, and graph_write flags for the client.
+    """
     from app.services.hitl_traces import append_hitl_label_trace, log_hitl_action
     from app.tools import reorg
 
@@ -308,6 +333,7 @@ def resume_approval(
         }
 
     def _resolved(result: dict) -> dict:
+        """Finalize runtime job state and enrich approval result metadata."""
         job_runtime.resolve_approval_job(thread_id, approval_id, action)
         from app.agents.session_plane import record_recent_graph_change
 
@@ -386,6 +412,7 @@ def resume_approval(
 
 
 def _scope_approval_reply(introduction: str) -> str:
+    """Generate natural acknowledgement after project scope approval."""
     from app.agents.conversation_utterance import (
         EMERGENCY_FALLBACK,
         SCOPE_APPROVAL_EMERGENCY,
@@ -417,6 +444,7 @@ def _approval_reply(
     *,
     action: str = "approve",
 ) -> str:
+    """Generate natural acknowledgement for a generic graph approval dismiss/approve."""
     from app.agents.conversation_utterance import (
         EMERGENCY_FALLBACK,
         UtteranceIntent,

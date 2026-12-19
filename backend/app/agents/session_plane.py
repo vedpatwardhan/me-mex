@@ -29,12 +29,14 @@ _checkpoint_lock = threading.RLock()
 
 
 def _checkpoint_for(thread_id: str) -> dict[str, Any]:
+    """Load the JSON checkpoint dict for a thread (empty dict if missing)."""
     with _checkpoint_lock:
         return _checkpoint.load(thread_id) or {}
 
 
 @contextmanager
 def _update_checkpoint(thread_id: str):
+    """Yield mutable checkpoint state and persist it on context exit."""
     with _checkpoint_lock:
         state = _checkpoint_for(thread_id)
         yield state
@@ -42,6 +44,7 @@ def _update_checkpoint(thread_id: str):
 
 
 def append_transcript_turn(thread_id: str, *, role: str, text: str) -> None:
+    """Append one dialogue line to the bounded transcript stored in the thread checkpoint."""
     with _update_checkpoint(thread_id) as state:
         transcript: list[dict[str, str]] = list(state.get("transcript") or [])
         transcript.append({"role": role, "text": (text or "")[:2000]})
@@ -72,6 +75,7 @@ def merge_persisted_custom_fields(
 
 
 def persisted_url_fields_for_checkpoint(fields: dict[str, Any] | None) -> dict[str, Any]:
+    """Extract URL-like custom fields suitable for long-lived checkpoint persistence."""
     from app.agents.source_reference import _references_in
 
     return {
@@ -259,6 +263,7 @@ def update_job_record_status(
     status: str,
     progress: str,
 ) -> None:
+    """Patch status/progress on the in-checkpoint job list row matching ``job_id``."""
     with _update_checkpoint(thread_id) as state:
         jobs = list(state.get("jobs") or [])
         for job in jobs:
@@ -269,6 +274,7 @@ def update_job_record_status(
 
 
 def remove_job_record(thread_id: str, job_id: str) -> None:
+    """Drop one job snapshot from the checkpoint job list after runtime deletion."""
     with _update_checkpoint(thread_id) as state:
         state["jobs"] = [job for job in (state.get("jobs") or []) if job.get("job_id") != job_id]
 
@@ -281,6 +287,7 @@ def _observer_conversation_line(
     utterance_facts: dict[str, Any],
     user_message: str = "",
 ) -> str:
+    """Generate one assistant line via the shared Conversation utterance path for observers."""
     store = get_store()
     project = store.get_project(project_id)
     briefing = build_session_briefing(project_id=project_id, thread_id=thread_id)
@@ -302,6 +309,7 @@ def _gist_followup_utterance(
     job: dict[str, Any],
     worker_output: dict[str, Any],
 ) -> str:
+    """Build a user-facing gist job completion line (saved summary or source error)."""
     source_error = str(
         worker_output.get("source_error")
         or ("fetch_failed" if worker_output.get("error") else "")
@@ -330,6 +338,7 @@ def _gist_followup_utterance(
 
 
 def _should_worker_completion_followup(job: dict[str, Any], worker_output: dict[str, Any]) -> bool:
+    """Return True when a successful background job warrants a proactive assistant follow-up."""
     if job.get("status") != "done":
         return False
     if worker_output.get("error"):
@@ -349,6 +358,7 @@ def _worker_completion_followup_utterance(
     job: dict[str, Any],
     worker_output: dict[str, Any],
 ) -> str:
+    """Produce completion copy for intradoc, link, scope, and other graph-writing workers."""
     worker = str(job.get("worker") or job.get("kind") or "task")
     if worker == "project_scope" and worker_output.get("scope_committed"):
         return (
@@ -394,6 +404,7 @@ def _proactive_utterance(
     thread_id: str,
     meta: dict[str, Any],
 ) -> str:
+    """Map workflow-agent proactive meta to a Conversation-generated script line."""
     kind = meta.get("kind")
     if kind == "review":
         intent = UtteranceIntent.PROACTIVE_REVIEW
@@ -416,6 +427,7 @@ def observer_ingest_job(
     job: dict[str, Any],
     worker_output: dict[str, Any],
 ) -> None:
+    """Merge finished job state into checkpoint, emit events, and optional assistant follow-ups."""
     jid = job.get("job_id")
     snippet = (worker_output.get("reply") or "")[:400]
     wa = run_workflow_agent(job=job, worker_output=worker_output)
@@ -524,6 +536,7 @@ def build_session_briefing(
     thread_id: str,
     include_worker_result: bool = False,
 ) -> SessionBriefing:
+    """Assemble dock/Supervisor briefing: scope phase, jobs, approvals, and recent results."""
     store = get_store()
     project = store.get_project(project_id)
     ctx = ToolContext(project_id=project_id, thread_id=thread_id, store=store)
@@ -692,6 +705,7 @@ def upsert_job_history(thread_id: str, job: dict[str, Any]) -> None:
 
 
 def mark_job_history_reverted(thread_id: str, job_id: str) -> None:
+    """Tag a job history row as superseded when the user reverts its parent turn."""
     with _update_checkpoint(thread_id) as state:
         history: dict[str, dict[str, Any]] = dict(state.get("job_history") or {})
         row = history.get(job_id)
@@ -704,6 +718,7 @@ def mark_job_history_reverted(thread_id: str, job_id: str) -> None:
 
 
 def list_job_history(thread_id: str) -> list[dict[str, Any]]:
+    """Return job history rows sorted by most recently updated."""
     ckpt = _checkpoint_for(thread_id)
     history = ckpt.get("job_history") or {}
     items = list(history.values())

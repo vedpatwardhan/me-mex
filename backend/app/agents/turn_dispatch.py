@@ -11,6 +11,14 @@ from app.llm.schemas import WorkerRoute
 
 
 def is_dock_turn(context_json: dict[str, Any] | None) -> bool:
+    """Return whether the request context marks an interactive dock turn.
+
+    Args:
+        context_json: Dock POST context; reads ``dock_turn`` as bool or string.
+
+    Returns:
+        True when foreground worker dispatch is allowed for this request.
+    """
     if not context_json:
         return False
     if context_json.get("dock_turn") is True:
@@ -24,12 +32,31 @@ def needs_foreground_dispatch(
     dock_turn: bool,
     scope_blocked: bool = False,
 ) -> bool:
+    """Decide if a routed worker should run from this dock turn (not conversation-only).
+
+    Args:
+        decision: Supervisor ``WorkerRoute`` with ``dispatch`` and ``worker``.
+        dock_turn: From ``is_dock_turn`` on the same request.
+        scope_blocked: True when P1 scope gate blocked graph writes.
+
+    Returns:
+        True when the decision requests dispatch of a non-conversation worker on a dock turn.
+    """
     return bool(
         dock_turn and not scope_blocked and decision.dispatch and decision.worker != "conversation"
     )
 
 
 def _valid_root_id(candidates: dict[str, dict[str, Any]], node_id: str | None) -> str | None:
+    """Return ``node_id`` when it refers to a ROOT in ``graph_candidates``.
+
+    Args:
+        candidates: Map of node id to supervisor graph candidate rows.
+        node_id: Candidate ROOT id from fields or routing.
+
+    Returns:
+        The id string if valid ROOT, else None.
+    """
     if not node_id:
         return None
     node_key = str(node_id)
@@ -45,7 +72,20 @@ def _resolve_link_root_id(
     fields: dict[str, Any],
     selected_ids: list[str],
 ) -> str | None:
-    """Resolve ROOT only from explicit Supervisor/UI fields — no focus_root backfill."""
+    """Resolve link ROOT only from explicit Supervisor/UI fields.
+
+    Does not backfill from routing-memory ``focus_root``; only custom ``root_id``,
+    decision ``root_id``, or a single UI-selected ROOT candidate.
+
+    Args:
+        decision: Link ``WorkerRoute``.
+        candidates: Graph candidates keyed by node id.
+        fields: Dock custom fields.
+        selected_ids: UI-selected node ids.
+
+    Returns:
+        Resolved ROOT node id, or None when ambiguous or missing.
+    """
     root_id = _valid_root_id(candidates, fields.get("root_id"))
     if root_id:
         return root_id
@@ -70,6 +110,16 @@ def _link_clarification_message(
     current_source: dict[str, Any],
     utterance_roots: list[str],
 ) -> str:
+    """User-facing text when link routing cannot pick a unique paper ROOT.
+
+    Args:
+        candidates: Graph candidates keyed by node id.
+        current_source: Routing memory ``current_source`` (may lack a ROOT).
+        utterance_roots: ROOT ids that matched the utterance (may be empty).
+
+    Returns:
+        Clarification question string stored on ``source_error=link_resolution``.
+    """
     if len(utterance_roots) > 1:
         titles = [
             str(candidates[node_id].get("title") or node_id) for node_id in utterance_roots[:5]
@@ -109,6 +159,17 @@ def _build_link_target_ids(
     root_id: str,
     selected_ids: list[str],
 ) -> list[str]:
+    """Collect non-ROOT link destination node ids from routing and UI selection.
+
+    Args:
+        decision: Link ``WorkerRoute`` with ``target_id`` / ``target_ids``.
+        candidates: Graph candidates keyed by node id.
+        root_id: Resolved paper ROOT id (excluded from targets).
+        selected_ids: UI-selected node ids that may imply link targets.
+
+    Returns:
+        Deduplicated list of destination node ids for the link worker.
+    """
     target_ids: list[str] = []
     if decision.root_id:
         misplaced = candidates.get(str(decision.root_id))
@@ -152,7 +213,19 @@ def normalize_link_decision(
     *,
     utterance: str | None = None,
 ) -> WorkerRoute:
-    """Validate Supervisor-selected link root/target IDs against graph_candidates."""
+    """Validate Supervisor link root/target ids against ``graph_candidates``.
+
+    On missing ROOT, either preserve chain-deferred link plans or downgrade to a
+    conversation clarification route with ``source_error=link_resolution``.
+
+    Args:
+        decision: Incoming link ``WorkerRoute``.
+        context: Routing context with ``graph_candidates``, fields, and selection.
+        utterance: Effective user text (reserved for future disambiguation).
+
+    Returns:
+        Updated ``WorkerRoute``, or a conversation clarification replacement.
+    """
     if decision.worker != "link" or decision.intent != "link":
         return decision
 
@@ -214,6 +287,21 @@ def resolve_turn_route(
     text: str,
     context_json: dict[str, Any],
 ) -> tuple[WorkerRoute, str, bool]:
+    """Run Supervisor routing for one dock turn (sync; may invoke LLM/HTTP).
+
+    Merges custom fields into text, ensures graph candidates include focus ROOT,
+    calls ``route_intent``, normalizes link routes, and applies P1 scope gating.
+
+    Args:
+        store: Project graph store.
+        project_id: Project identifier.
+        thread_id: Session thread (passed through context; used by callers).
+        text: Raw user message.
+        context_json: Full routing context for the Supervisor.
+
+    Returns:
+        Tuple of ``(WorkerRoute decision, effective_text, scope_blocked)``.
+    """
     from app.agents.context_preprocessor import (
         apply_custom_fields_to_text,
         apply_p1_scope_routing,
@@ -263,5 +351,12 @@ def resolve_turn_route(
 
 
 async def resolve_turn_route_async(**kwargs):
-    """Run synchronous routing and its HTTP-backed Supervisor off the event loop."""
+    """Run ``resolve_turn_route`` off the asyncio event loop.
+
+    Args:
+        **kwargs: Forwarded to ``resolve_turn_route`` (store, ids, text, context).
+
+    Returns:
+        Same tuple as ``resolve_turn_route``: decision, effective text, scope flag.
+    """
     return await asyncio.to_thread(resolve_turn_route, **kwargs)

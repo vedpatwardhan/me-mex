@@ -68,12 +68,14 @@ def _authoritative_custom_field_route(text: str, fields: dict[str, Any]) -> Work
 
 
 def _job_checkpoint(context: dict[str, Any] | None) -> None:
+    """Invoke the cooperative job checkpoint hook embedded in worker context, if any."""
     checkpoint = ((context or {}).get("_job_control") or {}).get("checkpoint")
     if callable(checkpoint):
         checkpoint()
 
 
 def _scorer_node(store: Store, node_id: str) -> ScorerNode:
+    """Build a decision-scorer query/frontier node from a graph node id."""
     node = store.get_node(node_id)
     return ScorerNode(
         id=node.id,
@@ -90,6 +92,16 @@ def reconcile_supervisor_source_fields(
     text: str,
     fields: dict,
 ) -> WorkerRoute:
+    """Align Supervisor source_field/source_reference with resolved links and raw_text rules.
+
+    Args:
+        decision: Parsed Supervisor route before workers run.
+        text: User utterance used for reference resolution.
+        fields: Turn custom_fields (urls, raw_text, gist, etc.).
+
+    Returns:
+        A copy of ``decision`` with ``source_reference`` / ``source_error`` updated.
+    """
     needs_source = decision.intent in {"source_summary", "source_analysis"} or (
         decision.intent == "commit_gist" and not (decision.content or fields.get("gist"))
     )
@@ -122,6 +134,14 @@ def reconcile_supervisor_source_fields(
 
 
 def parse_supervisor_invoke_result(result: Any) -> WorkerRoute:
+    """Normalize Supervisor chain output into a ``WorkerRoute`` with cleared source errors.
+
+    Args:
+        result: Raw return value from ``get_chains().supervisor.invoke``.
+
+    Returns:
+        Valid ``WorkerRoute``, or a conversation fallback when parsing fails.
+    """
     if isinstance(result, WorkerRoute):
         return result.model_copy(update={"source_error": None})
     return WorkerRoute(
@@ -134,6 +154,7 @@ def parse_supervisor_invoke_result(result: Any) -> WorkerRoute:
 
 
 def supervisor_route_on_invoke_failure() -> WorkerRoute:
+    """Return a safe conversation-only route when the Supervisor LLM call raises."""
     return WorkerRoute(
         worker="conversation",
         intent="conversation",
@@ -256,6 +277,23 @@ def apply_protocol_overrides(
 
 
 def route_intent(text: str, context: dict, project: Any) -> WorkerRoute:
+    """Choose worker/intent for one turn via custom-field overrides or Supervisor routing.
+
+    Flow:
+        1. Authoritative ``force_*`` / ``promote_todo_id`` custom fields skip the LLM.
+        2. Otherwise build routing context (scope, pinned root, planning_contract) and call
+           ``get_chains().supervisor`` once.
+        3. Apply protocol overrides, validate source requirements for gist/intradoc paths,
+           then reconcile source fields against supplied links and ``raw_text``.
+
+    Args:
+        text: User message after any custom-field augmentation.
+        context: Turn context (custom_fields, routing_memory, graph_candidates, etc.).
+        project: Active project row (introduction / scope).
+
+    Returns:
+        Final ``WorkerRoute`` consumed by the graph worker node and dispatch layer.
+    """
     fields = context.get("custom_fields") or {}
     forced = _authoritative_custom_field_route(text, fields)
     if forced is not None:
@@ -292,6 +330,17 @@ def conversation_worker(
     context: dict | None = None,
     gist_draft: str | None = None,
 ) -> dict:
+    """Answer in natural language via ``get_chains().conversation``; no graph writes.
+
+    Args:
+        ctx: Project/thread store handle.
+        text: User utterance.
+        context: Optional turn context for custom-field text augmentation.
+        gist_draft: When set, return this text directly (supervisor-supplied gist preview).
+
+    Returns:
+        Dict with ``reply`` and ``graph_write=False``.
+    """
     if gist_draft:
         return {"reply": gist_draft, "graph_write": False}
     proj = ctx.store.get_project(ctx.project_id)
@@ -303,6 +352,22 @@ def conversation_worker(
 
 
 def gist_worker(ctx: ToolContext, text: str, context: dict) -> dict:
+    """Summarize sources and commit or update ROOT gists (gist tools + LLM chains).
+
+    Handles Supervisor intents: ``delete_root``, ``update_gist`` / ``commit_gist``, and
+    ``source_summary``. Resolves links via ``resolve_source_reference`` and ``fetch_tool``,
+    structures text with ``resolve_document_structure`` (gist sections), then hierarchical
+    ``get_chains().gist_draft`` map-reduce via ``_summarize_source``. Commits through
+    ``artifact_commit.apply_gist_root``; delete uses ``reorg.delete_node``.
+
+    Args:
+        ctx: Tool execution context.
+        text: User utterance.
+        context: Turn context including ``supervisor_decision`` and ``custom_fields``.
+
+    Returns:
+        Worker output dict (reply, graph_write, source_* fields, errors).
+    """
     _job_checkpoint(context)
     fields = context.get("custom_fields") or {}
     decision = context.get("supervisor_decision") or {}
@@ -491,6 +556,21 @@ def gist_worker(ctx: ToolContext, text: str, context: dict) -> dict:
 
 
 def intradoc_worker(ctx: ToolContext, text: str, context: dict) -> dict:
+    """Deep-read a source: structure, ``get_chains().intradoc``, stage and commit intra-doc graph.
+
+    Fetches or uses ``raw_text``, resolves ROOT attachment, runs document structure for
+    intradoc-flagged sections, invokes the intradoc chain for concepts/passages, upserts via
+    ``staging.upsert_staging_bundle``, and commits with ``artifact_commit.apply_intra_doc_staging``.
+    Honors cooperative ``_job_checkpoint`` for background jobs.
+
+    Args:
+        ctx: Tool execution context.
+        text: User utterance (passed as ``user_intent`` to the intradoc chain).
+        context: Turn context with supervisor decision and optional ``root_id`` / selection.
+
+    Returns:
+        Worker output including staging_key, doc_description, and graph_write flag.
+    """
     _job_checkpoint(context)
     fields = context.get("custom_fields") or {}
     decision = context.get("supervisor_decision") or {}
@@ -633,6 +713,7 @@ def intradoc_worker(ctx: ToolContext, text: str, context: dict) -> dict:
 
 
 def _document_title(text: str) -> str:
+    """Extract a title from the first markdown heading line, if present."""
     for line in text.splitlines():
         stripped = line.strip()
         if stripped.startswith("#"):
@@ -641,6 +722,7 @@ def _document_title(text: str) -> str:
 
 
 def _content_hash_for_text(text: str) -> str:
+    """Return a short stable hash key for deduplicating structure resolution on inline text."""
     return hashlib.sha256(text.strip().encode("utf-8")).hexdigest()[:16]
 
 
@@ -655,6 +737,21 @@ def _resolve_structure_for_text(
     thread_id: str,
     checkpoint=None,
 ):
+    """Resolve section structure for gist or intradoc via ``get_chains().document_structure``.
+
+    Args:
+        text: Full normalized document body.
+        content_hash: Cache key for structure reuse.
+        purpose: ``gist`` or ``intradoc`` (controls section inclusion flags).
+        worker_context: Turn context for session-aware structure prompting.
+        utterance: Current user message.
+        project_id: Active project id.
+        thread_id: Conversation thread id.
+        checkpoint: Optional callable invoked during long structure LLM calls.
+
+    Returns:
+        Tuple of ``(DocumentStructure, timing_ms)`` from ``resolve_document_structure``.
+    """
     session_context = build_structure_session_context(
         worker_context,
         current_utterance=utterance,
@@ -693,6 +790,7 @@ def _summarize_source(
     reduce_calls = 0
 
     def summarize(part: str, stage: str) -> str:
+        """Run a single ``gist_draft`` map or reduce call for one text part."""
         nonlocal map_calls, reduce_calls
         if checkpoint:
             checkpoint()
@@ -711,6 +809,7 @@ def _summarize_source(
         return str(result or "").strip()
 
     def summarize_batch(batch: list[tuple[int, str]]) -> list[str]:
+        """Summarize multiple chunks with ``gist_draft.batch`` under configured concurrency."""
         nonlocal map_calls
         if not batch:
             return []
@@ -805,6 +904,20 @@ def _summarize_source(
 
 
 def link_place_worker(ctx: ToolContext, context: dict) -> dict:
+    """Create, update, or remove graph edges between ROOT and targets (link + reorg tools).
+
+    Intents: ``link`` (explicit ``target_ids`` or decision-scorer frontier ranking),
+    ``unlink``, ``update_link``. Commits placements via ``artifact_commit.apply_placement``;
+    edge mutations use ``reorg.remove_edge`` / ``update_edge_note``.
+
+    Args:
+        ctx: Tool execution context.
+        context: Turn context with ``supervisor_decision``, ``custom_fields``, and optional
+            ``graph_candidates``.
+
+    Returns:
+        Worker output with edges list on successful link placement.
+    """
     _job_checkpoint(context)
     fields = context.get("custom_fields") or {}
     decision = context.get("supervisor_decision") or {}
@@ -945,6 +1058,7 @@ def link_place_worker(ctx: ToolContext, context: dict) -> dict:
 
 
 def _is_project_root(store: Store, node_id: str, project_id: str) -> bool:
+    """Return True when ``node_id`` is a ROOT belonging to ``project_id``."""
     try:
         node = store.get_node(node_id)
     except NotFoundError:
@@ -953,6 +1067,18 @@ def _is_project_root(store: Store, node_id: str, project_id: str) -> bool:
 
 
 def reorg_recommend_worker(ctx: ToolContext, context: dict | None = None) -> dict:
+    """Propose splitting a crowded hub: score neighbors, preview diff, queue dock approval.
+
+    Uses ``get_decision_scorer`` on hub neighbors, ``reorg.write_reorg_proposal`` /
+    ``preview_reorg_diff``, and ``dock.enqueue_pending_approval`` (no immediate graph write).
+
+    Args:
+        ctx: Tool execution context.
+        context: Optional turn context for job checkpoints.
+
+    Returns:
+        Reply with ``approval_id`` and ``approval_type`` reorg when a hub exceeds degree threshold.
+    """
     _job_checkpoint(context)
     nodes = ctx.store.list_nodes(ctx.project_id)
     crowded = [n for n in nodes if ctx.store.degree(n.id) > settings.DEGREE_THRESHOLD]
@@ -1011,6 +1137,19 @@ def reorg_recommend_worker(ctx: ToolContext, context: dict | None = None) -> dic
 
 
 def retrieval_worker(ctx: ToolContext, text: str, context: dict) -> dict:
+    """Traverse the graph from a seed node and highlight related nodes (link + retrieval LLM).
+
+    Expands neighbors using ``get_decision_scorer`` up to ``MAX_TRAVERSAL_DEPTH``, highlights
+    via ``link.highlight_nodes``, and summarizes with ``get_chains().retrieval_summary``.
+
+    Args:
+        ctx: Tool execution context.
+        text: User question guiding the traversal summary.
+        context: Turn context; optional ``query_node_id`` or canvas selection seeds traversal.
+
+    Returns:
+        Reply text, ``highlight`` node ids; ``graph_write`` is always False.
+    """
     _job_checkpoint(context)
     fields = context.get("custom_fields") or {}
     seed = fields.get("query_node_id") or (context.get("selected_node_ids") or [None])[0]
@@ -1066,6 +1205,16 @@ def retrieval_worker(ctx: ToolContext, text: str, context: dict) -> dict:
 
 
 def scratch_worker_with_context(ctx: ToolContext, text: str, context: dict) -> dict:
+    """Create notes/todos or promote todos to concepts via ``gist`` scratch tools.
+
+    Args:
+        ctx: Tool execution context.
+        text: User utterance (unused for most intents; content comes from supervisor decision).
+        context: Turn context with ``supervisor_decision`` intent and optional promote id fields.
+
+    Returns:
+        Worker output with ``result`` from gist tools when an intent matches.
+    """
     _job_checkpoint(context)
     fields = context.get("custom_fields") or {}
     decision = context.get("supervisor_decision") or {}
@@ -1143,6 +1292,19 @@ def job_control_worker(ctx: ToolContext, text: str, context: dict) -> dict:
 
 
 def project_scope_worker(ctx: ToolContext, text: str, context: dict | None = None) -> dict:
+    """Draft and commit project introduction/scope via ``get_chains().project_scope``.
+
+    Builds payload from ``project_scope_payload_json``, normalizes LLM output, stores a scope
+    proposal on the thread, and persists introduction through ``apply_project_scope``.
+
+    Args:
+        ctx: Tool execution context.
+        text: User utterance describing desired scope.
+        context: Optional turn context for checkpoints and turn journal ids.
+
+    Returns:
+        Worker output with ``scope_committed`` and proposal preview on success.
+    """
     from app.agents.artifact_commit import apply_project_scope
     from app.agents.scope_proposal import (
         normalize_scope_result,

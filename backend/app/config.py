@@ -1,3 +1,5 @@
+"""Environment-backed runtime settings for the Me-Mex backend process."""
+
 import os
 from pathlib import Path
 
@@ -22,10 +24,27 @@ else:
 
 
 def _env_bool(name: str, default: str = "false") -> bool:
+    """Interpret an environment variable as a boolean flag.
+
+    Args:
+        name: Environment variable name.
+        default: String default when unset (parsed with the same truthy rules).
+
+    Returns:
+        True when the value is ``1``, ``true``, or ``yes`` (case-insensitive).
+    """
     return os.getenv(name, default).lower() in ("1", "true", "yes")
 
 
 def _optional_int(name: str) -> int | None:
+    """Parse an optional integer from the environment, or None when empty.
+
+    Args:
+        name: Environment variable name.
+
+    Returns:
+        Parsed int, or ``None`` if the variable is missing or blank.
+    """
     raw = os.getenv(name, "").strip()
     if not raw:
         return None
@@ -33,25 +52,31 @@ def _optional_int(name: str) -> int | None:
 
 
 class Settings:
+    """Central configuration for HTTP server, Mongo, LLM gateways, and agent token budgets."""
+
     HOST: str = os.getenv("HOST", "0.0.0.0")
     PORT: int = int(os.getenv("PORT", "8000"))
     MONGO_URI: str = os.getenv("MONGO_URI", "mongodb://localhost:27017")
 
     @property
     def DB_NAME(self) -> str:
+        """Mongo database name for graph, staging, and approval collections."""
         return os.getenv("DB_NAME", "me-mex")
 
     # Remote inference — one gateway host; code appends /v1 (chat) and /v1/decision/score paths
     @property
     def COLAB_INFERENCE_BASE_URL(self) -> str:
+        """Base URL for the Colab-hosted inference gateway (chat and decision routes)."""
         return colab_inference_base_url()
 
     @property
     def colab_inference_configured(self) -> bool:
+        """Whether remote Colab inference env vars are present and usable."""
         return colab_inference_configured()
 
     @property
     def colab_vllm_api_base(self) -> str:
+        """OpenAI-compatible vLLM API base derived from the Colab inference host."""
         return colab_vllm_api_base()
 
     LLM_MODEL_NAME: str = os.getenv("LLM_MODEL_NAME", "mistralai/Ministral-3-8B-Reasoning-2512")
@@ -98,10 +123,12 @@ class Settings:
 
     @property
     def CHECKPOINTS_DIR(self) -> str:
+        """Filesystem directory for per-thread LangGraph JSON checkpoints."""
         return os.getenv("CHECKPOINTS_DIR", str(BACKEND_DIR / "data" / "checkpoints"))
 
     @property
     def DECISION_TRAINING_DIR(self) -> str:
+        """Directory for persisted decision-model training artifacts."""
         return os.getenv(
             "DECISION_TRAINING_DIR",
             str(BACKEND_DIR / "data" / "decision_training"),
@@ -109,6 +136,7 @@ class Settings:
 
     @property
     def DECISION_TRACE_DIR(self) -> str:
+        """Directory for optional decision scorer trace logs."""
         return os.getenv("DECISION_TRACE_DIR", str(BACKEND_DIR / "logs" / "decision_traces"))
 
     DECISION_TRACE_ENABLED: bool = _env_bool(
@@ -118,6 +146,7 @@ class Settings:
 
     @property
     def PIPELINE_METRICS_DIR(self) -> str:
+        """Directory for ingest and agent pipeline timing/metrics logs."""
         return os.getenv("PIPELINE_METRICS_DIR", str(BACKEND_DIR / "logs" / "pipeline_metrics"))
 
     PIPELINE_METRICS_ENABLED: bool = _env_bool(

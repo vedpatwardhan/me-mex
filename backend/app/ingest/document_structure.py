@@ -34,6 +34,8 @@ _GIST_BODY_OMITTED = _OUTLINE_BODY_OMITTED
 
 @dataclass(frozen=True)
 class SectionCandidate:
+    """Format-derived section boundary before LLM selection."""
+
     id: str
     start_char: int
     label: str
@@ -54,6 +56,7 @@ def max_sections_for_intradoc(candidate_count: int) -> int:
 
 
 def max_sections_for_purpose(purpose: StructurePurpose, candidate_count: int) -> int:
+    """Dispatch section cap by ingest purpose (gist vs intradoc)."""
     if purpose == "gist":
         return max_sections_for_gist(candidate_count)
     if purpose == "intradoc":
@@ -93,6 +96,7 @@ def collect_paragraph_starts(text: str) -> list[dict[str, int | str]]:
 
 
 def _normalize_whitespace(value: str) -> str:
+    """Collapse internal whitespace for stable section labels."""
     return " ".join(value.split())
 
 
@@ -141,19 +145,23 @@ def build_section_candidates(text: str) -> list[SectionCandidate]:
 
 
 def outline_for_prompt(candidates: list[SectionCandidate]) -> list[dict[str, int | str]]:
+    """Compact outline rows sent to the structure LLM."""
     return [{"id": c.id, "level": c.level, "title": c.label} for c in candidates]
 
 
 def candidates_for_prompt(candidates: list[SectionCandidate]) -> list[dict[str, str]]:
+    """Id/label/preview rows for legacy prompt payloads."""
     return [{"id": c.id, "label": c.label, "preview": c.preview} for c in candidates]
 
 
 def structure_context_fingerprint(session_context: dict[str, Any]) -> str:
+    """Short hash of session context for structure cache keys."""
     payload = json.dumps(session_context, ensure_ascii=False, sort_keys=True, default=str)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()[:16]
 
 
 def structure_cache_key(content_hash: str, purpose: str, context_fingerprint: str) -> str:
+    """Versioned cache key tying content, purpose, and session fingerprint."""
     return f"v{_STRUCTURE_SCHEMA_VERSION}:{content_hash}:{purpose}:{context_fingerprint}"
 
 
@@ -162,6 +170,7 @@ def _gist_rollup_end_char(
     index: int,
     total_chars: int,
 ) -> int:
+    """End char for gist rollup: next same-or-higher heading or document end."""
     level = sorted_candidates[index].level
     for j in range(index + 1, len(sorted_candidates)):
         if sorted_candidates[j].level <= level:
@@ -174,6 +183,7 @@ def _dedupe_gist_selection_parent_wins(
     selected_ids: list[str],
     total_chars: int,
 ) -> list[str]:
+    """Drop selected child sections covered by a selected parent rollup."""
     sorted_candidates = sorted(candidates, key=lambda c: c.start_char)
     index_by_id = {c.id: i for i, c in enumerate(sorted_candidates)}
     selected = [sid for sid in selected_ids if sid in index_by_id]
@@ -199,6 +209,7 @@ def _enforce_max_sections(
     *,
     purpose: StructurePurpose,
 ) -> DocumentSectionSelection:
+    """Raise if the LLM selected more sections than allowed."""
     if max_sections <= 0 or len(selection.selected_section_ids) <= max_sections:
         return selection
     raise ValueError(
@@ -215,6 +226,7 @@ def build_structure_payload(
     session_context: dict[str, Any],
     candidates: list[SectionCandidate],
 ) -> dict[str, Any]:
+    """Build invoke payload for ``chains.document_structure``."""
     total = len(text)
     session_context_json = json.dumps(session_context, ensure_ascii=False, default=str)
     outline = outline_for_prompt(candidates)
@@ -252,6 +264,7 @@ def materialize_sections_from_selection(
     purpose: StructurePurpose,
     total_chars: int,
 ) -> list[DocumentSection]:
+    """Turn LLM selection into clipped ``DocumentSection`` spans."""
     if not candidates or total_chars <= 0:
         return []
 
@@ -299,6 +312,7 @@ def materialize_sections_from_selection(
 
 
 def validate_sections(sections: list[DocumentSection], total_chars: int) -> list[DocumentSection]:
+    """Clamp section spans to document bounds and drop empty ranges."""
     if not sections or total_chars <= 0:
         return []
     cleaned: list[DocumentSection] = []
@@ -322,6 +336,7 @@ def validate_sections(sections: list[DocumentSection], total_chars: int) -> list
 
 
 def text_from_sections(text: str, sections: list[DocumentSection], *, flag: str) -> str:
+    """Concatenate section bodies where ``include_for_*`` flag is true."""
     parts: list[str] = []
     for section in sections:
         if not getattr(section, flag):
@@ -339,6 +354,7 @@ def resolve_document_structure(
     chain_invoke: Callable[[dict[str, Any]], DocumentSectionSelection],
     checkpoint: Callable[[], None] | None = None,
 ) -> tuple[DocumentStructureResult, float]:
+    """Cache-aware structure resolution: candidates, LLM invoke, materialize."""
     if not session_context:
         raise ValueError("session_context is required for document structure selection")
 

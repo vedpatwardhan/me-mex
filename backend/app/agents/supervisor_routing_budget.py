@@ -12,6 +12,14 @@ _SOURCE_WORKERS = frozenset({"gist", "intradoc", "link", "reorg", "retrieval"})
 
 
 def routing_binding_hints(context: dict[str, Any] | None) -> dict[str, Any]:
+    """Derive structured hints that bind Supervisor JSON to session and graph facts.
+
+    Args:
+        context: Full routing context with fields, session, memory, and graph.
+
+    Returns:
+        Dict of URL fields, jobs, pending chains, link targets, and preferred ROOT.
+    """
     fields = (context or {}).get("custom_fields") or {}
     session = (context or {}).get("session_state") or {}
     url_field_rows = [
@@ -87,17 +95,44 @@ def routing_binding_hints(context: dict[str, Any] | None) -> dict[str, Any]:
 
 
 def _url_count(context: dict[str, Any] | None) -> int:
+    """Count custom fields that contain at least one source reference.
+
+    Args:
+        context: Routing context with ``custom_fields``.
+
+    Returns:
+        Number of fields with URLs or arXiv ids.
+    """
     fields = (context or {}).get("custom_fields") or {}
     return len(ordered_field_references(fields))
 
 
 def _active_job_count(context: dict[str, Any] | None) -> int:
+    """Return the number of jobs in ``session_state.active_jobs``.
+
+    Args:
+        context: Routing context with optional session_state.
+
+    Returns:
+        Length of the active jobs list.
+    """
     session = (context or {}).get("session_state") or {}
     return len(session.get("active_jobs") or [])
 
 
 def plan_incomplete(decision: WorkerRoute, context: dict[str, Any] | None) -> bool:
-    """True when Supervisor output likely failed multi-action planning (tests/logging only)."""
+    """Return whether Supervisor output likely failed multi-action planning.
+
+    Used for tests and logging; steers conversation fallback away from naively
+    streaming ``decision.reply`` when ``dispatch_tasks`` was expected.
+
+    Args:
+        decision: Supervisor ``WorkerRoute`` for the turn.
+        context: Routing context for URL and job counts.
+
+    Returns:
+        True when planning looks underspecified for the session shape.
+    """
     tasks = decision.dispatch_tasks or []
     if tasks:
         return False
@@ -128,7 +163,11 @@ def plan_incomplete(decision: WorkerRoute, context: dict[str, Any] | None) -> bo
 
 
 def supervisor_completion_floor() -> int:
-    """Minimum completion budget for WorkerRoute JSON."""
+    """Minimum completion token budget for Supervisor ``WorkerRoute`` JSON.
+
+    Returns:
+        Floor from settings or a default based on ``LLM_MODEL_NAME``.
+    """
     explicit = int(getattr(settings, "SUPERVISOR_COMPLETION_FLOOR", 0) or 0)
     if explicit > 0:
         return explicit
@@ -139,10 +178,23 @@ def supervisor_completion_floor() -> int:
 
 
 def supervisor_completion_cap() -> int:
+    """Upper bound on Supervisor completion tokens from settings.
+
+    Returns:
+        Value of ``SUPERVISOR_COMPLETION_MAX_TOKENS`` (default 3072).
+    """
     return int(getattr(settings, "SUPERVISOR_COMPLETION_MAX_TOKENS", 3072) or 3072)
 
 
 def supervisor_max_tokens(context: dict[str, Any] | None) -> int:
+    """Scale Supervisor max completion tokens from session and dock complexity.
+
+    Args:
+        context: Routing context (URLs, jobs, graph size, ``dock_turn`` flag).
+
+    Returns:
+        Token limit between floor and cap for the Supervisor routing call.
+    """
     url_count = _url_count(context)
     job_count = _active_job_count(context)
     session = (context or {}).get("session_state") or {}
@@ -175,7 +227,15 @@ def supervisor_max_tokens(context: dict[str, Any] | None) -> int:
 
 
 def should_append_supervisor_reply(decision: WorkerRoute, *, had_executable_tasks: bool) -> bool:
-    """Narrow clarify only when tasks were dispatched and reply supplements partial plan."""
+    """Whether to stream ``decision.reply`` after dispatch interim utterances.
+
+    Args:
+        decision: Supervisor route; reply is only considered when set.
+        had_executable_tasks: True when jobs or controls ran this turn.
+
+    Returns:
+        True only when executable work ran and ``dispatch_tasks`` included a reply.
+    """
     if not had_executable_tasks or not decision.reply:
         return False
     return bool(decision.dispatch_tasks)

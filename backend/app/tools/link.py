@@ -1,3 +1,5 @@
+"""Deterministic edge, highlight, and keyword-search graph reads/writes."""
+
 from __future__ import annotations
 
 from app.db import ToolContext
@@ -16,6 +18,7 @@ def create_root_insight_edges(
     target_ids: list[str],
     note: str = "",
 ) -> dict:
+    """Create directed edges from a ROOT to hub/insight targets."""
     root = ctx.store.get_node(root_id)
     if root.node_kind != NodeKind.ROOT:
         raise ValueError("create_root_insight_edges requires ROOT source")
@@ -40,12 +43,14 @@ def create_root_insight_edges(
 
 @timed_tool
 def highlight_nodes(ctx: ToolContext, *, node_ids: list[str]) -> dict:
+    """Persist session highlight ids for the current thread."""
     ctx.store.set_highlight_ids(ctx.thread_id, node_ids)
     return {"highlighted": node_ids}
 
 
 @timed_tool
 def search_nodes_keyword(ctx: ToolContext, *, query: str, limit: int = 20) -> dict:
+    """Substring match on node title and description (no embeddings)."""
     nodes = ctx.store.list_nodes(ctx.project_id)
     q = query.lower()
     hits = [

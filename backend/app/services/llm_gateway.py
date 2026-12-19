@@ -63,6 +63,13 @@ class LLMGateway:
         model: str = MODEL_NAME,
         timeout: float = settings.LLM_TIMEOUT,
     ):
+        """Open a reusable HTTP client for Colab vLLM chat completions.
+
+        Args:
+            base_url: OpenAI-compatible API root; defaults to ``settings.colab_vllm_api_base``.
+            model: Hugging Face model id sent in completion requests.
+            timeout: Per-request timeout in seconds for long worker generations.
+        """
         self.base_url = (base_url or settings.colab_vllm_api_base).rstrip("/")
         self.model = model
         headers = {

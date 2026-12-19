@@ -36,21 +36,35 @@ CLARIFICATION_CODES = {
 
 @dataclass(frozen=True)
 class ClarificationDetail:
+    """Structured clarification emitted when Supervisor plan validation fails."""
+
     code: str
     detail: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
 class MultiDispatchResult:
+    """Outcome of expanding a Supervisor decision into zero or more ``WorkerRoute`` rows."""
+
     decisions: list[WorkerRoute]
     clarification: ClarificationDetail | None = None
 
     @property
     def clarification_code(self) -> str | None:
+        """Clarification code when ``clarification`` is set, else None."""
         return self.clarification.code if self.clarification else None
 
 
 def clarification_message(code: str, *, extra: str = "") -> str:
+    """Map a materializer clarification code to user-visible text.
+
+    Args:
+        code: Key in ``CLARIFICATION_CODES``.
+        extra: Optional override for supervisor or validation errors.
+
+    Returns:
+        Human-readable clarification string.
+    """
     base = CLARIFICATION_CODES.get(code, CLARIFICATION_CODES["task_validation_error"])
     if extra and code == "supervisor_source_error":
         return extra
@@ -60,11 +74,27 @@ def clarification_message(code: str, *, extra: str = "") -> str:
 
 
 def _field_sort_key(name: str) -> tuple[int, str]:
+    """Sort custom field names by embedded numeric suffix, then lexicographically.
+
+    Args:
+        name: Custom field key from the dock.
+
+    Returns:
+        Tuple suitable for ``sorted(..., key=...)``.
+    """
     match = re.search(r"(\d+)", name)
     return (int(match.group(1)) if match else 999, name)
 
 
 def ordered_field_references(fields: dict[str, Any]) -> list[tuple[str, str]]:
+    """List ``(field_name, first_url_or_arxiv_ref)`` pairs in stable field order.
+
+    Args:
+        fields: Dock custom fields (skips ``raw_text`` and empty values).
+
+    Returns:
+        Ordered pairs of fields that contain at least one source reference.
+    """
     rows: list[tuple[str, str]] = []
     for name, value in sorted((fields or {}).items(), key=lambda item: _field_sort_key(item[0])):
         if name == "raw_text" or value is None:
@@ -76,6 +106,14 @@ def ordered_field_references(fields: dict[str, Any]) -> list[tuple[str, str]]:
 
 
 def _known_job_ids(session_jobs: dict[str, Any] | None) -> set[str]:
+    """Collect job ids from session briefing active and recent job buckets.
+
+    Args:
+        session_jobs: ``session_state`` or compatible dict with job lists.
+
+    Returns:
+        Set of string job ids visible to validation.
+    """
     ids: set[str] = set()
     for bucket in ("active_jobs", "recent_jobs"):
         for job in (session_jobs or {}).get(bucket) or []:
@@ -86,6 +124,14 @@ def _known_job_ids(session_jobs: dict[str, Any] | None) -> set[str]:
 
 
 def _task_to_route(task: DispatchTask) -> WorkerRoute:
+    """Convert one Supervisor ``DispatchTask`` into a ``WorkerRoute``.
+
+    Args:
+        task: Single entry from ``WorkerRoute.dispatch_tasks``.
+
+    Returns:
+        Equivalent ``WorkerRoute`` for downstream dispatch and validation.
+    """
     return WorkerRoute(
         worker=task.worker,
         intent=task.intent,
@@ -110,12 +156,27 @@ _CHAIN_SPECIALISTS = frozenset({"gist", "intradoc", "link", "reorg", "retrieval"
 
 
 def _parallel_dispatch_pair(prev: DispatchTask, curr: DispatchTask) -> bool:
-    """Independent jobs in one list (different sources) — no ordering blockers."""
+    """Return True when adjacent tasks are independent parallel source dispatches.
+
+    Args:
+        prev: Earlier task in ``dispatch_tasks``.
+        curr: Following task in the same list.
+
+    Returns:
+        True when both specify different ``source_field`` values (no chain blockers).
+    """
     return bool(prev.source_field and curr.source_field and prev.source_field != curr.source_field)
 
 
 def _validate_dispatch_tasks_chain(tasks: list[DispatchTask]) -> ClarificationDetail | None:
-    """Require explicit blockers on ordered specialist pairs (no auto-wire)."""
+    """Require explicit defer or ``after_*`` fields on chained specialist tasks.
+
+    Args:
+        tasks: Ordered ``dispatch_tasks`` from the Supervisor.
+
+    Returns:
+        ``chain_plan_incomplete`` clarification when ordering is ambiguous, else None.
+    """
     for index in range(1, len(tasks)):
         prev, curr = tasks[index - 1], tasks[index]
         if prev.worker not in _CHAIN_SPECIALISTS or curr.worker not in _CHAIN_SPECIALISTS:
@@ -139,6 +200,17 @@ def _validate_task(
     custom_fields: dict[str, Any],
     session_jobs: dict[str, Any] | None,
 ) -> ClarificationDetail | None:
+    """Validate one materialized route before enqueue (jobs, sources, links).
+
+    Args:
+        route: Candidate ``WorkerRoute`` from a dispatch task or fan-out.
+        effective_text: User utterance after custom-field injection.
+        custom_fields: Dock custom fields for source resolution.
+        session_jobs: Session job snapshot for id validation.
+
+    Returns:
+        ``ClarificationDetail`` when invalid, else None.
+    """
     if route.worker == "job_control" or route.intent == "job_control":
         if route.job_action not in {"pause", "resume", "cancel", "delete", "run"}:
             return ClarificationDetail(code="job_action_missing")
@@ -197,6 +269,16 @@ def _apply_source_resolution(
     effective_text: str,
     custom_fields: dict[str, Any],
 ) -> WorkerRoute:
+    """Fill ``source_reference`` / ``source_field`` from utterance and custom fields.
+
+    Args:
+        route: Route for a source worker intent.
+        effective_text: User text used to resolve URLs and arXiv ids.
+        custom_fields: Dock fields passed to ``resolve_source_reference``.
+
+    Returns:
+        Original route or a copy with resolved source fields when a URL is found.
+    """
     if route.intent not in {"source_summary", "source_analysis"}:
         return route
     source = resolve_source_reference(
@@ -214,6 +296,15 @@ def _apply_source_resolution(
 
 
 def _multi_source_gate_violation(decision: WorkerRoute, fields: dict[str, Any]) -> bool:
+    """True when multiple URL fields require ``dispatch_tasks`` or fan-out plan.
+
+    Args:
+        decision: Top-level Supervisor decision before expansion.
+        fields: Custom fields containing two or more source references.
+
+    Returns:
+        True if the decision is an underspecified multi-source dispatch.
+    """
     url_fields = ordered_field_references(fields)
     if len(url_fields) < 2:
         return False
@@ -245,7 +336,23 @@ def materialize_dispatches(
     project_id: str = "",
     introduction: str = "",
 ) -> MultiDispatchResult:
-    """Validate Supervisor output and emit one WorkerRoute per action."""
+    """Validate Supervisor output and emit one ``WorkerRoute`` per action.
+
+    Handles ``dispatch_tasks``, gist/intradoc fan-out across URL fields, multi-source
+    gates, source errors, and per-task chain validation.
+
+    Args:
+        decision: Raw Supervisor ``WorkerRoute``.
+        effective_text: Utterance after custom-field preprocessing.
+        custom_fields: Dock custom fields for references and fan-out.
+        session_jobs: Job lists for control/status validation.
+        dispatch_allowed: Whether foreground dock dispatch is permitted.
+        project_id: Project id (reserved for future validation hooks).
+        introduction: Project scope text (reserved for future validation hooks).
+
+    Returns:
+        ``MultiDispatchResult`` with routes and optional ``clarification``.
+    """
     fields = custom_fields or {}
 
     if decision.source_error and decision.source_error in CLARIFICATION_CODES:

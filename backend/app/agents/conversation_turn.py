@@ -66,6 +66,20 @@ def _job_status_utterance_facts(
     thread_id: str,
     briefing: dict[str, Any],
 ) -> dict[str, Any]:
+    """Build utterance facts for a status turn when routing targeted a specific job.
+
+    Resolves the job row from the supervisor ``target_id``, a single open job on
+    the thread, or a sole entry in the session briefing's active jobs.
+
+    Args:
+        decision: Supervisor routing decision (expects optional ``target_id``).
+        thread_id: Conversation thread used to list runtime jobs.
+        briefing: Session briefing dict with optional ``active_jobs``.
+
+    Returns:
+        A dict of job fields for the conversation model, or
+        ``{"status_check_only": True}`` when no job could be resolved.
+    """
     jobs = job_runtime.list_jobs(thread_id)
     target_id = str(decision.target_id or "") if getattr(decision, "target_id", None) else ""
     job: dict[str, Any] | None = None
@@ -108,6 +122,20 @@ async def _stream_utterance(
     utterance_facts: dict[str, Any],
     tokens: list[str],
 ) -> AsyncIterator[dict[str, Any]]:
+    """Stream token events for a single conversation utterance intent.
+
+    Args:
+        intent: Template/intent driving prompt selection.
+        user_message: Effective user text for the turn.
+        briefing: Session briefing passed into the conversation builder.
+        project_scope: Project introduction / scope snippet.
+        user_fields: Merged custom field values from the dock context.
+        utterance_facts: Intent-specific structured facts for the prompt.
+        tokens: Mutable list; each streamed token is appended for reply assembly.
+
+    Yields:
+        Dock SSE payloads of the form ``{"type": "token", ...}``.
+    """
     inp = build_conversation_turn(
         intent=intent,
         user_message=user_message,
@@ -128,6 +156,22 @@ async def astream_conversation_turn(
     text: str,
     context_json: dict[str, Any] | None = None,
 ) -> AsyncIterator[dict[str, Any]]:
+    """Orchestrate a full dock turn: route, materialize, stream reply, enqueue jobs.
+
+    Opens a turn journal, calls the Supervisor for a ``WorkerRoute``, expands
+    ``dispatch_tasks`` via the materializer, streams foreground conversation
+    tokens, then commits or rolls back the journal on abort.
+
+    Args:
+        project_id: Project owning the graph and jobs.
+        thread_id: Session thread for checkpoints and job runtime.
+        text: Raw user message from the dock POST.
+        context_json: Dock context (custom fields, graph selection, ``dock_turn``).
+
+    Yields:
+        Dock stream events: ``turn_meta``, ``token``, ``custom`` (jobs), ``turn_end``,
+        or ``turn_aborted``.
+    """
     ctx_json = dict(context_json or {})
     dock_turn = is_dock_turn(ctx_json)
     turn_id = str(ctx_json.get("turn_id") or new_turn_id())
@@ -196,6 +240,16 @@ async def astream_conversation_turn(
         detail: dict[str, Any] | None = None,
         route: str,
     ) -> AsyncIterator[dict[str, Any]]:
+        """Stream a clarification reply and finalize the turn without dispatch.
+
+        Args:
+            error_code: Materializer or routing code passed into utterance facts.
+            detail: Optional structured detail for the clarification prompt.
+            route: Short route label recorded on ``turn_end.details``.
+
+        Yields:
+            Token events, then ``turn_aborted`` or ``turn_end`` with no jobs dispatched.
+        """
         tokens: list[str] = []
         async for ev in _stream_utterance(
             intent=UtteranceIntent.CLARIFICATION,
@@ -422,6 +476,14 @@ async def astream_conversation_turn(
     user_message = effective_text or text
 
     async def _stream_text_chunks(msg: str) -> AsyncIterator[dict[str, Any]]:
+        """Emit pre-written supervisor reply text as fixed-size token chunks.
+
+        Args:
+            msg: Full assistant text to chunk for SSE streaming.
+
+        Yields:
+            Token payloads; appends each chunk to the outer ``tokens`` list.
+        """
         for i in range(0, len(msg), 32):
             piece = msg[i : i + 32]
             tokens.append(piece)
@@ -430,6 +492,17 @@ async def astream_conversation_turn(
     async def _stream_coalesced_foreground(
         segments: list[tuple[UtteranceIntent, dict[str, Any]]],
     ) -> AsyncIterator[dict[str, Any]]:
+        """Stream one or more foreground segments, coalescing when intents allow.
+
+        Optionally appends a supervisor supplement segment when executable work
+        was dispatched alongside a partial ``dispatch_tasks`` reply.
+
+        Args:
+            segments: Ordered ``(intent, utterance_facts)`` pairs to speak.
+
+        Yields:
+            Token events until abort or segments are exhausted.
+        """
         supplement = should_append_supervisor_reply(decision, had_executable_tasks=True)
         supervisor_context = str(decision.reply) if supplement and decision.reply else None
         if supplement:

@@ -11,6 +11,15 @@ def event_to_dock_payload(
     *,
     dock_turn: bool = False,
 ) -> dict[str, Any] | None:
+    """Map one LangGraph ``astream_events`` v3 record to a dock SSE-shaped dict.
+
+    Args:
+        ev: Raw event dict with ``event``, ``data``, and optional ``name``.
+        dock_turn: When True, worker replies surface as ``worker_progress`` not ``reply``.
+
+    Returns:
+        Dock payload (token, custom, approval, task, etc.) or None to skip.
+    """
     kind = ev.get("event") or ""
     data = ev.get("data") or {}
     if kind == "on_chat_model_stream":
@@ -54,6 +63,14 @@ def event_to_dock_payload(
 async def iter_dock_events(
     astream_events: AsyncIterator[dict[str, Any]],
 ) -> AsyncIterator[dict[str, Any]]:
+    """Yield non-None dock payloads from a LangGraph event stream.
+
+    Args:
+        astream_events: Async iterator of v3 stream events.
+
+    Yields:
+        Transformed payloads from ``event_to_dock_payload``.
+    """
     async for ev in astream_events:
         payload = event_to_dock_payload(ev)
         if payload:

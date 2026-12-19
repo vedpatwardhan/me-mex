@@ -10,10 +10,12 @@ _OPEN_STATUSES = frozenset({"running", "paused", "pending", "awaiting_approval"}
 
 
 def _open_jobs(jobs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Filter job rows to statuses that can still block chained successors."""
     return [j for j in jobs if j.get("status") in _OPEN_STATUSES]
 
 
 def route_declares_chain(route: WorkerRoute) -> bool:
+    """Return True when the Supervisor route requests deferral or explicit predecessors."""
     return bool(route.defer or route.after_job_ids or route.after_affinity_keys)
 
 
@@ -23,6 +25,7 @@ def link_route_awaits_predecessor_root(route: WorkerRoute) -> bool:
 
 
 def _dedupe_job_ids(blockers: list[str]) -> list[str]:
+    """Preserve order while removing empty or duplicate blocker job ids."""
     seen: set[str] = set()
     ordered: list[str] = []
     for jid in blockers:
@@ -34,6 +37,7 @@ def _dedupe_job_ids(blockers: list[str]) -> list[str]:
 
 
 def _is_bare_worker_token(key: str) -> bool:
+    """Return True for affinity keys that name a worker kind without ``worker:project`` form."""
     return bool(key) and ":" not in key
 
 
@@ -59,6 +63,7 @@ def _resolve_after_affinity_keys(
     parent_turn_id: str | None = None,
     open_only: bool = True,
 ) -> list[str]:
+    """Resolve each affinity key to a job id from ``jobs``, optionally same-turn and open-only."""
     blockers: list[str] = []
     pool = _open_jobs(jobs) if open_only else jobs
     if parent_turn_id:
@@ -78,6 +83,18 @@ def resolve_blocked_by_job_ids(
     fallback_job_id: str | None = None,
     parent_turn_id: str | None = None,
 ) -> list[str]:
+    """Map ``after_job_ids`` / ``after_affinity_keys`` on a route to concrete blocker ids.
+
+    Args:
+        route: Supervisor worker route possibly declaring chain metadata.
+        jobs: Thread job snapshots visible to dispatch.
+        effective_text: Unused; reserved for future affinity matching on utterances.
+        fallback_job_id: Job id appended when same-turn dispatch needs an implicit blocker.
+        parent_turn_id: When set, affinity resolution is scoped to jobs from that turn.
+
+    Returns:
+        Deduplicated list of predecessor job ids.
+    """
     known_job_ids = {str(j.get("job_id")) for j in jobs if j.get("job_id")}
     blockers: list[str] = []
     for jid in route.after_job_ids or []:
@@ -149,4 +166,5 @@ def resolve_chain_blockers(
 
 
 def should_create_pending_job(route: WorkerRoute, blocked_by: list[str]) -> bool:
+    """Return True when dispatch should enqueue a pending job instead of running inline."""
     return bool(route.defer or blocked_by)

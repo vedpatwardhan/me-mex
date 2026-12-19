@@ -21,6 +21,7 @@ class SearchTools:
 
     @classmethod
     def _get_http_client(cls) -> httpx.Client:
+        """Return a process-wide shared ``httpx.Client`` for fetch/search HTTP."""
         if cls._http_client is None:
             cls._http_client = httpx.Client(
                 timeout=25.0,

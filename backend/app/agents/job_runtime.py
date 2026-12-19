@@ -42,6 +42,7 @@ def checkpoint_job(context: dict[str, Any]) -> None:
 
 
 def _publish_job_update(job: dict[str, Any], source: str = "control") -> None:
+    """Emit a ``job_update`` session event for UI subscribers."""
     from app.agents.session_events import publish_session_event
 
     publish_session_event(
@@ -51,6 +52,7 @@ def _publish_job_update(job: dict[str, Any], source: str = "control") -> None:
 
 
 def _sleep_s() -> float:
+    """Read optional intradoc background throttle seconds from ``INTRADOC_BG_SLEEP_S``."""
     raw = os.getenv("INTRADOC_BG_SLEEP_S", "0")
     try:
         return max(0.0, float(raw))
@@ -65,12 +67,14 @@ _TERMINAL_JOB_STATUSES = frozenset(
 
 
 def list_jobs(thread_id: str) -> list[dict[str, Any]]:
+    """Return snapshots of all jobs registered for a thread (any status)."""
     with _registry_lock:
         ids = list(_by_thread.get(thread_id, []))
         return [dict(_jobs[jid]) for jid in ids if jid in _jobs]
 
 
 def list_open_jobs(thread_id: str) -> list[dict[str, Any]]:
+    """Return jobs still considered active (running, paused, pending, awaiting approval)."""
     return [job for job in list_jobs(thread_id) if job.get("status") in _OPEN_JOB_STATUSES]
 
 
@@ -100,6 +104,7 @@ def park_active_jobs(thread_id: str) -> list[dict[str, Any]]:
 
 
 def get_job(job_id: str) -> dict[str, Any] | None:
+    """Lookup one job snapshot by id across all threads."""
     with _registry_lock:
         job = _jobs.get(job_id)
         return dict(job) if job else None
@@ -229,6 +234,7 @@ def reconcile_pending_approvals(thread_id: str, pending_approval_ids: set[str]) 
 
 
 def resume_job(job_id: str) -> dict[str, Any] | None:
+    """Mark a paused registry job running and signal its resume event (legacy resume path)."""
     with _registry_lock:
         job = _jobs.get(job_id)
         if not job:
@@ -240,6 +246,7 @@ def resume_job(job_id: str) -> dict[str, Any] | None:
 
 
 def _finish_job(job_id: str, output: dict[str, Any], *, project_id: str | None = None) -> None:
+    """Terminalize a job, persist history, observer ingest, and chain successor scheduling."""
     job_snapshot: dict[str, Any] | None = None
     with _registry_lock:
         job = _jobs.get(job_id)
@@ -335,6 +342,7 @@ def schedule_pending_successors(thread_id: str) -> None:
 
 
 def cancel_pending_dependents(thread_id: str, failed_job_id: str) -> None:
+    """Cancel pending jobs that listed ``failed_job_id`` as a blocker."""
     with _registry_lock:
         for jid in _by_thread.get(thread_id, []):
             job = _jobs.get(jid)
@@ -353,6 +361,7 @@ def cancel_pending_dependents(thread_id: str, failed_job_id: str) -> None:
 
 
 def _fail_pending_job(job_id: str, message: str) -> None:
+    """Mark a pending job errored when materialization or activation fails."""
     with _registry_lock:
         job = _jobs.get(job_id)
         if not job:
@@ -376,6 +385,7 @@ def _activate_pending_job(
     text: str,
     worker_fn: Callable[[ToolContext, str, dict], dict],
 ) -> None:
+    """Flip a pending job to running and start its worker on a background thread."""
     worker_kind = ""
     thread_id = ""
     pid = ""
@@ -441,6 +451,7 @@ def _activate_pending_job(
             dispatch_ctx["custom_fields"] = fields
 
     def _run() -> None:
+        """Thread entrypoint wrapping ``_execute_worker_thread`` for this pending activation."""
         _execute_worker_thread(
             job_id=job_id,
             worker_kind=worker_kind,
@@ -466,6 +477,7 @@ def _execute_worker_thread(
     dispatch_ctx: dict[str, Any],
     worker_fn: Callable[[ToolContext, str, dict], dict],
 ) -> None:
+    """Run one worker with cancel/resume events, optional intradoc sleep, and finish handling."""
     with _registry_lock:
         cancel_event = _cancel_events.setdefault(job_id, threading.Event())
         resume_event = _resume_events.setdefault(job_id, threading.Event())
@@ -474,6 +486,7 @@ def _execute_worker_thread(
             job_row["started_at_monotonic"] = time.monotonic()
 
     def checkpoint() -> None:
+        """Cooperative pause/cancel hook injected into worker ``_job_control``."""
         control_context = {
             **dispatch_ctx,
             "_job_control": {
@@ -543,6 +556,7 @@ def create_pending_job(
     affinity_key: str = "",
     chain_meta: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
+    """Register a dependency-blocked job in the thread ledger without starting it yet."""
     from app.agents.job_chain import would_create_cycle
 
     blockers = [str(x) for x in (blocked_by_job_ids or []) if x]
@@ -608,6 +622,7 @@ def update_pending_job(
     dispatch_context_patch: dict[str, Any] | None = None,
     edit_revision: int | None = None,
 ) -> dict[str, Any]:
+    """Edit label, request text, or dispatch context on a pending job (optimistic revision)."""
     with _registry_lock:
         job = _jobs.get(job_id)
         if (
@@ -654,6 +669,7 @@ def run_pending_job(
     *,
     project_id: str | None = None,
 ) -> dict[str, Any]:
+    """Manually start a pending job after predecessors finish and context materializes."""
     from app.agents.job_chain import all_predecessors_satisfied, materialize_successor_context
     from app.agents.worker_registry import worker_handler
     from app.db import ToolContext, get_store
@@ -713,6 +729,7 @@ def dispatch_background_worker(
     project_id: str | None = None,
     plan: JobDispatchPlan | None = None,
 ) -> dict[str, Any] | None:
+    """Create or update a running background job per ``JobDispatchPlan`` and spawn its thread."""
     if plan is not None and plan.action == "skip":
         return None
 
@@ -762,6 +779,7 @@ def dispatch_background_worker(
             _resume_events[job_id].set()
 
     def _run() -> None:
+        """Thread entrypoint for a freshly dispatched background worker."""
         _execute_worker_thread(
             job_id=job_id,
             worker_kind=worker_kind,
@@ -795,6 +813,7 @@ def _new_job_record(
     text: str,
     affinity_key: str,
 ) -> dict[str, Any]:
+    """Build an in-memory running-job record before registry insertion."""
     return {
         "job_id": job_id,
         "kind": worker_kind,
@@ -819,6 +838,7 @@ def start_background_worker(
     worker_fn: Callable[[ToolContext, str, dict], dict],
     project_id: str | None = None,
 ) -> dict[str, Any]:
+    """Convenience wrapper that always creates a new background job with default affinity."""
     plan = JobDispatchPlan(
         action="create", affinity_key=f"{worker_kind}:{project_id or ctx.project_id}"
     )
@@ -844,6 +864,7 @@ def start_background_intradoc(
     context: dict,
     worker_fn: Callable[[ToolContext, str, dict], dict],
 ) -> dict[str, Any]:
+    """Start an intradoc deep-read worker in the background for the active project."""
     return start_background_worker(
         thread_id=thread_id,
         worker_kind="intradoc",

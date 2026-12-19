@@ -26,6 +26,7 @@ _load_error: str | None = None
 
 
 def _get_whisper():
+    """Load and cache the singleton ``WhisperModel`` (faster-whisper) for the voice rail."""
     global _whisper_model, _load_error
     if _whisper_model is not None:
         return _whisper_model
@@ -50,6 +51,7 @@ def _get_whisper():
 
 
 def _maybe_save_upload(data: bytes, suffix: str) -> Path | None:
+    """Optionally persist raw upload bytes when ``WHISPER_STT_SAVE_DIR`` is set."""
     if not STT_SAVE_DIR:
         return None
     out_dir = Path(STT_SAVE_DIR).expanduser()
@@ -61,6 +63,7 @@ def _maybe_save_upload(data: bytes, suffix: str) -> Path | None:
 
 
 def _prepare_waveform(tmp_path: str):
+    """Decode uploaded audio to float waveform and peak-normalize quiet browser WebM."""
     import numpy as np
     from faster_whisper import decode_audio
 
@@ -74,6 +77,7 @@ def _prepare_waveform(tmp_path: str):
 
 
 def _transcribe_sync(data: bytes, filename: str) -> dict[str, Any]:
+    """Blocking STT path: write temp file, decode, run Whisper, return text and language."""
     suffix = Path(filename or "utterance.webm").suffix or ".webm"
     _maybe_save_upload(data, suffix)
     with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
@@ -109,6 +113,19 @@ def _transcribe_sync(data: bytes, filename: str) -> dict[str, Any]:
 
 
 async def transcribe_upload(data: bytes, filename: str = "utterance.webm") -> dict[str, Any]:
+    """Transcribe multipart audio from ``POST /api/voice/stt/transcribe`` without blocking the event loop.
+
+    Args:
+        data: Raw WebM (or other) bytes from MediaRecorder.
+        filename: Original filename; used to pick a temp suffix.
+
+    Returns:
+        Dict with ``text`` and detected ``language``.
+
+    Raises:
+        ValueError: Empty payload.
+        RuntimeError: Whisper model failed to load.
+    """
     if not data:
         raise ValueError("empty audio")
     return await asyncio.to_thread(_transcribe_sync, data, filename)

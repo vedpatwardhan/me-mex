@@ -31,6 +31,7 @@ from app.llm.schemas import (
     SectionRoleEntry,
     WorkerRoute,
 )
+from app.llm.stub_routing import keyword_route
 from app.models import Project
 from app.prompts import load_prompt
 from app.services.phase_timing import log_phase
@@ -41,6 +42,7 @@ STUB_CONCEPTS = [
 
 
 def _intradoc_from_recorded(text: str) -> dict[str, Any] | None:
+    """Build intradoc-shaped dict from test fixture rows, or None if unset."""
     if not _recorded_intradoc:
         return None
     splitter = RecursiveCharacterTextSplitter(
@@ -69,6 +71,7 @@ _recorded_intradoc: list[dict[str, str]] | None = None
 
 
 def set_recorded_intradoc(rows: list[dict[str, str]] | None) -> None:
+    """Inject deterministic intradoc concepts (bypasses LLM map/reduce)."""
     global _recorded_intradoc
     _recorded_intradoc = rows
 
@@ -76,6 +79,7 @@ def set_recorded_intradoc(rows: list[dict[str, str]] | None) -> None:
 def _concepts_from_consolidated(
     consolidated: ConsolidateResult,
 ) -> list[dict[str, Any]]:
+    """Assign staging-style concept ids from reduce output."""
     out: list[dict[str, Any]] = []
     for i, c in enumerate(consolidated.concepts):
         out.append(
@@ -93,6 +97,7 @@ def _concepts_from_consolidated(
 
 
 def _supervisor_system_prompt(inp: dict) -> str:
+    """Assemble Supervisor system text from prompts, contract, and routing hints."""
     scope = inp.get("project_scope") or ""
     core = (
         load_prompt("worker_route_compact")
@@ -145,9 +150,11 @@ def _supervisor_system_prompt(inp: dict) -> str:
 
 
 def _live_supervisor() -> Runnable:
+    """Worker LLM: structured ``WorkerRoute`` for Supervisor classify."""
     from app.agents.supervisor_routing_budget import supervisor_completion_floor
 
     def _run(inp: dict) -> WorkerRoute:
+        """Invoke prompt + structured LLM with dynamic system prompt."""
         max_tokens = int(inp.get("supervisor_max_tokens") or supervisor_completion_floor())
         prompt = ChatPromptTemplate.from_messages(
             [
@@ -167,6 +174,7 @@ def _live_supervisor() -> Runnable:
 
 
 def _live_conversation() -> Runnable:
+    """Worker LLM: free-form chat reply scoped to project introduction."""
     prompt = ChatPromptTemplate.from_messages(
         [
             ("system", load_prompt("conversation", project_scope="{project_scope}")),
@@ -177,6 +185,7 @@ def _live_conversation() -> Runnable:
 
 
 def _live_gist_draft() -> Runnable:
+    """Worker LLM: short ROOT gist draft from extracted source text."""
     prompt = ChatPromptTemplate.from_messages(
         [
             ("system", load_prompt("gist_draft", project_scope="{project_scope}")),
@@ -193,6 +202,7 @@ def _live_gist_draft() -> Runnable:
 
 
 def _live_scope() -> Runnable:
+    """Worker LLM: structured project scope revision (``ProjectScopeResult``)."""
     prompt = ChatPromptTemplate.from_messages(
         [
             ("system", load_prompt("project_scope")),
@@ -203,6 +213,7 @@ def _live_scope() -> Runnable:
 
 
 def _live_document_structure() -> Runnable:
+    """Ingest LLM: pick section ids/roles for gist or intradoc structure."""
     prompt = ChatPromptTemplate.from_messages(
         [
             ("system", load_prompt("document_structure")),
@@ -226,7 +237,10 @@ def _live_document_structure() -> Runnable:
 
 
 def _stub_document_structure() -> Runnable:
+    """Stub ingest chain: select first N outline ids without vLLM."""
+
     def _run(payload: dict[str, Any]) -> DocumentSectionSelection:
+        """Deterministic section selection capped by ``max_sections``."""
         purpose = str(payload.get("purpose") or "")
         max_sections = int(payload.get("max_sections") or 0)
         outline_raw = payload.get("outline_json") or "{}"
@@ -255,6 +269,7 @@ def _stub_document_structure() -> Runnable:
 
 
 def _live_retrieval_summary() -> Runnable:
+    """Worker LLM: summarize retrieval context (conversation-style prompt)."""
     prompt = ChatPromptTemplate.from_messages(
         [
             ("system", load_prompt("conversation", project_scope="{project_scope}")),
@@ -267,6 +282,7 @@ def _live_retrieval_summary() -> Runnable:
 
 
 def _live_intradoc() -> Runnable:
+    """Ingest LLM: map-reduce passage extraction and concept consolidation."""
     map_prompt = ChatPromptTemplate.from_messages(
         [
             (
@@ -296,6 +312,7 @@ def _live_intradoc() -> Runnable:
     )
 
     def _intradoc(inputs: dict[str, Any]) -> dict[str, Any]:
+        """Split text, batch map extractions, hierarchical reduce, emit staging dict."""
         pipeline_start = time.perf_counter()
         text = inputs.get("text") or ""
         recorded = _intradoc_from_recorded(text)
@@ -360,6 +377,7 @@ def _live_intradoc() -> Runnable:
         def reduce_group(
             concepts: list[dict[str, Any]], section_summaries: list[str]
         ) -> ConsolidateResult:
+            """Single reduce LLM call merging a batch of raw concepts."""
             nonlocal reduce_calls, reduce_ms
             if callable(checkpoint):
                 checkpoint()
@@ -423,6 +441,7 @@ def _live_intradoc() -> Runnable:
 
 
 def _live_intradoc_manifest_v2() -> Runnable:
+    """Ingest LLM: manifest concept outline then per-concept hydrate."""
     manifest_prompt = ChatPromptTemplate.from_messages(
         [
             ("system", load_prompt("intradoc_manifest", doc_title="{doc_title}")),
@@ -449,6 +468,7 @@ def _live_intradoc_manifest_v2() -> Runnable:
     def _section_text(
         text: str, section_ids: list[str], structure_sections: list[dict[str, Any]]
     ) -> str:
+        """Concatenate source spans for manifest concept section ids."""
         by_id = {str(s.get("id")): s for s in structure_sections}
         parts: list[str] = []
         for sid in section_ids:
@@ -461,6 +481,7 @@ def _live_intradoc_manifest_v2() -> Runnable:
         return "\n\n".join(p for p in parts if p)
 
     def _intradoc_v2(inputs: dict[str, Any]) -> dict[str, Any]:
+        """Manifest invoke, parallel hydrates, return staging-shaped concept/passage dict."""
         pipeline_start = time.perf_counter()
         text = (inputs.get("text") or "").strip()
         recorded = _intradoc_from_recorded(text)
@@ -564,6 +585,7 @@ def _live_intradoc_manifest_v2() -> Runnable:
 
 
 def _select_intradoc_chain() -> Runnable:
+    """Choose map-reduce or manifest_v2 intradoc runnable from settings."""
     if settings.INTRADOC_PIPELINE == "manifest_v2":
         return _live_intradoc_manifest_v2()
     return _live_intradoc()
@@ -573,9 +595,10 @@ def _select_intradoc_chain() -> Runnable:
 
 
 def _stub_supervisor() -> Runnable:
-    from app.llm.stub_routing import keyword_route
+    """Stub Supervisor: keyword router, no vLLM."""
 
     def _run(inp: dict) -> WorkerRoute:
+        """Map user text + context to ``WorkerRoute`` via keyword rules."""
         intro = inp.get("introduction")
         if intro is None:
             intro = inp.get("project_scope") or ""
@@ -588,7 +611,10 @@ def _stub_supervisor() -> Runnable:
 
 
 def _stub_conversation() -> Runnable:
+    """Stub conversation worker echoing user text."""
+
     def _run(inp: dict) -> str:
+        """Return prefixed echo of input text for offline mode."""
         scope = (inp.get("project_scope") or "").strip()
         prefix = f"[stub] Project scope: {scope[:120]}… " if scope else "[stub] "
         return f"{prefix}You said: {inp['text'][:400]}"
@@ -597,11 +623,15 @@ def _stub_conversation() -> Runnable:
 
 
 def _stub_gist_draft() -> Runnable:
+    """Stub gist worker: truncate source text to 400 chars."""
     return RunnableLambda(lambda inp: (inp.get("text") or "")[:400])
 
 
 def _stub_scope() -> Runnable:
+    """Stub scope worker merging baseline and latest message without LLM."""
+
     def _run(inp: dict) -> ProjectScopeResult:
+        """Heuristic incremental vs replace scope from JSON payload."""
         payload = inp.get("payload") or "{}"
         try:
             parsed = json.loads(payload)
@@ -621,7 +651,10 @@ def _stub_scope() -> Runnable:
 
 
 def _stub_retrieval() -> Runnable:
+    """Stub retrieval summary without vLLM."""
+
     def _run(inp: dict) -> str:
+        """Report highlight count and query prefix for offline tests."""
         ids = inp.get("highlighted_ids") or []
         return f"[stub] Highlighted {len(ids)} related nodes for: {inp.get('query', '')[:120]}"
 
@@ -629,7 +662,10 @@ def _stub_retrieval() -> Runnable:
 
 
 def _stub_intradoc() -> Runnable:
+    """Stub intradoc: per-chunk titles from text, fake consolidate."""
+
     def _run(inp: dict) -> dict[str, Any]:
+        """Split text and emit one concept per chunk without map/reduce LLM."""
         text = (inp.get("text") or "").strip()
         recorded = _intradoc_from_recorded(text)
         if recorded is not None:
@@ -676,6 +712,8 @@ def _stub_intradoc() -> Runnable:
 
 @dataclass
 class AgentChains:
+    """Bundle of LangChain runnables invoked by workers and ingest."""
+
     supervisor: Runnable
     conversation: Runnable
     gist_draft: Runnable
@@ -689,15 +727,18 @@ _override: AgentChains | None = None
 
 
 def set_chains_override(chains: AgentChains | None) -> None:
+    """Replace process-wide chain bundle (tests); None clears override."""
     global _override
     _override = chains
 
 
 def is_chains_overridden() -> bool:
+    """True when ``set_chains_override`` installed a test bundle."""
     return _override is not None
 
 
 def get_chains() -> AgentChains:
+    """Live vLLM runnables or deterministic stubs per ``CHAT_LLM_MODE``."""
     if _override is not None:
         return _override
     if settings.CHAT_LLM_MODE == "live":
