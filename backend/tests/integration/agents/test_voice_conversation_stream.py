@@ -46,7 +46,6 @@ def test_conversation_turn_does_not_park_background_jobs(client, project_scoped,
             "text": "While that paper is being read, let's talk about what I should focus on.",
             "thread_id": "voice-background-chat",
             "context_json": {
-                "dock_turn": True,
                 "active_project_id": project_scoped.id,
                 "project_id": project_scoped.id,
                 "custom_fields": {"paper": "https://arxiv.org/pdf/2605.11550"},
@@ -86,7 +85,6 @@ def test_gist_for_another_source_leaves_running_intradoc_job_running(
             "text": "Give me a broad overview of this other paper.",
             "thread_id": thread_id,
             "context_json": {
-                "dock_turn": True,
                 "active_project_id": project_scoped.id,
                 "custom_fields": {"paper": "https://arxiv.org/pdf/2610.20951"},
             },
@@ -115,7 +113,6 @@ def test_multi_paper_mixed_workers_dispatches_several_jobs(client, project_scope
             "text": text,
             "thread_id": thread_id,
             "context_json": {
-                "dock_turn": True,
                 "active_project_id": project_scoped.id,
                 "custom_fields": {
                     "paper1": "https://arxiv.org/pdf/2605.11550",
@@ -160,7 +157,6 @@ def test_scope_completion_acknowledgement_stays_in_conversation(client, store, p
             "text": "The project scope is done; what is next?",
             "thread_id": thread_id,
             "context_json": {
-                "dock_turn": True,
                 "active_project_id": project_scoped.id,
                 "project_id": project_scoped.id,
                 "custom_fields": {},
@@ -182,7 +178,6 @@ def test_post_scope_next_steps_after_committed_scope(client, project_scoped):
             "text": "I'd like to proceed with the next steps, what's next.",
             "thread_id": "voice-post-scope-next-fix",
             "context_json": {
-                "dock_turn": True,
                 "active_project_id": project_scoped.id,
                 "project_id": project_scoped.id,
                 "custom_fields": {},
@@ -227,7 +222,6 @@ def test_dock_turn_job_control_cancels_selected_job_without_dispatching_new_work
             "text": "Abort the redundant gist job for the first paper.",
             "thread_id": thread_id,
             "context_json": {
-                "dock_turn": True,
                 "active_project_id": project_scoped.id,
                 "project_id": project_scoped.id,
                 "custom_fields": {},
@@ -274,7 +268,6 @@ def test_dock_turn_status_check_does_not_pause_misrouted_job_control(
             ),
             "thread_id": thread_id,
             "context_json": {
-                "dock_turn": True,
                 "active_project_id": project_scoped.id,
                 "project_id": project_scoped.id,
                 "custom_fields": {},
@@ -356,7 +349,6 @@ def test_dock_turn_link_resolves_named_nodes_and_commits_the_requested_edge(
             "text": "Connect the DAWN paper gist with the Genesis node.",
             "thread_id": thread_id,
             "context_json": {
-                "dock_turn": True,
                 "active_project_id": project_scoped.id,
                 "project_id": project_scoped.id,
                 "custom_fields": {},

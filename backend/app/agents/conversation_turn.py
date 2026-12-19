@@ -37,7 +37,6 @@ from app.agents.session_plane import (
 from app.agents.source_reference import resolve_source_reference
 from app.agents.supervisor_routing_budget import plan_incomplete, should_append_supervisor_reply
 from app.agents.turn_dispatch import (
-    is_dock_turn,
     needs_foreground_dispatch,
     resolve_turn_route_async,
 )
@@ -55,7 +54,7 @@ from app.config import settings
 from app.db import ToolContext, get_store
 from app.llm.schemas import WorkerRoute
 
-_log = logging.getLogger("memex.v2.dock_turn")
+_log = logging.getLogger("memex.v2.conversation_turn")
 
 _OPEN_JOB_STATUSES = frozenset({"running", "paused", "pending", "awaiting_approval"})
 
@@ -166,23 +165,21 @@ async def astream_conversation_turn(
         project_id: Project owning the graph and jobs.
         thread_id: Session thread for checkpoints and job runtime.
         text: Raw user message from the dock POST.
-        context_json: Dock context (custom fields, graph selection, ``dock_turn``).
+        context_json: Dock context (custom fields, graph selection, session fields).
 
     Yields:
         Dock stream events: ``turn_meta``, ``token``, ``custom`` (jobs), ``turn_end``,
         or ``turn_aborted``.
     """
     ctx_json = dict(context_json or {})
-    dock_turn = is_dock_turn(ctx_json)
     turn_id = str(ctx_json.get("turn_id") or new_turn_id())
     begin_turn_journal(thread_id, turn_id)
     set_pending_user_text(thread_id, turn_id, text)
     yield {"type": "turn_meta", "turn_id": turn_id, "text": (text or "")[:8000]}
     _log.info(
-        "conversation_stream thread_id=%s project_id=%s dock_turn=%s text_len=%d",
+        "conversation_stream thread_id=%s project_id=%s text_len=%d",
         thread_id,
         project_id,
-        dock_turn,
         len(text or ""),
     )
     store = get_store()
@@ -305,7 +302,6 @@ async def astream_conversation_turn(
         )
     dispatch = needs_foreground_dispatch(
         decision,
-        dock_turn=dock_turn,
         scope_blocked=scope_blocked,
     )
     fields = routing_context.get("custom_fields") or {}
@@ -375,12 +371,12 @@ async def astream_conversation_turn(
         if sub.worker != "job_control"
         and sub.intent != "job_control"
         and not (sub.worker == "conversation" and sub.intent in {"status", "conversation"})
-        and needs_foreground_dispatch(sub, dock_turn=dock_turn, scope_blocked=scope_blocked)
+        and needs_foreground_dispatch(sub, scope_blocked=scope_blocked)
     ]
     conversation_only = (
         all(
             sub.worker == "conversation"
-            and not needs_foreground_dispatch(sub, dock_turn=dock_turn, scope_blocked=scope_blocked)
+            and not needs_foreground_dispatch(sub, scope_blocked=scope_blocked)
             for sub in dispatch_decisions
         )
         and not background_decisions
@@ -394,9 +390,7 @@ async def astream_conversation_turn(
 
     for sub in background_decisions:
         sub_kind = sub.worker
-        sub_dispatch = needs_foreground_dispatch(
-            sub, dock_turn=dock_turn, scope_blocked=scope_blocked
-        )
+        sub_dispatch = needs_foreground_dispatch(sub, scope_blocked=scope_blocked)
         if sub_dispatch and sub_kind in {"gist", "intradoc"}:
             selected_roots = [
                 node_id

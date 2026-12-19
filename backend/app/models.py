@@ -198,8 +198,7 @@ class PendingApproval(BaseModel):
 class AgentTurnRequest(BaseModel):
     """Turn envelope for dock streaming: user text, thread, and session context.
 
-    Set ``context_json.dock_turn`` (or use POST ``/api/conversation/turn/stream``, which sets it)
-    to route through plane-1 voice on the conversation turn path.
+    Use with POST ``/api/conversation/turn/stream`` for the production conversation turn path.
     """
 
     text: str

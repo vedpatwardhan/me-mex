@@ -187,10 +187,10 @@ def supervisor_completion_cap() -> int:
 
 
 def supervisor_max_tokens(context: dict[str, Any] | None) -> int:
-    """Scale Supervisor max completion tokens from session and dock complexity.
+    """Scale Supervisor max completion tokens from session and routing complexity.
 
     Args:
-        context: Routing context (URLs, jobs, graph size, ``dock_turn`` flag).
+        context: Routing context (URLs, jobs, graph size, custom fields).
 
     Returns:
         Token limit between floor and cap for the Supervisor routing call.
@@ -206,22 +206,16 @@ def supervisor_max_tokens(context: dict[str, Any] | None) -> int:
         pending_count,
         len((context or {}).get("custom_fields") or {}),
         graph_targets,
+        2,
     )
-    dock_turn = bool((context or {}).get("dock_turn"))
-    if dock_turn:
-        scale = max(scale, 2)
     cap = supervisor_completion_cap()
-    floor = supervisor_completion_floor()
-    if dock_turn:
-        floor = max(floor, 1408)
+    floor = max(supervisor_completion_floor(), 1408)
     if scale >= 2:
         floor = max(floor, 1280)
     if scale >= 3:
         floor = max(floor, 1760)
     if job_count + pending_count >= 1 and url_count >= 1:
         floor = max(floor, 1408)
-    if scale < 2 and not dock_turn:
-        return max(floor, min(cap, floor))
     scaled = min(cap, max(768, 256 * scale))
     return min(cap, max(scaled, floor))
 

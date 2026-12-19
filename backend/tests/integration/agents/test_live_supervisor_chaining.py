@@ -23,7 +23,6 @@ def _route(utterance: str, fields: dict, graph_candidates: list) -> dict:
         introduction="Robotics research on graph-grounded papers.",
     )
     context = {
-        "dock_turn": True,
         "custom_fields": fields,
         "graph_candidates": graph_candidates,
         "session_state": {

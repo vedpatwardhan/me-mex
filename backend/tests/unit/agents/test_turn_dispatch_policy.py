@@ -12,25 +12,23 @@ from app.llm.schemas import WorkerRoute
 
 @pytest.mark.dock_turn_plane
 @pytest.mark.parametrize(
-    "decision,voice,expected",
+    "decision,expected",
     [
-        (WorkerRoute(worker="conversation", intent="conversation", dispatch=False), True, False),
-        (WorkerRoute(worker="retrieval", intent="retrieval", dispatch=True), True, True),
-        (WorkerRoute(worker="intradoc", intent="source_analysis", dispatch=True), True, True),
-        (WorkerRoute(worker="conversation", intent="conversation", dispatch=False), False, False),
+        (WorkerRoute(worker="conversation", intent="conversation", dispatch=False), False),
+        (WorkerRoute(worker="retrieval", intent="retrieval", dispatch=True), True),
+        (WorkerRoute(worker="intradoc", intent="source_analysis", dispatch=True), True),
     ],
 )
-def test_needs_foreground_dispatch(decision, voice, expected):
-    assert needs_foreground_dispatch(decision, dock_turn=voice) is expected
+def test_needs_foreground_dispatch(decision, expected):
+    assert needs_foreground_dispatch(decision) is expected
 
 
 @pytest.mark.dock_turn_plane
 def test_project_scope_dispatch_comes_from_supervisor_decision():
     proposal = WorkerRoute(worker="project_scope", intent="scope_save", dispatch=True)
     conversation = WorkerRoute(worker="project_scope", intent="scope_conversation", dispatch=False)
-    assert needs_foreground_dispatch(proposal, dock_turn=True) is True
-    assert needs_foreground_dispatch(conversation, dock_turn=True) is False
-    assert needs_foreground_dispatch(proposal, dock_turn=False) is False
+    assert needs_foreground_dispatch(proposal) is True
+    assert needs_foreground_dispatch(conversation) is False
 
 
 @pytest.mark.dock_turn_plane

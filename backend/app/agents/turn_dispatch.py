@@ -1,4 +1,4 @@
-"""Dock-turn dispatch policy: foreground worker dispatch when dock_turn is set."""
+"""Conversation-turn dispatch policy: when Supervisor routes may enqueue foreground workers."""
 
 from __future__ import annotations
 
@@ -10,41 +10,21 @@ from app.errors import NotFoundError
 from app.llm.schemas import WorkerRoute
 
 
-def is_dock_turn(context_json: dict[str, Any] | None) -> bool:
-    """Return whether the request context marks an interactive dock turn.
-
-    Args:
-        context_json: Dock POST context; reads ``dock_turn`` as bool or string.
-
-    Returns:
-        True when foreground worker dispatch is allowed for this request.
-    """
-    if not context_json:
-        return False
-    if context_json.get("dock_turn") is True:
-        return True
-    return str(context_json.get("dock_turn", "")).lower() in ("1", "true", "yes")
-
-
 def needs_foreground_dispatch(
     decision: WorkerRoute,
     *,
-    dock_turn: bool,
     scope_blocked: bool = False,
 ) -> bool:
-    """Decide if a routed worker should run from this dock turn (not conversation-only).
+    """Decide if a routed worker should run from this conversation stream turn.
 
     Args:
         decision: Supervisor ``WorkerRoute`` with ``dispatch`` and ``worker``.
-        dock_turn: From ``is_dock_turn`` on the same request.
         scope_blocked: True when P1 scope gate blocked graph writes.
 
     Returns:
-        True when the decision requests dispatch of a non-conversation worker on a dock turn.
+        True when the decision requests dispatch of a non-conversation worker.
     """
-    return bool(
-        dock_turn and not scope_blocked and decision.dispatch and decision.worker != "conversation"
-    )
+    return bool(not scope_blocked and decision.dispatch and decision.worker != "conversation")
 
 
 def _valid_root_id(candidates: dict[str, dict[str, Any]], node_id: str | None) -> str | None:

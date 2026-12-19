@@ -15,7 +15,6 @@ def dock_context(
     extra: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     ctx: dict[str, Any] = {
-        "dock_turn": True,
         "active_project_id": project_id,
         "project_id": project_id,
     }

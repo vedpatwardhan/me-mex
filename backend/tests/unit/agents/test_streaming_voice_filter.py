@@ -9,6 +9,6 @@ def test_worker_reply_not_dock_reply_on_voice():
         "name": "worker",
         "data": {"output": {"reply": "worker said this"}},
     }
-    payload = event_to_dock_payload(ev, dock_turn=True)
+    payload = event_to_dock_payload(ev)
     assert payload
     assert payload["type"] == "worker_progress"

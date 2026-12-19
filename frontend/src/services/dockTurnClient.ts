@@ -92,7 +92,7 @@ export async function streamVoiceConversation(
   opts: StreamVoiceConversationOptions,
 ): Promise<{ turnId: string; turnEnd?: Record<string, unknown> }> {
   const turnId = opts.turnId || `turn_${Date.now().toString(36)}`;
-  const context_json = { ...opts.contextJson, dock_turn: true, turn_id: turnId };
+  const context_json = { ...opts.contextJson, turn_id: turnId };
   opts.onEvent({
     type: 'turn_start',
     text: opts.text.slice(0, 8000),

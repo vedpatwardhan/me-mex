@@ -482,9 +482,7 @@ async def astream_agent_turn(
 ):
     """Yield dock SSE payloads from astream_events v3."""
     from app.agents.streaming import event_to_dock_payload
-    from app.agents.turn_dispatch import is_dock_turn
 
-    voice = is_dock_turn(context_json)
     graph = get_compiled_graph()
     state: AgentState = {
         "text": text,
@@ -496,7 +494,7 @@ async def astream_agent_turn(
     config = {"configurable": {"thread_id": thread_id}}
     event_iter = await graph.astream_events(state, config=config, version="v3")
     async for ev in event_iter:
-        payload = event_to_dock_payload(ev, dock_turn=voice)
+        payload = event_to_dock_payload(ev)
         if payload:
             yield payload
     snap = await graph.aget_state(config)

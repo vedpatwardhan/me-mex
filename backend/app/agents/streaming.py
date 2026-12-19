@@ -6,16 +6,11 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 
-def event_to_dock_payload(
-    ev: dict[str, Any],
-    *,
-    dock_turn: bool = False,
-) -> dict[str, Any] | None:
+def event_to_dock_payload(ev: dict[str, Any]) -> dict[str, Any] | None:
     """Map one LangGraph ``astream_events`` v3 record to a dock SSE-shaped dict.
 
     Args:
         ev: Raw event dict with ``event``, ``data``, and optional ``name``.
-        dock_turn: When True, worker replies surface as ``worker_progress`` not ``reply``.
 
     Returns:
         Dock payload (token, custom, approval, task, etc.) or None to skip.
@@ -50,12 +45,8 @@ def event_to_dock_payload(
                             "detail": out.get("reply"),
                         }
                     elif out.get("reply"):
-                        if dock_turn:
-                            payload["type"] = "worker_progress"
-                            payload["content"] = out.get("reply")
-                        else:
-                            payload["type"] = "reply"
-                            payload["content"] = out.get("reply")
+                        payload["type"] = "worker_progress"
+                        payload["content"] = out.get("reply")
             return payload
     return None
 

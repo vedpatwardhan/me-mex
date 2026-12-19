@@ -101,7 +101,7 @@ Read this before [§12](#12-langgraph--langchain-runtime-interactive-agent).
 | [`backend/app/agents/graph.py`](../backend/app/agents/graph.py) | `build_graph`, `astream_agent_turn`, `_workflow_observer` |
 | [`backend/app/agents/workers.py`](../backend/app/agents/workers.py) | Worker bodies, `route_intent`, `conversation_worker` (REST) |
 | [`backend/app/agents/job_runtime.py`](../backend/app/agents/job_runtime.py) | Background intradoc, job park/resume |
-| [`voice_worker/voice_agent/worker.py`](../voice_worker/voice_agent/worker.py) | LiveKit room → `POST /api/conversation/turn/stream` (`dock_turn`) |
+| [`voice_worker/voice_agent/worker.py`](../voice_worker/voice_agent/worker.py) | LiveKit room → `POST /api/conversation/turn/stream` |
 
 **Target vs today:** voice should **not** route spoken replies through a single synchronous `_worker_node`; see [§12.13](#1213-spec-vs-implementation).
 
@@ -502,7 +502,7 @@ Prefer **dynamic `interrupt()`** for HITL only—not for parking background work
 
 ```
 voice: STT → Conversation(stream, session_briefing from Observer) → TTS → dock transcript
-       └─ optional dispatch(thread_id, worker_kind, context_json.dock_turn=true)
+       └─ optional dispatch(thread_id, worker_kind, context_json)
             → LangGraph workers (async) → Observer → WorkflowAgent → dock cards
             → proactive Convo one-liner + TTS on done / awaiting_approval
 Observer: always jobs + briefing; runs without a foreground graph step on chit-chat turns
@@ -515,7 +515,7 @@ Barge-in → cancel foreground TTS/stream only; debounce proactive TTS per job_i
 
 ### 12.11 Conversation-first voice (normative)
 
-1. **LiveKit path:** STT → **Conversation endpoint** (contract TBD: backend stream or Colab hop) with `context_json.dock_turn = true`.
+1. **LiveKit path:** STT → **Conversation endpoint** (contract TBD: backend stream or Colab hop) via `POST /api/conversation/turn/stream`.
 2. **Dialogue only:** Conversation has **no tools** on voice — no `fetch`, `open_passages`, or retrieval. Facts → **dispatch** plane 3 ([§8](#8-supervisor-routing-intent--agent)).
 3. **Interim contract:** For an information task dispatched in the current turn, Convo acknowledges that the supplied source is being processed and makes no source-specific claims until worker output is available. While `jobs[].status == running`, it can continue normal conversation and accurately use briefing/`jobs` for status questions.
 4. **Token budget:** Conversation uses low `max_tokens` (`DOCK_STREAM_MAX_TOKENS`, default **220** on voice stream).
@@ -567,4 +567,4 @@ Honest gap table — engineering backlog after this spec:
 | Streamed tokens to TTS from Conversation | Yes | Voice stream streams Conversation; REST harness may still sync workers |
 | Proactive job-complete TTS | Always (§12.12) | Partial — Observer generates proactive/gist follow-up via Conversation |
 | `session_briefing` on Conversation | Yes | Partial — embedded in voice stream prompts |
-| `context_json.dock_turn` | Specified | Not honored in router |
+| `context_json.dock_turn` | Removed | Conversation stream always may foreground-dispatch workers |

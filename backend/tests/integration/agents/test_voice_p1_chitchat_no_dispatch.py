@@ -7,7 +7,6 @@ pytestmark = [pytest.mark.dock_turn_plane, *LLM]
 
 def test_chitchat_empty_scope_no_scope_dispatch(client, empty_project):
     ctx = {
-        "dock_turn": True,
         "active_project_id": empty_project.id,
         "project_id": empty_project.id,
     }

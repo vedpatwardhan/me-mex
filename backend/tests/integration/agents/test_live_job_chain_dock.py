@@ -36,7 +36,6 @@ def _skip_unless_live():
 
 def _genesis_graph_ctx(project_id: str, **extra) -> dict:
     return {
-        "dock_turn": True,
         "active_project_id": project_id,
         "project_id": project_id,
         "custom_fields": {"paper": PAPER},

@@ -189,7 +189,6 @@ def build_supervisor_routing_context(
     planning_contract: dict[str, Any] = {
         "url_field_count": url_field_count,
         "multi_url_requires_dispatch_tasks": url_field_count >= 2,
-        "dock_turn": bool(context.get("dock_turn")),
         "link_target_ids": link_target_ids,
         "dispatch_tasks_chain_examples": [
             "gist source_summary then link with target_ids for named hub",

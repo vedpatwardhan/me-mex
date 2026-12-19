@@ -28,7 +28,6 @@ def _supervisor_decision(
     graph_candidates: list | None = None,
     session_state: dict | None = None,
     routing_memory: dict | None = None,
-    dock_turn: bool = True,
 ) -> dict:
     _skip_unless_live()
     project = Project(
@@ -37,7 +36,6 @@ def _supervisor_decision(
         introduction="Robotics research on graph-grounded papers.",
     )
     context = {
-        "dock_turn": dock_turn,
         "custom_fields": fields,
         "graph_candidates": graph_candidates or [],
         "session_state": session_state
@@ -182,7 +180,7 @@ THREE_PAPER_FIELDS = {
 
 @pytest.mark.llm
 def test_live_supervisor_raw_three_paper_mixed_dispatch_tasks():
-    raw = _supervisor_decision(THREE_PAPER_TEXT, THREE_PAPER_FIELDS, dock_turn=False)
+    raw = _supervisor_decision(THREE_PAPER_TEXT, THREE_PAPER_FIELDS)
     assert len(raw.get("dispatch_tasks") or []) == 3, raw
     workers = {t.get("worker") for t in raw["dispatch_tasks"]}
     assert workers == {"gist", "intradoc"}

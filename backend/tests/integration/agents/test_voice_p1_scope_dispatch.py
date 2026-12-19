@@ -11,7 +11,6 @@ pytestmark = [pytest.mark.dock_turn_plane, *LLM]
 
 def test_empty_scope_dispatches_project_scope_job(client, empty_project):
     ctx = {
-        "dock_turn": True,
         "active_project_id": empty_project.id,
         "project_id": empty_project.id,
     }
@@ -45,7 +44,6 @@ def test_substantive_scope_turn_auto_commits_without_define_scope_command(
             ),
             "thread_id": thread_id,
             "context_json": {
-                "dock_turn": True,
                 "active_project_id": empty_project.id,
                 "project_id": empty_project.id,
             },

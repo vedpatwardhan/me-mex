@@ -111,14 +111,13 @@ def _supervisor_system_prompt(inp: dict) -> str:
     contract = payload.get("planning_contract") or {}
     url_count = int(contract.get("url_field_count") or 0)
     routing_ctx = inp.get("context") or {}
-    dock_turn = bool(routing_ctx.get("dock_turn"))
     session = routing_ctx.get("session_state") or {}
     open_jobs = len(session.get("active_jobs") or []) + len(session.get("pending_jobs") or [])
     if (
         contract.get("multi_url_requires_dispatch_tasks")
         or url_count >= 2
-        or dock_turn
         or open_jobs >= 1
+        or "session_state" in routing_ctx
     ):
         core = core + "\n\n" + load_prompt("worker_route_multi")
     link_ids = contract.get("link_target_ids") or []

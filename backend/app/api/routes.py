@@ -276,8 +276,8 @@ async def conversation_turn_stream(body: AgentTurnRequest):
     """POST /api/conversation/turn/stream — primary Me-Mex dock turn (SSE).
 
     Body: ``AgentTurnRequest`` with ``text``, ``thread_id``, and ``context_json``
-    (must include ``active_project_id`` or ``project_id``). Sets ``dock_turn`` on context
-    and streams JSON chunks from ``astream_conversation_turn``.
+    (must include ``active_project_id`` or ``project_id``). Streams JSON chunks from
+    ``astream_conversation_turn``.
 
     Returns:
         ``StreamingResponse`` (``text/event-stream``) of ``data: {chunk}\\n\\n`` lines.
@@ -288,7 +288,6 @@ async def conversation_turn_stream(body: AgentTurnRequest):
     project_id = body.context_json.get("active_project_id") or body.context_json.get("project_id")
     if not project_id:
         raise HTTPException(400, "active_project_id required in context_json")
-    ctx = {**body.context_json, "dock_turn": True}
 
     async def gen():
         """Yield SSE data frames for each conversation turn chunk."""
@@ -296,7 +295,7 @@ async def conversation_turn_stream(body: AgentTurnRequest):
             project_id=project_id,
             thread_id=body.thread_id,
             text=body.text,
-            context_json=ctx,
+            context_json=body.context_json,
         ):
             import json
 
