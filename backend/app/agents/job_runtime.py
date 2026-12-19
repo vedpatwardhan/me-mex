@@ -409,17 +409,25 @@ def _activate_pending_job(
     _publish_job_update(record, source="chain")
 
     dispatch_ctx = dict(dispatch_context)
+    dispatch_ctx.pop("graph_candidates", None)
     dispatch_ctx.setdefault("affinity_key", record.get("affinity_key"))
     if worker_kind == "link":
+        from app.agents.context_preprocessor import graph_candidates_for_supervisor
+        from app.agents.routing_payload import needs_full_graph_candidates
         from app.agents.turn_dispatch import normalize_link_decision
         from app.llm.schemas import WorkerRoute
+
+        cap = 80 if needs_full_graph_candidates(dispatch_ctx) else 15
+        dispatch_ctx["graph_candidates"] = graph_candidates_for_supervisor(
+            ctx.store, ctx.project_id, limit=cap
+        )
 
         raw_decision = dispatch_ctx.get("supervisor_decision") or {}
         fields = dict(dispatch_ctx.get("custom_fields") or {})
         if isinstance(raw_decision, dict):
             root_id = fields.get("root_id") or raw_decision.get("root_id")
             target_ids = raw_decision.get("target_ids") or []
-            if dispatch_ctx.get("graph_candidates"):
+            if raw_decision:
                 route = WorkerRoute(
                     worker="link",
                     intent=str(raw_decision.get("intent") or "link"),

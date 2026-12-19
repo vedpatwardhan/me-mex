@@ -2,6 +2,7 @@ import pytest
 
 pytestmark = [pytest.mark.llm, pytest.mark.xdist_group(name="llm")]
 
+from app.agents.context_preprocessor import graph_candidates_for_supervisor
 from app.agents.conversation_turn import (
     _astream_dock_conversation_reply,
     _conversation_prompt_inputs,
@@ -9,7 +10,7 @@ from app.agents.conversation_turn import (
 from app.agents.turn_dispatch import normalize_link_decision
 from app.agents.workers import route_intent
 from app.config import settings
-from app.models import Project
+from app.models import Node, NodeKind, Project
 
 
 @pytest.mark.llm
@@ -169,20 +170,25 @@ def test_live_supervisor_returns_foreground_reply_without_second_conversation_ca
 
 
 @pytest.mark.llm
-def test_live_supervisor_resolves_recent_node_pronoun_for_link():
+def test_live_supervisor_resolves_recent_node_pronoun_for_link(store, project_scoped):
     if settings.CHAT_LLM_MODE != "live":
         pytest.skip("CHAT_LLM_MODE is not live (set in backend/.env.test)")
 
+    dawn_id = "root_dawn"
+    store.upsert_node(
+        Node(
+            _id=dawn_id,
+            title="The DAWN paper",
+            description="",
+            node_kind=NodeKind.ROOT,
+            project_id=project_scoped.id,
+        )
+    )
+    project = store.get_project(project_scoped.id)
+
     routing_context = {
         "custom_fields": {},
-        "graph_candidates": [
-            {"id": "genesis_global", "title": "Genesis", "node_kind": "CONCEPT_M"},
-            {
-                "id": "root_dawn",
-                "title": "The DAWN paper",
-                "node_kind": "ROOT",
-            },
-        ],
+        "graph_candidates": graph_candidates_for_supervisor(store, project_scoped.id),
         "routing_memory": {
             "summary": "gist_root ROOT 'The DAWN paper' (id=root_dawn)",
             "focus_root": {
@@ -219,14 +225,10 @@ def test_live_supervisor_resolves_recent_node_pronoun_for_link():
     decision = route_intent(
         "Connect it with the Genesis node.",
         routing_context,
-        Project(
-            _id="live-link-routing",
-            name="Live link routing",
-            introduction="Research project.",
-        ),
+        project,
     )
     decision = normalize_link_decision(decision, routing_context)
 
     assert decision.worker == "link"
-    assert decision.root_id == "root_dawn"
-    assert decision.target_ids == ["genesis_global"]
+    assert decision.root_id == dawn_id
+    assert decision.target_ids == [project.genesis_node_id]

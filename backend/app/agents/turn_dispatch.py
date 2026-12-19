@@ -293,10 +293,9 @@ def resolve_turn_route(
     project = store.get_project(project_id)
     effective = apply_custom_fields_to_text(text, context_json or {})
     routing_context = dict(context_json or {})
+    routing_context.pop("graph_candidates", None)
     cap = 80 if needs_full_graph_candidates(routing_context) else 15
-    candidates = routing_context.get("graph_candidates") or graph_candidates_for_supervisor(
-        store, project_id, limit=cap
-    )
+    candidates = list(graph_candidates_for_supervisor(store, project_id, limit=cap))
     memory = routing_context.get("routing_memory") or {}
     current_source = memory.get("current_source") or {}
     focus_root = memory.get("focus_root") or {}

@@ -1,9 +1,8 @@
 """Live end-to-end route_intent (Supervisor + protocol only; no plan synthesis)."""
 
 import pytest
-from app.agents.workers import route_intent
+from app.agents.turn_dispatch import resolve_turn_route
 from app.config import settings
-from app.models import Project
 
 pytestmark = [pytest.mark.llm, pytest.mark.xdist_group(name="llm")]
 
@@ -15,45 +14,42 @@ def _skip_unless_live():
         pytest.skip("COLAB_INFERENCE_BASE_URL is not set in backend/.env.test")
 
 
-def _route(utterance: str, fields: dict, graph_candidates: list) -> dict:
+def _route(utterance: str, fields: dict, *, store, project_id: str) -> dict:
     _skip_unless_live()
-    project = Project(
-        _id="live-chain",
-        name="chain",
-        introduction="Robotics research on graph-grounded papers.",
-    )
-    context = {
-        "custom_fields": fields,
-        "graph_candidates": graph_candidates,
-        "session_state": {
-            "active_jobs": [],
-            "recent_jobs": [],
-            "pending_approval_count": 0,
+    decision, _, _ = resolve_turn_route(
+        store=store,
+        project_id=project_id,
+        thread_id="live-chain",
+        text=utterance,
+        context_json={
+            "custom_fields": fields,
+            "session_state": {
+                "active_jobs": [],
+                "recent_jobs": [],
+                "pending_approval_count": 0,
+            },
+            "project_scope_status": "committed",
         },
-        "project_scope_status": "committed",
-    }
-    decision = route_intent(utterance, context, project)
+    )
     return decision.model_dump()
 
 
-def test_live_route_intent_gist_then_link_dispatch_tasks():
+def test_live_route_intent_gist_then_link_dispatch_tasks(store, project_scoped):
     fields = {"paper": "https://arxiv.org/pdf/2610.38568"}
-    graph = [{"id": "genesis_global", "title": "Genesis", "node_kind": "CONCEPT_M"}]
     utterance = (
         "Provide me with a high level summary of this paper and also get it connected "
         "to the Genesis node."
     )
-    raw = _route(utterance, fields, graph)
+    raw = _route(utterance, fields, store=store, project_id=project_scoped.id)
     tasks = raw.get("dispatch_tasks") or []
     workers = [t.get("worker") for t in tasks]
     assert "gist" in workers and "link" in workers, raw
 
 
-def test_live_route_intent_intradoc_then_link_dispatch_tasks():
+def test_live_route_intent_intradoc_then_link_dispatch_tasks(store, project_scoped):
     fields = {"paper": "https://arxiv.org/pdf/2610.38568"}
-    graph = [{"id": "genesis_global", "title": "Genesis", "node_kind": "CONCEPT_M"}]
     utterance = "Do a deep read of this paper and also connect it to the Genesis node when done."
-    raw = _route(utterance, fields, graph)
+    raw = _route(utterance, fields, store=store, project_id=project_scoped.id)
     tasks = raw.get("dispatch_tasks") or []
     workers = [t.get("worker") for t in tasks]
     assert "intradoc" in workers and "link" in workers, raw

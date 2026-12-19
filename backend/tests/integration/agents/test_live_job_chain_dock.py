@@ -39,9 +39,6 @@ def _genesis_graph_ctx(project_id: str, **extra) -> dict:
         "active_project_id": project_id,
         "project_id": project_id,
         "custom_fields": {"paper": PAPER},
-        "graph_candidates": [
-            {"id": "genesis_global", "title": "Genesis", "node_kind": "CONCEPT_M"},
-        ],
         **extra,
     }
 

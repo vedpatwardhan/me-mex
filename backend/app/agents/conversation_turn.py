@@ -193,13 +193,9 @@ async def astream_conversation_turn(
         ctx_json.get("custom_fields") if isinstance(ctx_json.get("custom_fields"), dict) else {},
     )
     graph_cap = 80 if needs_full_graph_candidates(ctx_json) else 15
-    client_graph = ctx_json.get("graph_candidates")
-    if isinstance(client_graph, list) and client_graph:
-        supervisor_graph = client_graph
-    else:
-        supervisor_graph = graph_candidates_for_supervisor(store, project_id, limit=graph_cap)
+    supervisor_graph = graph_candidates_for_supervisor(store, project_id, limit=graph_cap)
     routing_context = {
-        **ctx_json,
+        **{k: v for k, v in ctx_json.items() if k != "graph_candidates"},
         "custom_fields": merged_fields,
         "graph_candidates": supervisor_graph,
         "reorg_hub_candidates": crowded_hubs_for_supervisor(store, project_id),
