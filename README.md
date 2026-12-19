@@ -180,6 +180,8 @@ flowchart TB
 
 All agent and graph endpoints live under **`/api/*`** (`/api/projects`, `/api/conversation/turn/stream`, `/api/agent/resume`, …). Details: [docs/04-agent-orchestration.md](./docs/04-agent-orchestration.md).
 
+**Dock routing:** `POST /api/conversation/turn/stream` runs the full dock **LangGraph** (scope → context → resolve refs → capped Supervisor → materialize `dispatch_tasks` → enqueue jobs). **Conversation** streams only after the graph returns, from `speak_plan` / clarify state.
+
 ---
 
 ## Decision bootstrap and Colab

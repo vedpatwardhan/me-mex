@@ -42,6 +42,12 @@ def _update_checkpoint(thread_id: str):
         _checkpoint.save(thread_id, state)
 
 
+def save_dock_turn_projection(thread_id: str, projection: dict[str, Any]) -> None:
+    """Persist LangGraph dock-turn debug projection on the thread checkpoint."""
+    with _update_checkpoint(thread_id) as state:
+        state["dock_turn_projection"] = dict(projection)
+
+
 def append_transcript_turn(thread_id: str, *, role: str, text: str) -> None:
     """Append one dialogue line to the bounded transcript stored in the thread checkpoint."""
     with _update_checkpoint(thread_id) as state:

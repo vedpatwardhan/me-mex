@@ -285,6 +285,8 @@ def resolve_turn_route(
     from app.agents.context_preprocessor import (
         apply_custom_fields_to_text,
         apply_p1_scope_routing,
+        boost_scope_onboarding_route,
+        boost_scratch_utterance_routes,
     )
     from app.agents.workers import route_intent
 
@@ -301,6 +303,8 @@ def resolve_turn_route(
         effective_text=effective,
         context_json=context_json,
     )
+    decision = boost_scope_onboarding_route(project.introduction, decision, effective)
+    decision = boost_scratch_utterance_routes(decision, effective)
     return decision, effective, scope_blocked
 
 

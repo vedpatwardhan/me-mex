@@ -210,6 +210,9 @@ def supervisor_max_tokens(context: dict[str, Any] | None) -> int:
     )
     cap = supervisor_completion_cap()
     floor = max(supervisor_completion_floor(), 1408)
+    contract = (context or {}).get("planning_contract") or {}
+    if contract.get("prefer_dispatch_tasks_for_source_and_link"):
+        floor = max(floor, 1920)
     if scale >= 2:
         floor = max(floor, 1280)
     if scale >= 3:

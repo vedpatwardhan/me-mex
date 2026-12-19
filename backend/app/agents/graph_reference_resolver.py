@@ -1,0 +1,160 @@
+"""Deterministic graph reference resolution for dock turns (types 1, 2, 4, 5 partial)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from app.agents.context_preprocessor import project_scope_complete
+from app.agents.dock_turn_state import ResolvedRefs, empty_resolved_refs
+from app.agents.workers import _scorer_node
+from app.config import settings
+from app.db import Store, ToolContext
+from app.services.decision_scorer import ScorerNode, get_decision_scorer
+from app.tools import link as link_tools
+
+
+def _traversal_seeds(store: Store, project_id: str, routing_memory: dict[str, Any]) -> list[str]:
+    """Internal BFS seeds (not user-provided): genesis + focus roots."""
+    seeds: list[str] = []
+    project = store.get_project(project_id)
+    if project.genesis_node_id:
+        seeds.append(project.genesis_node_id)
+    focus = routing_memory.get("focus_root") or {}
+    fid = str(focus.get("id") or "")
+    if fid and fid not in seeds:
+        seeds.append(fid)
+    current = routing_memory.get("current_source") or {}
+    root_id = str(current.get("root_id") or "")
+    if root_id and root_id not in seeds:
+        seeds.append(root_id)
+    return seeds[:3]
+
+
+def _resolve_name_traversal(
+    store: Store,
+    project_id: str,
+    name: str,
+    seeds: list[str],
+) -> str | None:
+    """BFS + DecisionScorer from internal seeds to bind one display name."""
+    name = (name or "").strip()
+    if not name or not seeds:
+        return None
+    scorer = get_decision_scorer()
+    query = ScorerNode(
+        id="__name_query__",
+        title=name,
+        node_kind="GENE",
+        gist=name,
+        description=name,
+    )
+    visited: set[str] = set(seeds)
+    current = seeds[0]
+    top_k = max(1, settings.RETRIEVAL_TRAVERSAL_TOP_K)
+    max_depth = settings.MAX_TRAVERSAL_DEPTH
+    best_id: str | None = None
+    best_score = -1.0
+
+    for _ in range(max_depth):
+        neighbor_ids = [n for n in store.neighbors(current) if n not in visited]
+        if not neighbor_ids:
+            break
+        front = [_scorer_node(store, nid) for nid in neighbor_ids]
+        probs = scorer.score(query, front)
+        hop = sorted(probs.items(), key=lambda x: x[1], reverse=True)[:top_k]
+        for nid, score in hop:
+            if score > best_score:
+                best_score = score
+                best_id = nid
+            if nid not in visited:
+                visited.add(nid)
+        if not hop:
+            break
+        current = hop[0][0]
+
+    if best_id and name.lower() in (store.get_node(best_id).title or "").lower():
+        return best_id
+    if best_id and best_score >= 0.25:
+        return best_id
+    return None
+
+
+def resolve_graph_references(
+    *,
+    store: Store,
+    project_id: str,
+    routing_context: dict[str, Any],
+    extra_names: list[str] | None = None,
+) -> ResolvedRefs:
+    """Resolve UI selection, routing memory, symbols, and explicit names.
+
+    Args:
+        store: Graph store.
+        project_id: Active project.
+        routing_context: Turn routing context (may include selected_node_ids).
+        extra_names: Additional names from Supervisor structured ``unresolved_names``.
+
+    Returns:
+        ``ResolvedRefs`` with merged node ids and any still-unresolved names.
+    """
+    out = empty_resolved_refs()
+    memory = dict(routing_context.get("routing_memory") or {})
+    out["routing_memory"] = memory
+
+    ui = [str(x) for x in (routing_context.get("selected_node_ids") or []) if x]
+    out["ui_selected"] = ui
+    node_ids: list[str] = list(ui)
+
+    focus = memory.get("focus_root") or {}
+    if focus.get("id"):
+        node_ids.append(str(focus["id"]))
+    current = memory.get("current_source") or {}
+    if current.get("root_id"):
+        node_ids.append(str(current["root_id"]))
+
+    project = store.get_project(project_id)
+    if project.genesis_node_id:
+        out["symbols"]["genesis"] = project.genesis_node_id
+
+    custom = routing_context.get("custom_fields") or {}
+    root_from_fields = custom.get("root_id")
+    if root_from_fields:
+        node_ids.append(str(root_from_fields))
+
+    names = [n.strip() for n in (extra_names or []) if (n or "").strip()]
+    by_name: dict[str, str] = {}
+    unresolved: list[str] = []
+    ctx = ToolContext(project_id=project_id, thread_id="__resolve__", store=store)
+    seeds = _traversal_seeds(store, project_id, memory)
+
+    for name in names:
+        hits = link_tools.search_nodes_keyword(ctx, query=name, limit=5).get("results") or []
+        if len(hits) == 1:
+            nid = str(hits[0]["id"])
+            by_name[name] = nid
+            node_ids.append(nid)
+            continue
+        if len(hits) > 1:
+            exact = [h for h in hits if name.lower() == str(h.get("title") or "").lower()]
+            if len(exact) == 1:
+                nid = str(exact[0]["id"])
+                by_name[name] = nid
+                node_ids.append(nid)
+                continue
+        bound = _resolve_name_traversal(store, project_id, name, seeds)
+        if bound:
+            by_name[name] = bound
+            node_ids.append(bound)
+        else:
+            unresolved.append(name)
+
+    out["by_name"] = by_name
+    out["unresolved_names"] = unresolved
+    out["node_ids"] = list(dict.fromkeys(node_ids))
+    return out
+
+
+def introduction_complete_for_project(store: Store, project_id: str) -> bool:
+    """Whether P1 project scope is satisfied for graph writes."""
+    project = store.get_project(project_id)
+    return project_scope_complete(project.introduction)

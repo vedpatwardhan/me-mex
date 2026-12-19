@@ -133,6 +133,12 @@ def _supervisor_system_prompt(inp: dict) -> str:
             f"\n\n**Multi-source plan:** emit exactly {required} `dispatch_tasks` rows; "
             f"`reply` must be null.{key_hint}"
         )
+    if contract.get("prefer_dispatch_tasks_for_source_and_link"):
+        core += (
+            "\n\n**Source + hub link:** When the user wants a summary or read of the attached "
+            "source and also wants it linked to a named hub, use `dispatch_tasks` "
+            "(gist/intradoc then deferred link with `after_affinity_keys`)—not conversation-only."
+        )
     hints = payload.get("routing_binding_hints") or {}
     pref_root = hints.get("preferred_link_root_id")
     if pref_root:

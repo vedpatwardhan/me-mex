@@ -201,6 +201,8 @@ def build_supervisor_routing_context(
         planning_contract["url_field_keys"] = [
             str(row.get("field")) for row in (hints.get("url_field_rows") or []) if row.get("field")
         ]
+    if url_field_count == 1 and link_target_ids:
+        planning_contract["prefer_dispatch_tasks_for_source_and_link"] = True
     routing_context["planning_contract"] = planning_contract
     planning_contract["supervisor_max_tokens"] = supervisor_max_tokens(routing_context)
     return routing_context, hints

@@ -90,6 +90,8 @@ class WorkerRoute(BaseModel):
     defer: bool = False
     after_job_ids: list[str] | None = None
     after_affinity_keys: list[str] | None = None
+    needs_reference_resolution: bool = False
+    unresolved_names: list[str] = Field(default_factory=list)
 
 
 class ProjectScopeResult(BaseModel):

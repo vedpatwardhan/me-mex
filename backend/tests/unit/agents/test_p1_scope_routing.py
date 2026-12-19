@@ -1,4 +1,4 @@
-from app.agents.context_preprocessor import apply_p1_scope_routing
+from app.agents.context_preprocessor import apply_p1_scope_routing, boost_scope_onboarding_route
 from app.llm.schemas import WorkerRoute
 from app.models import Project
 
@@ -15,6 +15,17 @@ def test_empty_scope_blocks_gist_write_worker():
     assert decision.worker == "project_scope"
     assert decision.dispatch is True
     assert scope_blocked is False
+
+
+def test_boost_scope_onboarding_from_explicit_scope_utterance():
+    decision = boost_scope_onboarding_route(
+        "",
+        WorkerRoute(worker="conversation", intent="conversation", dispatch=False, reply="ok"),
+        "My project scope is warehouse robotics.",
+    )
+    assert decision.worker == "project_scope"
+    assert decision.dispatch is True
+    assert decision.reply is None
 
 
 def test_committed_scope_does_not_override_conversation_route():

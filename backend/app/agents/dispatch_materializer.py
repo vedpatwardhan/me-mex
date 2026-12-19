@@ -31,6 +31,9 @@ CLARIFICATION_CODES = {
         "on each successor task."
     ),
     "supervisor_invoke_failed": "Routing could not be planned for this turn. Please try again.",
+    "supervisor_plan_incomplete": (
+        "The routing plan looked incomplete for this turn. Please try again or split the request."
+    ),
 }
 
 
