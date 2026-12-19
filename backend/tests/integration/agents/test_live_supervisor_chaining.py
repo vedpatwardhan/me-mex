@@ -1,6 +1,7 @@
 """Live end-to-end route_intent (Supervisor + protocol only; no plan synthesis)."""
 
 import pytest
+from app.agents.context_preprocessor import graph_candidates_for_supervisor
 from app.agents.turn_dispatch import resolve_turn_route
 from app.config import settings
 
@@ -23,6 +24,7 @@ def _route(utterance: str, fields: dict, *, store, project_id: str) -> dict:
         text=utterance,
         context_json={
             "custom_fields": fields,
+            "graph_candidates": graph_candidates_for_supervisor(store, project_id, limit=80),
             "session_state": {
                 "active_jobs": [],
                 "recent_jobs": [],

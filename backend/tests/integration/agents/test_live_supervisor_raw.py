@@ -28,8 +28,10 @@ def _supervisor_decision(
     routing_memory: dict | None = None,
 ) -> dict:
     _skip_unless_live()
+    graph_candidates = graph_candidates_for_supervisor(store, project_id, limit=80)
     context = {
         "custom_fields": fields,
+        "graph_candidates": graph_candidates,
         "session_state": session_state
         or {
             "active_jobs": [],
@@ -46,10 +48,7 @@ def _supervisor_decision(
         text=utterance,
         context_json=context,
     )
-    routing_context = {
-        **context,
-        "graph_candidates": graph_candidates_for_supervisor(store, project_id, limit=80),
-    }
+    routing_context = context
     assert not plan_incomplete(decision, routing_context), decision.model_dump()
     return decision.model_dump()
 

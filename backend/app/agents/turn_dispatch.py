@@ -6,7 +6,6 @@ import asyncio
 from typing import Any
 
 from app.agents.job_chain_resolve import link_route_awaits_predecessor_root
-from app.errors import NotFoundError
 from app.llm.schemas import WorkerRoute
 
 
@@ -269,7 +268,7 @@ def resolve_turn_route(
 ) -> tuple[WorkerRoute, str, bool]:
     """Run Supervisor routing for one dock turn (sync; may invoke LLM/HTTP).
 
-    Merges custom fields into text, ensures graph candidates include focus ROOT,
+    Merges custom fields into text, uses ``context_json`` graph candidates when set,
     calls ``route_intent``, normalizes link routes, and applies P1 scope gating.
 
     Args:
@@ -277,7 +276,8 @@ def resolve_turn_route(
         project_id: Project identifier.
         thread_id: Session thread (passed through context; used by callers).
         text: Raw user message.
-        context_json: Full routing context for the Supervisor.
+        context_json: Full routing context for the Supervisor (must include
+            server-built ``graph_candidates``).
 
     Returns:
         Tuple of ``(WorkerRoute decision, effective_text, scope_blocked)``.
@@ -285,37 +285,12 @@ def resolve_turn_route(
     from app.agents.context_preprocessor import (
         apply_custom_fields_to_text,
         apply_p1_scope_routing,
-        graph_candidates_for_supervisor,
     )
-    from app.agents.routing_payload import needs_full_graph_candidates
     from app.agents.workers import route_intent
 
     project = store.get_project(project_id)
     effective = apply_custom_fields_to_text(text, context_json or {})
     routing_context = dict(context_json or {})
-    routing_context.pop("graph_candidates", None)
-    cap = 80 if needs_full_graph_candidates(routing_context) else 15
-    candidates = list(graph_candidates_for_supervisor(store, project_id, limit=cap))
-    memory = routing_context.get("routing_memory") or {}
-    current_source = memory.get("current_source") or {}
-    focus_root = memory.get("focus_root") or {}
-    focused_id = str(current_source.get("root_id") or focus_root.get("id") or "")
-    if focused_id and not any(node.get("id") == focused_id for node in candidates):
-        try:
-            focused_node = store.get_node(focused_id)
-        except (
-            NotFoundError
-        ):  # Stale focus references are ignored; validation will request clarification.
-            focused_node = None
-        if focused_node and focused_node.project_id == project_id:
-            candidates.append(
-                {
-                    "id": focused_node.id,
-                    "title": focused_node.title[:180],
-                    "node_kind": focused_node.node_kind.value,
-                }
-            )
-    routing_context["graph_candidates"] = candidates
     routing_context["scope_approval_pending"] = False
     decision = route_intent(effective, routing_context, project)
     if decision.worker == "link" and decision.intent == "link":

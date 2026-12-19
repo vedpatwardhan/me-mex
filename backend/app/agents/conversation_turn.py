@@ -52,6 +52,7 @@ from app.agents.turn_journal import (
 from app.agents.worker_registry import worker_handler
 from app.config import settings
 from app.db import ToolContext, get_store
+from app.errors import NotFoundError
 from app.llm.schemas import WorkerRoute
 
 _log = logging.getLogger("memex.v2.conversation_turn")
@@ -192,12 +193,9 @@ async def astream_conversation_turn(
         thread_id,
         ctx_json.get("custom_fields") if isinstance(ctx_json.get("custom_fields"), dict) else {},
     )
-    graph_cap = 80 if needs_full_graph_candidates(ctx_json) else 15
-    supervisor_graph = graph_candidates_for_supervisor(store, project_id, limit=graph_cap)
     routing_context = {
         **{k: v for k, v in ctx_json.items() if k != "graph_candidates"},
         "custom_fields": merged_fields,
-        "graph_candidates": supervisor_graph,
         "reorg_hub_candidates": crowded_hubs_for_supervisor(store, project_id),
         "routing_memory": build_routing_memory(thread_id),
         "session_state": {
@@ -215,6 +213,26 @@ async def astream_conversation_turn(
             "pending_jobs": briefing.get("pending_jobs") or [],
         },
     }
+    graph_cap = 80 if needs_full_graph_candidates(routing_context) else 15
+    graph_candidates = list(graph_candidates_for_supervisor(store, project_id, limit=graph_cap))
+    memory = routing_context.get("routing_memory") or {}
+    current_source = memory.get("current_source") or {}
+    focus_root = memory.get("focus_root") or {}
+    focused_id = str(current_source.get("root_id") or focus_root.get("id") or "")
+    if focused_id and not any(node.get("id") == focused_id for node in graph_candidates):
+        try:
+            focused_node = store.get_node(focused_id)
+        except NotFoundError:
+            focused_node = None
+        if focused_node and focused_node.project_id == project_id:
+            graph_candidates.append(
+                {
+                    "id": focused_node.id,
+                    "title": focused_node.title[:180],
+                    "node_kind": focused_node.node_kind.value,
+                }
+            )
+    routing_context["graph_candidates"] = graph_candidates
 
     decision, effective_text, scope_blocked = await resolve_turn_route_async(
         store=store,
