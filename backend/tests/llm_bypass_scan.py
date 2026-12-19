@@ -340,7 +340,6 @@ def scan_should_enforce(*, chat_llm_mode: str, decision_scorer_mode: str) -> boo
 
 COLAB_CHAT_SURFACE = (
     "/api/conversation/turn/stream",
-    "/api/agent/turn",
     "route_intent(",
     "get_chains().",
     "astream_dock_conversation_reply",

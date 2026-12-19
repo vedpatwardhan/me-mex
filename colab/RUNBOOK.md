@@ -367,7 +367,7 @@ Marker `scorer` = live **inference gateway** (chat proxy + reranker). Phase 1 op
 
 ### Chat (optional)
 
-`CHAT_LLM_MODE=live` and `POST /api/agent/turn`, or call `llm_gateway` directly.
+`CHAT_LLM_MODE=live` and `POST /api/conversation/turn/stream`, or call `llm_gateway` directly.
 
 ---
 

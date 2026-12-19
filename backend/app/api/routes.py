@@ -9,12 +9,7 @@ from pydantic import BaseModel
 
 from app.agents import job_runtime
 from app.agents.conversation_turn import astream_conversation_turn
-from app.agents.graph import (
-    astream_agent_turn,
-    get_compiled_graph,
-    resume_approval,
-    run_agent_turn,
-)
+from app.agents.graph import get_compiled_graph, resume_approval
 from app.agents.session_events import format_sse, subscribe_session_events
 from app.agents.session_plane import build_session_briefing, list_job_history
 from app.agents.turn_journal import list_turn_journal, register_abort, revert_turn
@@ -181,48 +176,6 @@ async def conversation_turn_stream(body: AgentTurnRequest):
             yield f"data: {json.dumps(chunk)}\n\n"
 
     return StreamingResponse(gen(), media_type="text/event-stream")
-
-
-@router.post("/voice/conversation/stream")
-async def legacy_voice_conversation_stream(body: AgentTurnRequest):
-    """Deprecated alias; use POST /conversation/turn/stream."""
-    return await conversation_turn_stream(body)
-
-
-@router.post("/agent/turn/stream")
-async def agent_turn_stream(body: AgentTurnRequest):
-    project_id = body.context_json.get("active_project_id") or body.context_json.get("project_id")
-    if not project_id:
-        raise HTTPException(400, "active_project_id required in context_json")
-
-    async def gen():
-        async for chunk in astream_agent_turn(
-            project_id=project_id,
-            thread_id=body.thread_id,
-            text=body.text,
-            context_json=body.context_json,
-        ):
-            import json
-
-            yield f"data: {json.dumps(chunk)}\n\n"
-
-    return StreamingResponse(gen(), media_type="text/event-stream")
-
-
-@router.post("/agent/turn")
-def agent_turn(body: AgentTurnRequest):
-    store = get_store()
-    project_id = body.context_json.get("active_project_id") or body.context_json.get("project_id")
-    if not project_id:
-        raise HTTPException(400, "active_project_id required in context_json")
-    return run_agent_turn(
-        store=store,
-        project_id=project_id,
-        thread_id=body.thread_id,
-        text=body.text,
-        context_json=body.context_json,
-        checkpointer=_checkpoints,
-    )
 
 
 @router.get("/agent/approvals")

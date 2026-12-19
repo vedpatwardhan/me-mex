@@ -9,7 +9,6 @@ import {
   fetchTurnJournal,
   revertTurn,
   resumeApproval,
-  streamAgentTurn,
   controlJob as controlJobRequest,
   patchPendingJob,
   runPendingJob,
@@ -163,22 +162,6 @@ export function useDockState(
     setStreamState((prev) => resetTurnState(prev, userText));
   }, []);
 
-  const runTextTurn = useCallback(
-    async (text: string, contextJson: Record<string, unknown>) => {
-      beginTurn(text);
-      await streamAgentTurn(
-        { text, thread_id: threadId, context_json: contextJson },
-        {
-          onEvent: (ev) => applyStreamEventToState(ev),
-          onTurnEnd: () => {
-            void reconcilePendingApprovals();
-          },
-        },
-      );
-    },
-    [threadId, reconcilePendingApprovals, applyStreamEventToState, beginTurn],
-  );
-
   const approve = useCallback(
     async (approvalId: string, contextJson: Record<string, unknown>) => {
       setPendingApprovals((current) => new Set(current).add(approvalId));
@@ -329,7 +312,6 @@ export function useDockState(
     pendingJobActions,
     projectScope,
     setProjectScope,
-    runTextTurn,
     approve,
     dismiss,
     pauseJob,

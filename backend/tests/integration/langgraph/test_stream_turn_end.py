@@ -1,19 +1,17 @@
 import pytest
+from tests.dock_turn_http import post_conversation_turn_stream
+
+pytestmark = pytest.mark.dock_turn_plane
 
 
-@pytest.mark.asyncio
-async def test_astream_emits_turn_end(store, project_scoped):
-    from app.agents.graph import astream_agent_turn
-
+def test_astream_emits_turn_end(store, project_scoped, client):
     pid = project_scoped.id
-    chunks = []
-    async for ch in astream_agent_turn(
-        project_id=pid,
-        thread_id="stream-end",
+    end, chunks = post_conversation_turn_stream(
+        client,
         text="hello",
-        context_json={"active_project_id": pid},
-    ):
-        chunks.append(ch)
+        thread_id="stream-end",
+        project_id=pid,
+    )
     assert chunks
-    assert chunks[-1]["type"] == "turn_end"
-    assert "reply" in chunks[-1]
+    assert end["type"] == "turn_end"
+    assert "reply" in end

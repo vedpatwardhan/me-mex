@@ -1,7 +1,9 @@
+import pytest
 from app.models import Edge, Node, NodeKind, new_id
 from tests.colab_markers import LLM_AND_SCORER
+from tests.dock_turn_http import post_conversation_turn_stream, wait_job_terminal
 
-pytestmark = LLM_AND_SCORER
+pytestmark = [pytest.mark.dock_turn_plane, *LLM_AND_SCORER]
 
 
 def test_w11_retrieval_highlight(client, store, project_scoped):
@@ -23,16 +25,14 @@ def test_w11_retrieval_highlight(client, store, project_scoped):
     )
     store.upsert_node(leaf)
     store.add_edge(Edge(_id=new_id("e"), source_id=seed.id, target_id=leaf.id, project_id=pid))
-    r = client.post(
-        "/api/agent/turn",
-        json={
-            "text": "what relates to manipulation?",
-            "thread_id": "w11",
-            "context_json": {
-                "active_project_id": pid,
-                "custom_fields": {"query_node_id": seed.id},
-            },
-        },
+    end, _ = post_conversation_turn_stream(
+        client,
+        text="what relates to manipulation?",
+        thread_id="w11",
+        project_id=pid,
+        custom_fields={"query_node_id": seed.id},
     )
-    assert r.json()["graph_write"] is False
+    assert end.get("graph_write") is False
+    if end.get("job_id"):
+        wait_job_terminal(str(end["job_id"]))
     assert store.get_highlight_ids("w11")

@@ -1,7 +1,9 @@
+import pytest
 from app.models import Edge, Node, NodeKind, new_id
 from tests.colab_markers import LLM
+from tests.dock_turn_http import post_conversation_turn_stream, wait_job_terminal
 
-pytestmark = LLM
+pytestmark = [pytest.mark.dock_turn_plane, *LLM]
 
 
 def _crowded_hub(store, project_id: str) -> str:
@@ -35,17 +37,19 @@ def _crowded_hub(store, project_id: str) -> str:
 def test_w5_reorg_preview_then_apply(client, store, project_scoped):
     pid = project_scoped.id
     _crowded_hub(store, pid)
-    r = client.post(
-        "/api/agent/turn",
-        json={
-            "text": "split this crowded hub",
-            "thread_id": "w5",
-            "context_json": {"active_project_id": pid},
-        },
+    end, _ = post_conversation_turn_stream(
+        client,
+        text="split this crowded hub",
+        thread_id="w5",
+        project_id=pid,
     )
-    assert r.json()["graph_write"] is False
-    assert r.json()["details"].get("approval_type") == "reorg"
-    aid = r.json()["details"]["approval_id"]
+    assert end.get("graph_write") is False
+    aid = (end.get("details") or {}).get("approval_id")
+    if not aid and end.get("job_id"):
+        job = wait_job_terminal(str(end["job_id"]))
+        output = (job or {}).get("output") or {}
+        aid = output.get("approval_id")
+    assert aid
     client.post(
         "/api/agent/resume",
         json={

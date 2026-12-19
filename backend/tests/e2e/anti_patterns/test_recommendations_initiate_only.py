@@ -1,9 +1,15 @@
+import pytest
 from app.db import ToolContext
 from app.models import Node, NodeKind, new_id
 from app.tools import gist
 from tests.colab_markers import LLM
+from tests.dock_turn_http import (
+    post_conversation_turn_stream,
+    turn_had_graph_write,
+    wait_job_terminal,
+)
 
-pytestmark = LLM
+pytestmark = [pytest.mark.dock_turn_plane, *LLM]
 
 
 def test_link_turn_commits_edges_without_separate_resume(client, store, project_scoped):
@@ -19,19 +25,16 @@ def test_link_turn_commits_edges_without_separate_resume(client, store, project_
     )
     store.upsert_node(hub)
     before = store._db.edges.count_documents({})
-    r = client.post(
-        "/api/agent/turn",
-        json={
-            "text": "where does this paper connect?",
-            "thread_id": "w4",
-            "context_json": {
-                "active_project_id": pid,
-                "custom_fields": {"root_id": root["root_id"]},
-            },
-        },
+    end, _ = post_conversation_turn_stream(
+        client,
+        text="where does this paper connect?",
+        thread_id="w4",
+        project_id=pid,
+        custom_fields={"root_id": root["root_id"]},
     )
-    body = r.json()
-    assert body["graph_write"] is True
-    assert not (body.get("details") or {}).get("approval_id")
+    assert turn_had_graph_write(end), end
+    assert not (end.get("details") or {}).get("approval_id")
+    if end.get("job_id"):
+        wait_job_terminal(str(end["job_id"]))
     after = store._db.edges.count_documents({})
     assert after > before

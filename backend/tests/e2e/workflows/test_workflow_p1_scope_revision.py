@@ -2,12 +2,14 @@
 
 from uuid import uuid4
 
+import pytest
 from app.agents import scope_proposal, session_plane
-from tests.colab_markers import LLM
-
-pytestmark = LLM
 from app.api import routes
 from app.services.checkpoints import JsonCheckpointStore
+from tests.colab_markers import LLM
+from tests.dock_turn_http import post_conversation_turn_stream, wait_job_terminal
+
+pytestmark = [pytest.mark.dock_turn_plane, *LLM]
 
 
 def test_p1_scope_incremental_correction_keeps_baseline(
@@ -26,16 +28,15 @@ def test_p1_scope_incremental_correction_keeps_baseline(
     store.update_project_scope(empty_project.id, baseline)
     scope_proposal.update_scope_proposal(thread_id, baseline)
 
-    response = client.post(
-        "/api/agent/turn",
-        json={
-            "text": "Small fix: say weight-based programming, not weights-based.",
-            "thread_id": thread_id,
-            "context_json": {"active_project_id": empty_project.id},
-        },
+    end, _ = post_conversation_turn_stream(
+        client,
+        text="Small fix: say weight-based programming, not weights-based.",
+        thread_id=thread_id,
+        project_id=empty_project.id,
     )
-    assert response.status_code == 200
-    assert response.json()["worker"] == "project_scope"
+    assert end.get("worker_kind") == "project_scope"
+    if end.get("job_id"):
+        wait_job_terminal(str(end["job_id"]), timeout_s=180.0)
     intro = store.get_project(empty_project.id).introduction or ""
     assert "weight-based" in intro or "weights-based" in intro
     assert "RSI" in intro or "recursive" in intro.lower()
@@ -52,15 +53,14 @@ def test_p1_scope_full_replace(client, empty_project, store, tmpdir_checkpoint, 
     store.update_project_scope(empty_project.id, baseline)
     scope_proposal.update_scope_proposal(thread_id, baseline)
 
-    response = client.post(
-        "/api/agent/turn",
-        json={
-            "text": "Start over — this project is computational biology, not robotics.",
-            "thread_id": thread_id,
-            "context_json": {"active_project_id": empty_project.id},
-        },
+    end, _ = post_conversation_turn_stream(
+        client,
+        text="Start over — this project is computational biology, not robotics.",
+        thread_id=thread_id,
+        project_id=empty_project.id,
     )
-    assert response.status_code == 200
-    assert response.json()["worker"] == "project_scope"
+    assert end.get("worker_kind") == "project_scope"
+    if end.get("job_id"):
+        wait_job_terminal(str(end["job_id"]), timeout_s=180.0)
     intro = (store.get_project(empty_project.id).introduction or "").lower()
     assert "biology" in intro or "protein" in intro or "computational" in intro

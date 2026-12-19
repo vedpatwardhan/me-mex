@@ -56,7 +56,7 @@ Example:
 
 ```bash
 curl -X POST 'http://localhost:8000/api/projects?name=Demo'
-curl -X POST http://localhost:8000/api/agent/turn \
+curl -N -X POST http://localhost:8000/api/conversation/turn/stream \
   -H 'Content-Type: application/json' \
   -d '{"text":"hello","thread_id":"t1","context_json":{"active_project_id":"<project_id>"}}'
 ```
@@ -178,7 +178,7 @@ flowchart TB
 
 ## API
 
-All agent and graph endpoints live under **`/api/*`** (`/api/projects`, `/api/agent/turn`, `/api/agent/resume`, …). Details: [docs/04-agent-orchestration.md](./docs/04-agent-orchestration.md).
+All agent and graph endpoints live under **`/api/*`** (`/api/projects`, `/api/conversation/turn/stream`, `/api/agent/resume`, …). Details: [docs/04-agent-orchestration.md](./docs/04-agent-orchestration.md).
 
 ---
 

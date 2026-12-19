@@ -506,7 +506,7 @@ voice: STT → Conversation(stream, session_briefing from Observer) → TTS → 
             → LangGraph workers (async) → Observer → WorkflowAgent → dock cards
             → proactive Convo one-liner + TTS on done / awaiting_approval
 Observer: always jobs + briefing; runs without a foreground graph step on chit-chat turns
-REST harness: may keep POST /api/agent/turn(/stream) monolithic through conversation_worker for pytest
+REST harness: pytest uses POST /api/conversation/turn/stream (`dock_turn_http.py`)
 HITL: user approve / voice token → Command(resume=…) same thread_id
 Barge-in → cancel foreground TTS/stream only; debounce proactive TTS per job_id
 ```
@@ -558,7 +558,7 @@ Honest gap table — engineering backlog after this spec:
 
 | Behavior | Spec (this doc) | Code on `main` today |
 |----------|-----------------|----------------------|
-| Conversation outside LangGraph on voice | Yes (plane 1) | Partial — `/api/conversation/turn/stream`; full graph on REST `/api/agent/turn/stream` |
+| Conversation outside LangGraph on voice | Yes (plane 1) | `/api/conversation/turn/stream` (dock + pytest) |
 | Conversation tools on voice | **None** | `conversation_worker` may call LLM only; routing still sync worker |
 | WorkflowObserver always feeds briefing | Yes | Observer runs only after `_worker_node` |
 | WorkflowAgent dock cards | Yes (small LLM) | Not present — workers call `enqueue_pending_approval` directly |

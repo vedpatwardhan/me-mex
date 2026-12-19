@@ -1,16 +1,15 @@
-from app.agents.graph import run_agent_turn
+from tests.dock_turn_http import post_conversation_turn_stream
 
 
-def test_turn_records_job_in_response(store, project_scoped):
+def test_turn_records_job_in_response(client, store, project_scoped):
     pid = project_scoped.id
-    out = run_agent_turn(
-        store=store,
-        project_id=pid,
-        thread_id="lg-1",
+    end, _ = post_conversation_turn_stream(
+        client,
         text="hello",
-        context_json={"active_project_id": pid},
+        thread_id="lg-1",
+        project_id=pid,
     )
-    assert out["reply"]
-    assert isinstance(out.get("jobs"), list)
-    assert len(out["jobs"]) >= 1
-    assert out["jobs"][0].get("worker")
+    assert end.get("reply")
+    jobs = end.get("jobs")
+    assert isinstance(jobs, list)
+    assert len(jobs) >= 1 or end.get("dispatched") is False

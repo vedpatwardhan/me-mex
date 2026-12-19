@@ -174,7 +174,7 @@ Every workflow row **must** have at least one **e2e** test (REST Phase 1; + voic
 | `scorer` | Needs live Colab gateway `decision/score` reranker (`DECISION_SCORER_MODE=live`) |
 | `mongodb` | Needs real Mongo (testcontainers or local `me_mex_test`) |
 | `livekit` | Phase 2 worker + room |
-| `llm` | Hits live Colab chat (supervisor, conversation, gist/intradoc chains, dock `/api/conversation/turn/stream`, REST `/api/agent/turn`) when `.env.test` is live |
+| `llm` | Hits live Colab chat (supervisor, conversation, gist/intradoc chains, dock `/api/conversation/turn/stream`) when `.env.test` is live |
 | `slow` | Long intra-doc extract |
 
 **Test env:** `conftest.py` sets `TESTING=1` → `config.py` loads **`backend/.env.test`**. That file is the only source of truth for `CHAT_LLM_MODE`, `DECISION_SCORER_MODE`, and `COLAB_INFERENCE_BASE_URL`. Do not override those in conftest.

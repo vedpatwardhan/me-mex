@@ -1,78 +1,77 @@
 from uuid import uuid4
 
+import pytest
+from app.agents import scope_proposal, session_plane
+from app.api import routes
 from app.services.checkpoints import JsonCheckpointStore
 from tests.colab_markers import LLM
+from tests.dock_turn_http import (
+    post_conversation_turn_stream,
+    turn_had_graph_write,
+    wait_job_terminal,
+)
 
-pytestmark = LLM
+pytestmark = [pytest.mark.dock_turn_plane, *LLM]
 
 
 def test_p1_empty_scope_forces_project_scope_worker(client, store, empty_project):
-    r = client.post(
-        "/api/agent/turn",
-        json={
-            "text": "create root with this gist",
-            "thread_id": "p1-gate",
-            "context_json": {
-                "active_project_id": empty_project.id,
-                "custom_fields": {
-                    "force_gist_commit": True,
-                    "title": "Paper",
-                    "gist": "Short gist body",
-                },
-            },
+    end, _ = post_conversation_turn_stream(
+        client,
+        text="create root with this gist",
+        thread_id="p1-gate",
+        project_id=empty_project.id,
+        custom_fields={
+            "force_gist_commit": True,
+            "title": "Paper",
+            "gist": "Short gist body",
         },
     )
-    assert r.status_code == 200
-    body = r.json()
-    assert body["worker"] == "project_scope"
+    assert (
+        end.get("worker_kind") == "project_scope"
+        or (end.get("details") or {}).get("route") == "project_scope"
+    )
     roots = [n for n in store.list_nodes(empty_project.id) if n.node_kind.value == "ROOT"]
     assert not roots
 
 
 def test_p1_save_scope(client, store, project):
-    r = client.post(
-        "/api/agent/turn",
-        json={
-            "text": "save scope: Robotics manipulation and sim-to-real transfer.",
-            "thread_id": "p1",
-            "context_json": {
-                "active_project_id": project.id,
-                "custom_fields": {"force_scope_commit": True},
-            },
-        },
+    end, _ = post_conversation_turn_stream(
+        client,
+        text="save scope: Robotics manipulation and sim-to-real transfer.",
+        thread_id="p1",
+        project_id=project.id,
+        custom_fields={"force_scope_commit": True},
     )
-    assert r.status_code == 200
-    assert r.json()["graph_write"] is True
+    assert turn_had_graph_write(end), end
+    if end.get("job_id"):
+        wait_job_terminal(str(end["job_id"]))
     assert "manipulation" in store.get_project(project.id).introduction
 
 
 def test_p1_save_scope_proposes_without_force(client, store, project):
-    r = client.post(
-        "/api/agent/turn",
-        json={
-            "text": "save scope: Robotics manipulation and sim-to-real transfer.",
-            "thread_id": "p1-propose",
-            "context_json": {"active_project_id": project.id},
-        },
+    end, _ = post_conversation_turn_stream(
+        client,
+        text="save scope: Robotics manipulation and sim-to-real transfer.",
+        thread_id="p1-propose",
+        project_id=project.id,
     )
-    assert r.status_code == 200
-    body = r.json()
-    assert body["graph_write"] is True
+    assert turn_had_graph_write(end), end
+    if end.get("job_id"):
+        wait_job_terminal(str(end["job_id"]))
     intro = (store.get_project(project.id).introduction or "").strip()
     assert "manipulation" in intro.lower() or "sim" in intro.lower()
 
 
 def test_p1_approve_scope_commits(client, store, project):
-    r = client.post(
-        "/api/agent/turn",
-        json={
-            "text": "Warehouse pick-and-place with sim-to-real gaps.",
-            "thread_id": "p1-approve",
-            "context_json": {"active_project_id": project.id},
-        },
+    end, _ = post_conversation_turn_stream(
+        client,
+        text="Warehouse pick-and-place with sim-to-real gaps.",
+        thread_id="p1-approve",
+        project_id=project.id,
     )
-    assert r.status_code == 200
-    assert r.json()["graph_write"] is True
+    assert turn_had_graph_write(end), end
+    if end.get("job_id"):
+        wait_job_terminal(str(end["job_id"]))
     intro = (store.get_project(project.id).introduction or "").lower()
     assert "sim" in intro or "warehouse" in intro
 
@@ -80,9 +79,6 @@ def test_p1_approve_scope_commits(client, store, project):
 def test_p1_scope_proposal_summarizes_and_revises_conversation(
     client, empty_project, store, tmpdir_checkpoint, monkeypatch
 ):
-    from app.agents import scope_proposal, session_plane
-    from app.api import routes
-
     checkpoint = JsonCheckpointStore(str(tmpdir_checkpoint))
     monkeypatch.setattr(scope_proposal, "_checkpoint", checkpoint)
     monkeypatch.setattr(session_plane, "_checkpoint", checkpoint)
@@ -92,16 +88,18 @@ def test_p1_scope_proposal_summarizes_and_revises_conversation(
         "My project scope is robotic manipulation for warehouse picking.",
         "My project scope is actually focused on sim-to-real transfer robustness.",
     ):
-        response = client.post(
-            "/api/agent/turn",
-            json={
-                "text": text,
-                "thread_id": thread_id,
-                "context_json": {"active_project_id": empty_project.id},
-            },
+        end, _ = post_conversation_turn_stream(
+            client,
+            text=text,
+            thread_id=thread_id,
+            project_id=empty_project.id,
         )
-        assert response.status_code == 200
-        assert response.json()["worker"] == "project_scope"
+        assert (
+            end.get("worker_kind") == "project_scope"
+            or (end.get("details") or {}).get("route") == "project_scope"
+        )
+        if end.get("job_id"):
+            wait_job_terminal(str(end["job_id"]), timeout_s=180.0)
 
     intro = (store.get_project(empty_project.id).introduction or "").strip()
     assert len(intro) >= 40

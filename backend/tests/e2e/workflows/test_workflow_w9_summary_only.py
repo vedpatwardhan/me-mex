@@ -1,18 +1,18 @@
+import pytest
 from tests.colab_markers import LLM
+from tests.dock_turn_http import post_conversation_turn_stream
 
-pytestmark = LLM
+pytestmark = [pytest.mark.dock_turn_plane, *LLM]
 
 
 def test_w9_summarize_no_graph_write(client, store, project_scoped):
     pid = project_scoped.id
     before = len(store.list_nodes(pid))
-    r = client.post(
-        "/api/agent/turn",
-        json={
-            "text": "summarize this thread",
-            "thread_id": "w9",
-            "context_json": {"active_project_id": pid},
-        },
+    end, _ = post_conversation_turn_stream(
+        client,
+        text="summarize this thread",
+        thread_id="w9",
+        project_id=pid,
     )
-    assert r.json()["graph_write"] is False
+    assert end.get("graph_write") is False
     assert len(store.list_nodes(pid)) == before

@@ -272,7 +272,7 @@ Use the same `thread_id` pattern as the UI (`voice-<project_id>`) or any string.
 
 ```bash
 PROJECT_ID="<from UI or POST /api/projects>"
-curl -sS -X POST http://127.0.0.1:8000/api/agent/turn \
+curl -N -sS -X POST http://127.0.0.1:8000/api/conversation/turn/stream \
   -H 'Content-Type: application/json' \
   -d "{\"text\":\"Summarize only—no graph writes.\",\"thread_id\":\"demo-rest\",\"context_json\":{\"active_project_id\":\"$PROJECT_ID\"}}"
 ```
@@ -280,7 +280,7 @@ curl -sS -X POST http://127.0.0.1:8000/api/agent/turn \
 Streaming (closer to dock):
 
 ```bash
-curl -N -X POST http://127.0.0.1:8000/api/agent/turn/stream \
+curl -N -X POST http://127.0.0.1:8000/api/conversation/turn/stream \
   -H 'Content-Type: application/json' \
   -d "{\"text\":\"Hello\",\"thread_id\":\"demo-rest\",\"context_json\":{\"active_project_id\":\"$PROJECT_ID\"}}"
 ```
