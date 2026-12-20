@@ -9,6 +9,7 @@ from app.agents.dock.conversation_utterance import (
     UtteranceIntent,
     astream_conversation_utterance,
     astream_dock_conversation_reply,
+    build_conversation_turn,
     build_multi_utterance_turn,
     conversation_prompt_inputs,
     segments_coalesce_compatible,
@@ -23,6 +24,30 @@ from app.llm.schemas import WorkerRoute
 
 def _intent_from_name(name: str) -> UtteranceIntent:
     return UtteranceIntent(name)
+
+
+async def astream_intent_utterance(
+    *,
+    intent: UtteranceIntent,
+    user_message: str,
+    briefing: dict[str, Any],
+    project_scope: str,
+    user_fields: dict[str, Any] | None,
+    utterance_facts: dict[str, Any],
+    tokens: list[str],
+) -> AsyncIterator[dict[str, Any]]:
+    """One utterance intent → conversation LLM stream as token SSE events."""
+    inp = build_conversation_turn(
+        intent=intent,
+        user_message=user_message,
+        briefing=briefing,
+        project_scope=project_scope,
+        user_fields=user_fields,
+        utterance_facts=utterance_facts,
+    )
+    async for piece in astream_conversation_utterance(inp, intent=intent):
+        tokens.append(piece)
+        yield {"type": "token", "content": piece, "source": "conversation"}
 
 
 async def astream_post_graph_reply(
@@ -77,7 +102,7 @@ async def astream_post_graph_reply(
             thread_id=thread_id,
             briefing=briefing,
         )
-        async for ev in _stream_utterance_simple(
+        async for ev in astream_intent_utterance(
             intent=UtteranceIntent.JOB_STATUS,
             user_message=user_message,
             briefing=briefing,
@@ -157,9 +182,7 @@ async def _stream_clarification(
     clarify: dict[str, Any],
     tokens: list[str],
 ) -> AsyncIterator[dict[str, Any]]:
-    from app.agents.dock.conversation_turn import _stream_utterance
-
-    async for ev in _stream_utterance(
+    async for ev in astream_intent_utterance(
         intent=UtteranceIntent.CLARIFICATION,
         user_message=user_message,
         briefing=briefing,
@@ -169,30 +192,6 @@ async def _stream_clarification(
             "error_code": clarify.get("error_code"),
             "detail": clarify.get("detail") or {},
         },
-        tokens=tokens,
-    ):
-        yield ev
-
-
-async def _stream_utterance_simple(
-    *,
-    intent: UtteranceIntent,
-    user_message: str,
-    briefing: dict[str, Any],
-    project_scope: str,
-    user_fields: dict[str, Any],
-    utterance_facts: dict[str, Any],
-    tokens: list[str],
-) -> AsyncIterator[dict[str, Any]]:
-    from app.agents.dock.conversation_turn import _stream_utterance
-
-    async for ev in _stream_utterance(
-        intent=intent,
-        user_message=user_message,
-        briefing=briefing,
-        project_scope=project_scope,
-        user_fields=user_fields,
-        utterance_facts=utterance_facts,
         tokens=tokens,
     ):
         yield ev
@@ -208,12 +207,10 @@ async def _stream_coalesced(
     supervisor_context: str | None,
     tokens: list[str],
 ) -> AsyncIterator[dict[str, Any]]:
-    from app.agents.dock.conversation_turn import _stream_utterance
-
     intents = [s[0] for s in segments]
     if not segments_coalesce_compatible(intents):
         for intent, facts in segments:
-            async for ev in _stream_utterance(
+            async for ev in astream_intent_utterance(
                 intent=intent,
                 user_message=user_message,
                 briefing=briefing,

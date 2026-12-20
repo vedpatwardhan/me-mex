@@ -7,11 +7,6 @@ import logging
 from collections.abc import AsyncIterator
 from typing import Any
 
-from app.agents.dock.conversation_utterance import (
-    UtteranceIntent,
-    astream_conversation_utterance,
-    build_conversation_turn,
-)
 from app.agents.dock.dock_graph import invoke_dock_turn_graph
 from app.agents.dock.dock_turn_speak import astream_post_graph_reply
 from app.agents.dock.turn_journal import (
@@ -32,30 +27,6 @@ from app.db import get_store
 from app.llm.schemas import WorkerRoute
 
 _log = logging.getLogger("memex.v2.conversation_turn")
-
-
-async def _stream_utterance(
-    *,
-    intent: UtteranceIntent,
-    user_message: str,
-    briefing: dict[str, Any],
-    project_scope: str,
-    user_fields: dict[str, Any] | None,
-    utterance_facts: dict[str, Any],
-    tokens: list[str],
-) -> AsyncIterator[dict[str, Any]]:
-    """Stream token events for a single conversation utterance intent."""
-    inp = build_conversation_turn(
-        intent=intent,
-        user_message=user_message,
-        briefing=briefing,
-        project_scope=project_scope,
-        user_fields=user_fields,
-        utterance_facts=utterance_facts,
-    )
-    async for piece in astream_conversation_utterance(inp, intent=intent):
-        tokens.append(piece)
-        yield {"type": "token", "content": piece, "source": "conversation"}
 
 
 async def astream_conversation_turn(
