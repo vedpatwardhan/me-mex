@@ -105,64 +105,6 @@ def prioritize_project_scope_until_complete(
     return worker
 
 
-def boost_scratch_utterance_routes(decision: WorkerRoute, text: str) -> WorkerRoute:
-    """Deterministic scratch routes for explicit note/todo phrasing (dock e2e + voice)."""
-    if decision.worker not in {"conversation"} or decision.dispatch:
-        return decision
-    stripped = (text or "").strip()
-    lower = stripped.casefold()
-    if lower.startswith("create todo:"):
-        title = stripped.split(":", 1)[1].strip() or "ToDo"
-        return WorkerRoute(
-            worker="scratch",
-            intent="create_todo",
-            dispatch=True,
-            title=title[:200],
-        )
-    if lower.startswith("create note:"):
-        body = stripped.split(":", 1)[1].strip() or "Note"
-        return WorkerRoute(
-            worker="scratch",
-            intent="create_note",
-            dispatch=True,
-            title=body[:120] or "Note",
-            content=body,
-        )
-    return decision
-
-
-def boost_scope_onboarding_route(
-    introduction: str | None,
-    decision: WorkerRoute,
-    text: str,
-) -> WorkerRoute:
-    """When scope is unset, steer explicit scope declarations to ``project_scope``."""
-    if decision.worker == "project_scope":
-        return decision
-    if decision.worker != "conversation" or decision.dispatch:
-        return decision
-    lower = (text or "").casefold()
-    if project_scope_complete(introduction):
-        revising = "project scope" in lower and any(
-            marker in lower
-            for marker in ("actually", "instead", "focused on", "correction", "revise", "update")
-        )
-        if not revising:
-            return decision
-    elif "project scope" not in lower and not lower.strip().startswith("save scope"):
-        return decision
-    body = (text or "").strip()
-    return decision.model_copy(
-        update={
-            "worker": "project_scope",
-            "intent": "scope_conversation",
-            "dispatch": True,
-            "content": body or decision.content,
-            "reply": None,
-        }
-    )
-
-
 def apply_p1_scope_routing(
     decision: WorkerRoute,
     *,
