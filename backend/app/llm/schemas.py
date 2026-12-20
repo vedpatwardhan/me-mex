@@ -94,6 +94,20 @@ class WorkerRoute(BaseModel):
     unresolved_names: list[str] = Field(default_factory=list)
 
 
+class ReferenceMention(BaseModel):
+    """One resolved or unresolved graph reference from the user utterance."""
+
+    mention: str = ""
+    proxy: int = -1
+    kind: Literal["name", "deixis", "symbol"] | None = None
+
+
+class ReferenceResolutionResult(BaseModel):
+    """Structured output from the reference structurer LLM."""
+
+    references: list[ReferenceMention] = Field(default_factory=list)
+
+
 class ProjectScopeResult(BaseModel):
     """Proposed project introduction after scope worker LLM pass."""
 

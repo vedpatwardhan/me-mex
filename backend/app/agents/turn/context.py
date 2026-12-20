@@ -49,8 +49,14 @@ def build_turn_context(
         thread_id,
         ctx_json.get("custom_fields") if isinstance(ctx_json.get("custom_fields"), dict) else {},
     )
+    selected = [str(x) for x in (ctx_json.get("selected_node_ids") or []) if x]
+    legacy_query = str((merged_fields or {}).get("query_node_id") or "").strip()
+    if legacy_query and legacy_query not in selected:
+        selected.append(legacy_query)
+
     routing_context: dict[str, Any] = {
         **ctx_json,
+        "selected_node_ids": selected,
         "custom_fields": merged_fields,
         # High-degree nodes for reorg routing hints (structure only, not utterance matching).
         "reorg_hub_candidates": crowded_hubs_for_supervisor(store, project_id),

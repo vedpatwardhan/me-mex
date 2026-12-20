@@ -149,6 +149,9 @@ class Settings:
     SUPERVISOR_GRAPH_CANDIDATES_PAYLOAD: int = _env_int(
         "SUPERVISOR_GRAPH_CANDIDATES_PAYLOAD", 12, minimum=1
     )
+    RESOLUTION_MENU_CAP: int = _env_int("RESOLUTION_MENU_CAP", 32, minimum=4)
+    RESOLUTION_RERANK_CAP: int = _env_int("RESOLUTION_RERANK_CAP", 40, minimum=4)
+    RESOLUTION_BIND_MIN_SCORE: float = float(os.getenv("RESOLUTION_BIND_MIN_SCORE", "0.25"))
     INTRADOC_BG_SLEEP_S: float = float(os.getenv("INTRADOC_BG_SLEEP_S", "0"))
 
     HTTPX_MAX_CONNECTIONS: int = int(os.getenv("HTTPX_MAX_CONNECTIONS", "20"))

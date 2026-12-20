@@ -40,15 +40,21 @@ def routing_binding_hints(context: dict[str, Any] | None) -> dict[str, Any]:
                 }
             )
     crowded = (context or {}).get("reorg_hub_candidates") or []
+    resolved = (context or {}).get("resolved_refs") or {}
+    resolved_ids = {str(nid) for nid in (resolved.get("node_ids") or [])}
     link_target_rows: list[dict[str, str]] = []
+    _link_kinds = frozenset({"CONCEPT_M", "INSIGHT", "HUB", "ROOT"})
     for node in (context or {}).get("graph_candidates") or []:
         if not node.get("id"):
             continue
         kind = str(node.get("node_kind") or "")
-        if kind in {"CONCEPT_M", "INSIGHT", "HUB"}:
+        nid = str(node["id"])
+        if kind not in _link_kinds and nid not in resolved_ids:
+            continue
+        if kind in {"CONCEPT_M", "INSIGHT", "HUB"} or nid in resolved_ids:
             link_target_rows.append(
                 {
-                    "id": str(node["id"]),
+                    "id": nid,
                     "title": str(node.get("title") or "")[:180],
                     "node_kind": kind,
                 }
@@ -75,16 +81,17 @@ def routing_binding_hints(context: dict[str, Any] | None) -> dict[str, Any]:
     for worker, job_ids in by_worker.items():
         if len(job_ids) == 1:
             singular_active_jobs.append({"worker": worker, "job_id": job_ids[0]})
-    resolved = (context or {}).get("resolved_refs") or {}
     preferred_link_root_id: str | None = None
-    for node_id in resolved.get("node_ids") or []:
-        row = next(
-            (n for n in (context or {}).get("graph_candidates") or [] if n.get("id") == node_id),
-            None,
-        )
-        if row and str(row.get("node_kind") or "") == "ROOT":
-            preferred_link_root_id = str(node_id)
-            break
+    graph_by_id = {
+        str(n.get("id")): n for n in (context or {}).get("graph_candidates") or [] if n.get("id")
+    }
+    resolved_roots = [
+        str(nid)
+        for nid in (resolved.get("node_ids") or [])
+        if str((graph_by_id.get(str(nid)) or {}).get("node_kind") or "") == "ROOT"
+    ]
+    if len(resolved_roots) == 1:
+        preferred_link_root_id = resolved_roots[0]
     return {
         "url_field_rows": url_field_rows,
         "job_rows": job_rows,

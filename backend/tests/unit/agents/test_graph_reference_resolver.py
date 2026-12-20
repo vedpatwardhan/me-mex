@@ -46,7 +46,7 @@ def test_resolve_ui_selected_and_session_ledger(store, project, tmpdir_checkpoin
     assert refs["ui_selected"] == [child.id]
 
 
-def test_resolve_name_keyword_single_hit(store, project):
+def test_resolve_utterance_title_heuristic(store, project):
     ctx = ToolContext(project_id=project.id, thread_id="t", store=store)
     gist.create_or_update_root_gist(ctx, title="Genesis", gist="g")
     paper = Node(
@@ -57,13 +57,20 @@ def test_resolve_name_keyword_single_hit(store, project):
         project_id=project.id,
     )
     store.upsert_node(paper)
+    session_plane.record_ref_node_entries(
+        "t",
+        turn_id="turn0",
+        nodes=[{"id": paper.id, "title": paper.title}],
+    )
     refs = resolve_graph_references(
         store=store,
         project_id=project.id,
         routing_context={"routing_hints": {}, "custom_fields": {}},
-        extra_names=["UniquePaperTitleXYZ"],
+        utterance="please summarize UniquePaperTitleXYZ",
+        thread_id="t",
+        turn_id="turn1",
     )
-    assert refs["by_name"]["UniquePaperTitleXYZ"] == paper.id
+    assert refs["by_name"].get("UniquePaperTitleXYZ") == paper.id or paper.id in refs["node_ids"]
 
 
 @pytest.mark.dock_turn_plane

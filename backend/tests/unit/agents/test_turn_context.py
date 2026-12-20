@@ -1,6 +1,16 @@
 from app.agents.turn.context import apply_resolved_refs_to_context, build_turn_context
 
 
+def test_build_turn_context_normalizes_query_node_id(store, project):
+    ctx, _ = build_turn_context(
+        store=store,
+        project_id=project.id,
+        thread_id="thread-ctx-q",
+        ctx_json={"custom_fields": {"query_node_id": "node_legacy"}},
+    )
+    assert "node_legacy" in ctx["selected_node_ids"]
+
+
 def test_build_turn_context_merges_fields(store, project):
     ctx, briefing = build_turn_context(
         store=store,

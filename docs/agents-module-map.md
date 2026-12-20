@@ -69,7 +69,8 @@ flowchart TB
 | `planning_contract.py` | Yes | Prompt-only planning examples |
 | `context_preprocessor.py` | Yes | Graph candidates, scope flags |
 | `routing_payload.py` | Yes | Structure session context for routing |
-| `graph_reference_resolver.py` | Yes | Deterministic node name resolution |
+| `graph_reference_resolver.py` | Yes | Pre-Supervisor refs (`reference_resolution`: menu, structurer, BGE bind) |
+| `reference_resolution.py` | Yes | Authoritative ids, proxy menu, LLM structurer, rerank frontier |
 | `source_reference.py` | Yes | URL / field source resolution |
 
 `resolve_turn_route_async` in `turn_dispatch` is a thread-pool wrapper for tests only.

@@ -44,12 +44,26 @@ def _valid_root_id(candidates: dict[str, dict[str, Any]], node_id: str | None) -
     return None
 
 
+def _resolved_root_ids(
+    candidates: dict[str, dict[str, Any]],
+    resolved_refs: dict[str, Any] | None,
+) -> list[str]:
+    """ROOT ids from ``resolved_refs.node_ids`` that appear in candidates."""
+    roots: list[str] = []
+    for node_id in (resolved_refs or {}).get("node_ids") or []:
+        key = str(node_id)
+        if candidates.get(key, {}).get("node_kind") == "ROOT" and key not in roots:
+            roots.append(key)
+    return roots
+
+
 def _resolve_link_root_id(
     decision: WorkerRoute,
     *,
     candidates: dict[str, dict[str, Any]],
     fields: dict[str, Any],
     selected_ids: list[str],
+    resolved_refs: dict[str, Any] | None = None,
 ) -> str | None:
     """Resolve link ROOT from Supervisor decision or a single UI-selected ROOT.
 
@@ -58,6 +72,7 @@ def _resolve_link_root_id(
         candidates: Graph candidates keyed by node id.
         fields: Dock custom fields.
         selected_ids: UI-selected node ids.
+        resolved_refs: Pre-Supervisor resolution output (authoritative node ids).
 
     Returns:
         Resolved ROOT node id, or None when ambiguous or missing.
@@ -65,6 +80,10 @@ def _resolve_link_root_id(
     root_id = _valid_root_id(candidates, decision.root_id)
     if root_id:
         return root_id
+
+    resolved_roots = _resolved_root_ids(candidates, resolved_refs)
+    if len(resolved_roots) == 1:
+        return resolved_roots[0]
 
     selected_roots = [
         node_id
@@ -210,12 +229,14 @@ def normalize_link_decision(
     hints = context.get("routing_hints") or {}
     current_source = hints.get("current_source") or {}
     selected_ids = [str(node_id) for node_id in (context.get("selected_node_ids") or [])]
+    resolved_refs = context.get("resolved_refs") or {}
 
     root_id = _resolve_link_root_id(
         decision,
         candidates=candidates,
         fields=fields,
         selected_ids=selected_ids,
+        resolved_refs=resolved_refs,
     )
 
     target_ids = _build_link_target_ids(

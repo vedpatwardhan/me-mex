@@ -17,13 +17,8 @@ from app.agents.session.session_plane import write_dock_turn_projection
 from app.agents.turn.context import apply_resolved_refs_to_context, build_turn_context
 from app.agents.turn.execute import dispatch_jobs_node, materialize_dispatches_node
 from app.agents.turn.journal import append_turn_effect
-from app.agents.turn.state import (
-    SupervisorPassRecord,
-    TurnState,
-    max_supervisor_passes,
-)
+from app.agents.turn.state import SupervisorPassRecord, TurnState
 from app.db import get_store
-from app.llm.schemas import WorkerRoute
 
 _log = logging.getLogger("memex.v2.turn_graph")
 _turn_checkpointer = MemorySaver()
@@ -53,18 +48,14 @@ def build_turn_context_node(state: TurnState) -> dict[str, Any]:
 
 
 def resolve_references_node(state: TurnState) -> dict[str, Any]:
-    """Deterministic reference resolution (UI, memory, names)."""
+    """Reference resolution (UI, ledger, utterance structurer, BGE rerank)."""
     store = get_store()
     routing_context = dict(state.get("routing_context") or {})
-    pending_names: list[str] = []
-    if state.get("supervisor_decision"):
-        dec = WorkerRoute.model_validate(state["supervisor_decision"])
-        pending_names = list(dec.unresolved_names or [])
     resolved = resolve_graph_references(
         store=store,
         project_id=state["project_id"],
         routing_context=routing_context,
-        extra_names=pending_names,
+        utterance=state.get("text") or "",
         thread_id=state.get("thread_id") or "",
         turn_id=state.get("turn_id") or "",
     )
@@ -122,22 +113,6 @@ def supervisor_route_node(state: TurnState) -> dict[str, Any]:
     }
 
 
-def _after_supervisor(
-    state: TurnState,
-) -> Literal["resolve_references", "materialize_dispatches"]:
-    """Conditional edge: second pass only for structured missing refs."""
-    decision = WorkerRoute.model_validate(state.get("supervisor_decision") or {})
-    pass_index = int(state.get("supervisor_pass") or 0)
-    cap = max_supervisor_passes()
-    if (
-        decision.needs_reference_resolution
-        and (decision.unresolved_names or [])
-        and pass_index < cap
-    ):
-        return "resolve_references"
-    return "materialize_dispatches"
-
-
 def _after_materialize(state: TurnState) -> Literal["dispatch_jobs", "finalize_turn"]:
     """Skip job enqueue when the graph already chose clarify."""
     if state.get("clarify"):
@@ -163,8 +138,7 @@ def build_turn_graph():
     # One session briefing + routing_context blob per turn; kept separate from Supervisor so
     # resolve/supervisor nodes can re-run without re-fetching briefing on multi-pass.
     graph.add_node("build_turn_context", build_turn_context_node)
-    # UI pins, memory, and named nodes → concrete graph ids; runs before pass 1 and again when
-    # Supervisor returns unresolved structured names (loop below).
+    # UI pins, ledger, utterance → resolved_refs before Supervisor plans workers.
     graph.add_node("resolve_references", resolve_references_node)
     # Single sync Supervisor call per visit; increments supervisor_pass and journals the pass.
     graph.add_node("supervisor_route", supervisor_route_node)
@@ -180,16 +154,7 @@ def build_turn_graph():
     graph.add_edge("project_scope_gate", "build_turn_context")
     graph.add_edge("build_turn_context", "resolve_references")
     graph.add_edge("resolve_references", "supervisor_route")
-    # Multi-pass cap (MAX_SUPERVISOR_PASSES, default 2): only loop resolve→supervisor when
-    # Supervisor asked for structured names we can fix deterministically—not for open-ended chat.
-    graph.add_conditional_edges(
-        "supervisor_route",
-        _after_supervisor,
-        {
-            "resolve_references": "resolve_references",
-            "materialize_dispatches": "materialize_dispatches",
-        },
-    )
+    graph.add_edge("supervisor_route", "materialize_dispatches")
     # materialize may set clarify (no executable work); skip enqueue and go straight to finalize
     # so conversation_turn can speak the clarify payload without creating jobs.
     graph.add_conditional_edges(

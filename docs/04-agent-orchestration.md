@@ -559,7 +559,7 @@ Honest gap table — engineering backlog after this spec:
 
 | Behavior | Spec (this doc) | Code on `main` today |
 |----------|-----------------|----------------------|
-| Conversation outside LangGraph on voice | Yes (plane 1) | Voice **dialogue** is plane 1; **dock routing** on `/api/conversation/turn/stream` is always the LangGraph subgraph (scope → context → resolve → capped Supervisor); SSE dispatch/stream unchanged |
+| Conversation outside LangGraph on voice | Yes (plane 1) | Voice **dialogue** is plane 1; **dock routing** on `/api/conversation/turn/stream` is always the LangGraph subgraph (scope → context → **`resolve_references`** → capped Supervisor); **`resolved_refs`** is built once (menu + structurer + BGE bind)—no Supervisor→resolve loop; SSE dispatch/stream unchanged |
 | Conversation tools on voice | **None** | `conversation_worker` may call LLM only; routing still sync worker |
 | WorkflowObserver always feeds briefing | Yes | Observer runs only after `_worker_node` |
 | WorkflowAgent dock cards | Yes (small LLM) | Not present — workers call `enqueue_pending_approval` directly |
