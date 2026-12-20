@@ -7,6 +7,7 @@ from typing import Any
 from app.agents.routing.context_preprocessor import (
     crowded_hubs_for_supervisor,
     graph_candidates_for_supervisor,
+    graph_candidates_merged_with_node_ids,
 )
 from app.agents.routing.routing_payload import needs_full_graph_candidates
 from app.agents.session.session_plane import (
@@ -16,7 +17,6 @@ from app.agents.session.session_plane import (
 )
 from app.config import settings
 from app.db import Store
-from app.errors import NotFoundError
 
 
 def build_turn_context(
@@ -79,32 +79,18 @@ def build_turn_context(
         if needs_full_graph_candidates(routing_context)
         else settings.GRAPH_CANDIDATES_CAP
     )
-    graph_candidates = list(graph_candidates_for_supervisor(store, project_id, limit=graph_cap))
-    # Ensure the paper/root the user is discussing is linkable even if outside the cap slice.
-    memory = routing_context.get("routing_memory") or {}
-    current_source = memory.get("current_source") or {}
-    focus_root = memory.get("focus_root") or {}
-    focused_id = str(current_source.get("root_id") or focus_root.get("id") or "")
-    if focused_id and not any(node.get("id") == focused_id for node in graph_candidates):
-        try:
-            focused_node = store.get_node(focused_id)
-        except NotFoundError:
-            focused_node = None
-        if focused_node and focused_node.project_id == project_id:
-            graph_candidates.append(
-                {
-                    "id": focused_node.id,
-                    "title": focused_node.title[:180],
-                    "node_kind": focused_node.node_kind.value,
-                }
-            )
-    routing_context["graph_candidates"] = graph_candidates
+    routing_context["graph_candidates"] = list(
+        graph_candidates_for_supervisor(store, project_id, limit=graph_cap)
+    )
     return routing_context, briefing
 
 
 def apply_resolved_refs_to_context(
     routing_context: dict[str, Any],
     resolved_refs: dict[str, Any],
+    *,
+    store: Store | None = None,
+    project_id: str = "",
 ) -> dict[str, Any]:
     """Merge ``resolved_refs`` into routing_context for Supervisor and workers."""
     ctx = dict(routing_context)
@@ -121,4 +107,11 @@ def apply_resolved_refs_to_context(
             if name not in known:
                 rows.append({"name": name, "node_id": nid})
         ctx["resolved_name_rows"] = rows
+    if store and project_id and node_ids:
+        ctx["graph_candidates"] = graph_candidates_merged_with_node_ids(
+            store,
+            project_id,
+            list(ctx.get("graph_candidates") or []),
+            [str(nid) for nid in node_ids],
+        )
     return ctx

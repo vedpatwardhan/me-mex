@@ -20,3 +20,35 @@ def test_apply_resolved_refs_merges_selected():
     merged = apply_resolved_refs_to_context(base, refs)
     assert merged["selected_node_ids"] == ["a", "b"]
     assert merged["resolved_name_rows"][0]["node_id"] == "b"
+
+
+def test_apply_resolved_refs_backfills_graph_candidates(store, project):
+    from app.models import Node, NodeKind, new_id
+
+    root = Node(
+        _id=new_id("root"),
+        title="Backfill Paper",
+        description="",
+        node_kind=NodeKind.ROOT,
+        project_id=project.id,
+    )
+    store.upsert_node(root)
+    base = {
+        "graph_candidates": [
+            {"id": project.genesis_node_id, "title": "Genesis", "node_kind": "CONCEPT_M"}
+        ]
+    }
+    refs = {
+        "node_ids": [root.id],
+        "by_name": {},
+        "ui_selected": [],
+        "routing_memory": {},
+    }
+    merged = apply_resolved_refs_to_context(
+        base,
+        refs,
+        store=store,
+        project_id=project.id,
+    )
+    ids = [row["id"] for row in merged["graph_candidates"]]
+    assert root.id in ids

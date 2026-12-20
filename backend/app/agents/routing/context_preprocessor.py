@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.config import settings
+from app.errors import NotFoundError
 from app.llm.schemas import WorkerRoute
 
 
@@ -25,6 +26,15 @@ def apply_custom_fields_to_text(text: str, context_json: dict[str, Any] | None) 
 
 def project_scope_complete(introduction: str | None) -> bool:
     return bool((introduction or "").strip())
+
+
+def graph_candidate_row(node) -> dict[str, str]:
+    """One Supervisor link-menu row for a store node."""
+    return {
+        "id": node.id,
+        "title": node.title[:180],
+        "node_kind": node.node_kind.value,
+    }
 
 
 def graph_candidates_for_supervisor(
@@ -48,10 +58,31 @@ def graph_candidates_for_supervisor(
             node.title.casefold(),
         )
     )
-    return [
-        {"id": node.id, "title": node.title[:180], "node_kind": node.node_kind.value}
-        for node in candidates[:limit]
-    ]
+    return [graph_candidate_row(node) for node in candidates[:limit]]
+
+
+def graph_candidates_merged_with_node_ids(
+    store,
+    project_id: str,
+    candidates: list[dict[str, str]],
+    node_ids: list[str],
+) -> list[dict[str, str]]:
+    """Append menu rows for resolved ids missing from a capped candidate slice."""
+    existing = {str(row.get("id")) for row in candidates if row.get("id")}
+    out = list(candidates)
+    for raw_id in node_ids:
+        nid = str(raw_id or "").strip()
+        if not nid or nid in existing:
+            continue
+        try:
+            node = store.get_node(nid)
+        except NotFoundError:
+            continue
+        if node.project_id != project_id:
+            continue
+        out.append(graph_candidate_row(node))
+        existing.add(node.id)
+    return out
 
 
 def crowded_hubs_for_supervisor(
