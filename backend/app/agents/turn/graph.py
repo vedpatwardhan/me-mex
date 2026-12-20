@@ -65,6 +65,8 @@ def resolve_references_node(state: TurnState) -> dict[str, Any]:
         project_id=state["project_id"],
         routing_context=routing_context,
         extra_names=pending_names,
+        thread_id=state.get("thread_id") or "",
+        turn_id=state.get("turn_id") or "",
     )
     merged_context = apply_resolved_refs_to_context(routing_context, resolved)
     return {

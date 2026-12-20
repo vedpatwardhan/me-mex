@@ -100,6 +100,7 @@ def _routing_snapshot(state: dict[str, Any]) -> dict[str, Any]:
         "current_source": copy.deepcopy(state.get("current_source")),
         "last_route": state.get("last_route"),
         "recent_graph_changes": copy.deepcopy(state.get("recent_graph_changes") or []),
+        "ref_bindings": copy.deepcopy(state.get("ref_bindings") or []),
     }
 
 
@@ -291,6 +292,8 @@ def rollback_pending_turn(thread_id: str, turn_id: str) -> None:
             state["last_route"] = baseline["last_route"]
         if baseline.get("recent_graph_changes") is not None:
             state["recent_graph_changes"] = baseline["recent_graph_changes"]
+        if "ref_bindings" in baseline:
+            state["ref_bindings"] = copy.deepcopy(baseline.get("ref_bindings") or [])
         _checkpoint.save(thread_id, state)
     _pending_baselines.pop(turn_id, None)
     clear_abort(turn_id)
@@ -401,6 +404,15 @@ def revert_turn(*, thread_id: str, turn_id: str, store, project_id: str) -> dict
             state["last_route"] = snap["last_route"]
         if snap.get("recent_graph_changes") is not None:
             state["recent_graph_changes"] = snap["recent_graph_changes"]
+        if "ref_bindings" in snap:
+            state["ref_bindings"] = copy.deepcopy(snap.get("ref_bindings") or [])
+        else:
+            from app.agents.session.session_plane import prune_ref_bindings
+
+            state["ref_bindings"] = prune_ref_bindings(
+                list(state.get("ref_bindings") or []),
+                state["transcript"],
+            )
         _checkpoint.save(thread_id, state)
         surviving = state["turn_journal"][-1] if state.get("turn_journal") else None
 

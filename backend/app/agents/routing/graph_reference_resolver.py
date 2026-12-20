@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.agents.routing.context_preprocessor import project_scope_complete
+from app.agents.session.session_plane import load_ref_bindings_by_name, record_ref_bindings
 from app.agents.turn.state import ResolvedRefs, empty_resolved_refs
 from app.agents.workers import _scorer_node
 from app.config import settings
@@ -85,6 +86,8 @@ def resolve_graph_references(
     project_id: str,
     routing_context: dict[str, Any],
     extra_names: list[str] | None = None,
+    thread_id: str = "",
+    turn_id: str = "",
 ) -> ResolvedRefs:
     """Resolve UI selection, routing memory, symbols, and explicit names.
 
@@ -148,9 +151,15 @@ def resolve_graph_references(
         else:
             unresolved.append(name)
 
-    out["by_name"] = by_name
+    pass_by_name = dict(by_name)
+    session_by_name = load_ref_bindings_by_name(thread_id) if thread_id else {}
+    merged_by_name = {**session_by_name, **pass_by_name}
+    out["by_name"] = merged_by_name
     out["unresolved_names"] = unresolved
-    out["node_ids"] = list(dict.fromkeys(node_ids))
+    out["node_ids"] = list(dict.fromkeys([*node_ids, *merged_by_name.values()]))
+
+    if thread_id and turn_id and pass_by_name:
+        record_ref_bindings(thread_id, turn_id=turn_id, by_name=pass_by_name)
     return out
 
 

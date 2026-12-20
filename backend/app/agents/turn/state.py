@@ -17,7 +17,7 @@ def max_supervisor_passes() -> int:
 
 
 class ResolvedRefs(TypedDict, total=False):
-    """Deterministic node resolution output for one turn."""
+    """Node bindings for routing: this pass plus transcript-window ref_bindings."""
 
     node_ids: list[str]
     by_name: dict[str, str]

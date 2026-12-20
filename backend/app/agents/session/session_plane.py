@@ -26,6 +26,9 @@ from app.tools import dock as dock_tools
 _checkpoint = JsonCheckpointStore()
 _checkpoint_lock = threading.RLock()
 
+# Keep session node bindings aligned with bounded transcript retention.
+TRANSCRIPT_MAX_TURNS = 50
+
 
 def _checkpoint_for(thread_id: str) -> dict[str, Any]:
     """Load the JSON checkpoint dict for a thread (empty dict if missing)."""
@@ -67,7 +70,65 @@ def append_transcript_turn(thread_id: str, *, role: str, text: str) -> None:
     with _update_checkpoint(thread_id) as state:
         transcript: list[dict[str, str]] = list(state.get("transcript") or [])
         transcript.append({"role": role, "text": (text or "")[:2000]})
-        state["transcript"] = transcript[-50:]
+        state["transcript"] = transcript[-TRANSCRIPT_MAX_TURNS:]
+
+
+def _transcript_turn_ids_in_window(transcript: list[dict[str, Any]]) -> set[str]:
+    return {
+        str(turn.get("turn_id"))
+        for turn in transcript[-TRANSCRIPT_MAX_TURNS:]
+        if turn.get("turn_id")
+    }
+
+
+def prune_ref_bindings(
+    entries: list[dict[str, Any]],
+    transcript: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Drop bindings whose turn_id no longer appears in the retained transcript."""
+    allowed = _transcript_turn_ids_in_window(transcript)
+    if not allowed:
+        return entries[-TRANSCRIPT_MAX_TURNS:]
+    return [e for e in entries if str(e.get("turn_id") or "") in allowed]
+
+
+def load_ref_bindings_by_name(thread_id: str) -> dict[str, str]:
+    """Name→node_id bindings still valid for the current transcript window."""
+    ckpt = _checkpoint_for(thread_id)
+    transcript = list(ckpt.get("transcript") or [])
+    entries = prune_ref_bindings(
+        list(ckpt.get("ref_bindings") or []),
+        transcript,
+    )
+    out: dict[str, str] = {}
+    for entry in entries:
+        name = str(entry.get("name") or "").strip()
+        node_id = str(entry.get("node_id") or "").strip()
+        if name and node_id:
+            out[name] = node_id
+    return out
+
+
+def record_ref_bindings(
+    thread_id: str,
+    *,
+    turn_id: str,
+    by_name: dict[str, str],
+) -> None:
+    """Persist name bindings from this resolve pass; prune to transcript window."""
+    if not turn_id or not by_name:
+        return
+    with _update_checkpoint(thread_id) as state:
+        transcript = list(state.get("transcript") or [])
+        entries = list(state.get("ref_bindings") or [])
+        for name, node_id in by_name.items():
+            name = str(name).strip()
+            node_id = str(node_id).strip()
+            if not name or not node_id:
+                continue
+            entries = [e for e in entries if str(e.get("name") or "") != name]
+            entries.append({"turn_id": turn_id, "name": name, "node_id": node_id})
+        state["ref_bindings"] = prune_ref_bindings(entries, transcript)
 
 
 def merge_persisted_custom_fields(
@@ -109,7 +170,7 @@ def build_routing_memory(thread_id: str) -> dict[str, Any]:
             "role": str(turn.get("role") or ""),
             "text": str(turn.get("text") or "")[:500],
         }
-        for turn in (state.get("transcript") or [])[-6:]
+        for turn in (state.get("transcript") or [])[-6:]  # short slice for Supervisor dialogue
         if turn.get("role") in {"user", "assistant"} and turn.get("text")
     ]
     graph_changes = list(state.get("recent_graph_changes") or [])[-4:]

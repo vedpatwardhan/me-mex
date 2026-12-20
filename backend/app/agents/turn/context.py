@@ -34,13 +34,16 @@ def build_turn_context(
         ctx_json: Raw dock ``context_json`` from the client.
 
     Returns:
-        ``(routing_context, briefing)`` where ``routing_context`` includes merged
-        custom fields, session_state, graph_candidates, and routing_memory.
+        ``(routing_context, briefing)`` — Supervisor consumes ``routing_context``;
+        conversation turn rebuilds ``briefing`` later for speak (often with worker snippets).
     """
+    # Session snapshot (jobs, scope phase, reorg approvals): full shape for Convo/dock;
+    # only a trimmed subset is copied into routing_context.session_state for Supervisor.
     briefing = build_session_briefing(
         project_id=project_id,
         thread_id=thread_id,
     )
+    # Authoritative turn inputs: client custom_fields merged with thread-persisted fields (02 §3).
     merged_fields = merge_persisted_custom_fields(
         thread_id,
         ctx_json.get("custom_fields") if isinstance(ctx_json.get("custom_fields"), dict) else {},
@@ -48,8 +51,11 @@ def build_turn_context(
     routing_context: dict[str, Any] = {
         **ctx_json,
         "custom_fields": merged_fields,
+        # High-degree nodes for reorg routing hints (structure only, not utterance matching).
         "reorg_hub_candidates": crowded_hubs_for_supervisor(store, project_id),
+        # Bounded checkpoint memory: recent transcript, graph writes, current_source, focus_root.
         "routing_memory": build_routing_memory(thread_id),
+        # Job/approval facts for Supervisor JSON — not the whole briefing (token discipline).
         "session_state": {
             "active_jobs": [
                 {
@@ -66,8 +72,10 @@ def build_turn_context(
         },
     }
 
+    # Link/supervisor target menu: 15 default, 80 when the turn needs broader graph context.
     graph_cap = 80 if needs_full_graph_candidates(routing_context) else 15
     graph_candidates = list(graph_candidates_for_supervisor(store, project_id, limit=graph_cap))
+    # Ensure the paper/root the user is discussing is linkable even if outside the cap slice.
     memory = routing_context.get("routing_memory") or {}
     current_source = memory.get("current_source") or {}
     focus_root = memory.get("focus_root") or {}
