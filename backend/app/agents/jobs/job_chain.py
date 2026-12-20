@@ -115,20 +115,6 @@ def _pick_source_predecessor(
     return predecessors[-1]
 
 
-def _root_id_from_source_worker_output(output: dict[str, Any]) -> str | None:
-    """Extract committed ROOT id from nested gist/intradoc worker output shapes."""
-    result = output.get("result")
-    if isinstance(result, dict):
-        if result.get("root_id"):
-            return str(result["root_id"])
-        nested = result.get("result")
-        if isinstance(nested, dict) and nested.get("root_id"):
-            return str(nested["root_id"])
-    if output.get("root_id"):
-        return str(output["root_id"])
-    return None
-
-
 def materialize_successor_context(
     pending_job: dict[str, Any],
     predecessors: list[dict[str, Any]],
@@ -137,23 +123,30 @@ def materialize_successor_context(
     Merge predecessor outputs into dispatch_context for starting a pending job.
     Returns (merged_context, error_message).
     """
+    from app.agents.routing.dispatch_context import (
+        apply_dispatch_root,
+        dispatch_root_id,
+        root_id_from_worker_output,
+    )
+
     base = dict(pending_job.get("dispatch_context") or {})
     merged_fields = dict(base.get("custom_fields") or {})
-    decision = dict(base.get("supervisor_decision") or {})
 
     worker = str(pending_job.get("worker") or pending_job.get("kind") or "")
     source_preds = [
         p for p in predecessors if str(p.get("worker") or p.get("kind") or "") in _SOURCE_WORKERS
     ]
     if worker == "link" and source_preds:
-        pending_url = _pending_route_source_url(merged_fields, decision)
+        pending_url = _pending_route_source_url(
+            merged_fields,
+            dict(base.get("supervisor_decision") or {}),
+        )
         chosen = _pick_source_predecessor(source_preds, pending_url=pending_url)
         if chosen:
             output = chosen.get("output") or {}
-            rid = _root_id_from_source_worker_output(output)
+            rid = root_id_from_worker_output(output)
             if rid:
-                merged_fields["root_id"] = rid
-                decision["root_id"] = rid
+                base = apply_dispatch_root(base, rid)
             if output.get("source_url"):
                 merged_fields["url"] = str(output["source_url"])
     else:
@@ -161,29 +154,22 @@ def materialize_successor_context(
             output = pred.get("output") or {}
             pred_worker = str(pred.get("worker") or pred.get("kind") or "")
             if pred_worker in _SOURCE_WORKERS:
-                rid = _root_id_from_source_worker_output(output)
+                rid = root_id_from_worker_output(output)
                 if rid:
-                    merged_fields.setdefault("root_id", rid)
-                    decision.setdefault("root_id", rid)
+                    base = apply_dispatch_root(base, rid)
             if output.get("source_url"):
                 merged_fields.setdefault("url", str(output["source_url"]))
             if worker == "reorg" and pred_worker == "link":
-                link_root = output.get("root_id") or decision.get("root_id")
+                link_root = output.get("root_id") or dispatch_root_id(base)
                 if link_root:
-                    merged_fields.setdefault("root_id", str(link_root))
-                    decision.setdefault("root_id", str(link_root))
+                    base = apply_dispatch_root(base, str(link_root))
 
     base["custom_fields"] = merged_fields
-    base["supervisor_decision"] = decision
     materialized = dict(base)
     materialized["materialized_from_predecessors"] = [
         str(p.get("job_id")) for p in predecessors if p.get("job_id")
     ]
 
-    if (
-        worker == "link"
-        and source_preds
-        and not (merged_fields.get("root_id") or decision.get("root_id"))
-    ):
+    if worker == "link" and source_preds and not dispatch_root_id(materialized):
         return None, "Could not resolve ROOT from source-worker predecessor for link job."
     return materialized, ""

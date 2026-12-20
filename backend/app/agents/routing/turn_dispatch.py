@@ -51,10 +51,7 @@ def _resolve_link_root_id(
     fields: dict[str, Any],
     selected_ids: list[str],
 ) -> str | None:
-    """Resolve link ROOT only from explicit Supervisor/UI fields.
-
-    Does not backfill from routing-memory ``focus_root``; only custom ``root_id``,
-    decision ``root_id``, or a single UI-selected ROOT candidate.
+    """Resolve link ROOT from Supervisor decision or a single UI-selected ROOT.
 
     Args:
         decision: Link ``WorkerRoute``.
@@ -65,10 +62,6 @@ def _resolve_link_root_id(
     Returns:
         Resolved ROOT node id, or None when ambiguous or missing.
     """
-    root_id = _valid_root_id(candidates, fields.get("root_id"))
-    if root_id:
-        return root_id
-
     root_id = _valid_root_id(candidates, decision.root_id)
     if root_id:
         return root_id

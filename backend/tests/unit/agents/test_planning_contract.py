@@ -31,9 +31,12 @@ def test_build_supervisor_routing_context_includes_staging_protocol():
     project = Project(_id="p", name="n", introduction="Committed scope.")
     ctx = {
         "custom_fields": {
-            "root_id": "root_abc",
             "raw_text": "Excerpt about methods and results for staging.",
-        }
+        },
+        "selected_node_ids": ["root_abc"],
+        "graph_candidates": [
+            {"id": "root_abc", "node_kind": "ROOT", "title": "Paper A"},
+        ],
     }
     routing_context, _hints = build_supervisor_routing_context(ctx, project)
     protocol = (routing_context.get("planning_contract") or {}).get("intradoc_staging_protocol")

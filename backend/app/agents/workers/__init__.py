@@ -175,12 +175,22 @@ def build_supervisor_routing_context(
         "project_scope_status": "committed" if intro else "unset",
         "scope_approval_pending": bool(context.get("scope_approval_pending")),
     }
-    if fields.get("root_id"):
-        routing_context["pinned_root_id"] = str(fields["root_id"])
-    else:
-        focus = ((context.get("routing_memory") or {}).get("focus_root") or {}).get("id")
-        if focus:
-            routing_context["pinned_root_id"] = str(focus)
+    candidates = {
+        str(row.get("id")): row for row in (context.get("graph_candidates") or []) if row.get("id")
+    }
+    resolved = context.get("resolved_refs") or {}
+    pin_ids = list(
+        dict.fromkeys(
+            [
+                *(context.get("selected_node_ids") or []),
+                *(resolved.get("node_ids") or []),
+            ]
+        )
+    )
+    for node_id in pin_ids:
+        if candidates.get(str(node_id), {}).get("node_kind") == "ROOT":
+            routing_context["pinned_root_id"] = str(node_id)
+            break
     hints = routing_binding_hints(routing_context)
     url_field_count = len(hints.get("url_field_rows") or [])
     link_target_ids = [
@@ -210,6 +220,7 @@ def build_supervisor_routing_context(
         hints=hints,
         custom_fields=fields,
         project_scope_status=routing_context["project_scope_status"],
+        routing_context=routing_context,
     )
     routing_context["planning_contract"] = planning_contract
     planning_contract["supervisor_max_tokens"] = supervisor_max_tokens(routing_context)
@@ -315,7 +326,7 @@ def route_intent(text: str, context: dict, project: Any) -> WorkerRoute:
     decision = apply_protocol_overrides(decision, text=text, fields=fields)
     from app.agents.routing.planning_contract import apply_intradoc_staging_protocol
 
-    decision = apply_intradoc_staging_protocol(decision, fields)
+    decision = apply_intradoc_staging_protocol(decision, routing_context)
 
     has_raw_source = bool(str(fields.get("raw_text") or "").strip())
     needs_source = decision.intent in {"source_summary", "source_analysis"} or (
@@ -385,9 +396,10 @@ def gist_worker(ctx: ToolContext, text: str, context: dict) -> dict:
     decision = context.get("supervisor_decision") or {}
     intent = decision.get("intent")
     if intent == "delete_root":
+        from app.agents.routing.dispatch_context import dispatch_root_id
         from app.tools import reorg as reorg_tools
 
-        root_id = decision.get("root_id") or fields.get("root_id")
+        root_id = dispatch_root_id(context, store=ctx.store, project_id=ctx.project_id)
         if not root_id:
             return {
                 "reply": "Select the ROOT paper to remove, or pass root_id in context.",
@@ -415,7 +427,9 @@ def gist_worker(ctx: ToolContext, text: str, context: dict) -> dict:
             "root_id": str(root_id),
         }
     if intent in ("update_gist", "commit_gist"):
-        root_id = decision.get("root_id") or fields.get("root_id")
+        from app.agents.routing.dispatch_context import dispatch_root_id
+
+        root_id = dispatch_root_id(context, store=ctx.store, project_id=ctx.project_id)
         if root_id:
             from app.agents.jobs.artifact_commit import apply_gist_root
 
@@ -533,8 +547,9 @@ def gist_worker(ctx: ToolContext, text: str, context: dict) -> dict:
     title = source_title or "Untitled source"
     _job_checkpoint(context)
     from app.agents.jobs.artifact_commit import apply_gist_root
+    from app.agents.routing.dispatch_context import dispatch_root_id
 
-    existing_root_id = decision.get("root_id") or fields.get("root_id")
+    existing_root_id = dispatch_root_id(context, store=ctx.store, project_id=ctx.project_id)
     if not existing_root_id and source.url:
         existing_root_id = next(
             (
@@ -586,18 +601,9 @@ def intradoc_worker(ctx: ToolContext, text: str, context: dict) -> dict:
     _job_checkpoint(context)
     fields = context.get("custom_fields") or {}
     decision = context.get("supervisor_decision") or {}
-    root_id = fields.get("root_id")
-    if not root_id:
-        selected_roots = []
-        for node_id in context.get("selected_node_ids") or []:
-            try:
-                node = ctx.store.get_node(str(node_id))
-            except NotFoundError:  # A stale canvas selection should not block a deep read.
-                continue
-            if node.project_id == ctx.project_id and node.node_kind.value == "ROOT":
-                selected_roots.append(node.id)
-        if len(selected_roots) == 1:
-            root_id = selected_roots[0]
+    from app.agents.routing.dispatch_context import dispatch_root_id
+
+    root_id = dispatch_root_id(context, store=ctx.store, project_id=ctx.project_id)
     source = resolve_source_reference(
         text,
         fields,
@@ -939,7 +945,9 @@ def link_place_worker(ctx: ToolContext, context: dict) -> dict:
 
         edge_id = decision.get("target_id") or fields.get("edge_id")
         if not edge_id and intent == "unlink":
-            root_id = fields.get("root_id") or decision.get("root_id")
+            from app.agents.routing.dispatch_context import dispatch_root_id
+
+            root_id = dispatch_root_id(context, store=ctx.store, project_id=ctx.project_id)
             target_ids = decision.get("target_ids") or []
             if not target_ids and decision.get("target_id"):
                 target_ids = [decision["target_id"]]
@@ -976,7 +984,9 @@ def link_place_worker(ctx: ToolContext, context: dict) -> dict:
         note = decision.get("content") or fields.get("edge_note") or ""
         reorg_tools.update_edge_note(ctx, edge_id=str(edge_id), note=str(note))
         return {"reply": "Connection note updated.", "graph_write": True, "edge_id": str(edge_id)}
-    root_id = fields.get("root_id") or decision.get("root_id")
+    from app.agents.routing.dispatch_context import dispatch_root_id
+
+    root_id = dispatch_root_id(context, store=ctx.store, project_id=ctx.project_id)
     if not root_id:
         return {
             "reply": "I couldn't identify the source ROOT to connect. Select it or clarify its title.",

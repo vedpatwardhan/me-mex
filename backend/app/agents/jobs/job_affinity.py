@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import Any, Literal
 
 from app.agents.routing.context_preprocessor import project_scope_complete
+from app.agents.routing.dispatch_context import dispatch_root_id
 from app.agents.routing.source_reference import resolve_source_reference
 
 _OPEN_STATUSES = frozenset({"running", "paused", "awaiting_approval"})
@@ -32,7 +33,7 @@ def affinity_key_for_worker(
     if worker_kind == "project_scope":
         return f"scope:{project_id}"
     if worker_kind == "intradoc":
-        root = fields.get("root_id") or ""
+        root = dispatch_root_id(context_json) or ""
         decision = context_json.get("supervisor_decision") or {}
         source = (
             resolve_source_reference(
@@ -48,7 +49,7 @@ def affinity_key_for_worker(
             token = hashlib.sha256(source.encode()).hexdigest()[:12]
         return f"intradoc:{token}"
     if worker_kind == "gist":
-        root = fields.get("root_id") or ""
+        root = dispatch_root_id(context_json) or ""
         decision = context_json.get("supervisor_decision") or {}
         source = (
             resolve_source_reference(
@@ -65,7 +66,7 @@ def affinity_key_for_worker(
         return f"gist:{token}"
     if worker_kind == "link":
         decision = context_json.get("supervisor_decision") or {}
-        root = fields.get("root_id") or decision.get("root_id") or project_id
+        root = dispatch_root_id(context_json) or decision.get("root_id") or project_id
         targets = fields.get("target_ids") or decision.get("target_ids") or []
         if isinstance(targets, str):
             targets = [targets]
@@ -74,7 +75,7 @@ def affinity_key_for_worker(
         target_token = ",".join(sorted(str(target) for target in targets))
         return f"link:{root}:{target_token}"
     if worker_kind in ("reorg", "retrieval"):
-        root = fields.get("root_id") or project_id
+        root = dispatch_root_id(context_json) or project_id
         return f"{worker_kind}:{root}"
     return f"{worker_kind}:{project_id}"
 

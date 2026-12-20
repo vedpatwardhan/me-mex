@@ -72,6 +72,7 @@ def materialize_dispatches_node(state: TurnState) -> dict[str, Any]:
         dispatch_allowed=dispatch,
         project_id=project_id,
         introduction=project.introduction or "",
+        routing_context=routing_context,
     )
     if expanded.clarification:
         clar = expanded.clarification
@@ -201,8 +202,7 @@ def materialize_dispatches_node(state: TurnState) -> dict[str, Any]:
                 source_url=source.url,
                 title=sub.title or fields.get("title"),
                 root_id=(
-                    fields.get("root_id")
-                    or (selected_roots[0] if len(selected_roots) == 1 else None)
+                    (selected_roots[0] if len(selected_roots) == 1 else None)
                     or existing_source_root
                 ),
             )

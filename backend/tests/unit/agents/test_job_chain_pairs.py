@@ -18,7 +18,7 @@ def test_intradoc_predecessor_sets_root_for_link_successor():
     ctx, err = materialize_successor_context(pending, preds)
     assert err == ""
     assert ctx is not None
-    assert ctx["custom_fields"]["root_id"] == "root_paper"
+    assert ctx["supervisor_decision"]["root_id"] == "root_paper"
 
 
 def test_link_ignores_wrong_extra_source_predecessor_for_root():
@@ -53,7 +53,7 @@ def test_link_ignores_wrong_extra_source_predecessor_for_root():
     ctx, err = materialize_successor_context(pending, preds)
     assert err == ""
     assert ctx is not None
-    assert ctx["custom_fields"]["root_id"] == "root_paper_2"
+    assert ctx["supervisor_decision"]["root_id"] == "root_paper_2"
 
 
 def test_link_predecessor_passes_root_hint_for_reorg():

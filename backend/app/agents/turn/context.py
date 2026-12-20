@@ -74,6 +74,7 @@ def build_turn_context(
     }
 
     # Link/supervisor target menu: 15 default, 80 when the turn needs broader graph context.
+    # ToDo: To be removed as it will use graph traversal for nodes outside the resolved refs.
     graph_cap = (
         settings.GRAPH_CANDIDATES_CAP_FULL
         if needs_full_graph_candidates(routing_context)

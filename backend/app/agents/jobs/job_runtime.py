@@ -466,10 +466,11 @@ def _activate_pending_job(
             [str(nid) for nid in resolved],
         )
 
+        from app.agents.routing.dispatch_context import apply_dispatch_root, dispatch_root_id
+
         raw_decision = dispatch_ctx.get("supervisor_decision") or {}
-        fields = dict(dispatch_ctx.get("custom_fields") or {})
         if isinstance(raw_decision, dict):
-            root_id = fields.get("root_id") or raw_decision.get("root_id")
+            root_id = dispatch_root_id(dispatch_ctx)
             target_ids = raw_decision.get("target_ids") or []
             if raw_decision:
                 route = WorkerRoute(
@@ -489,7 +490,7 @@ def _activate_pending_job(
                 )
                 dispatch_ctx["supervisor_decision"] = normalized.model_dump()
                 if normalized.root_id:
-                    fields["root_id"] = normalized.root_id
+                    dispatch_ctx = apply_dispatch_root(dispatch_ctx, normalized.root_id)
             elif root_id and target_ids:
                 dispatch_ctx["supervisor_decision"] = {
                     **raw_decision,
@@ -499,8 +500,7 @@ def _activate_pending_job(
                     "root_id": root_id,
                     "target_ids": target_ids,
                 }
-                fields["root_id"] = str(root_id)
-            dispatch_ctx["custom_fields"] = fields
+                dispatch_ctx = apply_dispatch_root(dispatch_ctx, str(root_id))
 
     def _run() -> None:
         """Thread entrypoint wrapping ``_execute_worker_thread`` for this pending activation."""

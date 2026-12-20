@@ -102,9 +102,11 @@ def apply_intra_doc_staging(
     staging_key = payload.get("staging_key")
     if not staging_key:
         raise ValueError("staging_key required")
+    from app.agents.routing.dispatch_context import dispatch_root_id
+
     bundle = store.get_staging(staging_key)
     root_id = (
-        (context_json or {}).get("custom_fields", {}).get("root_id")
+        dispatch_root_id(context_json or {}, store=store, project_id=project_id)
         or payload.get("root_id")
         or bundle.root_id
     )

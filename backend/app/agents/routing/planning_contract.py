@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.agents.routing.dispatch_context import dispatch_root_id
+
 
 def enrich_planning_contract(
     *,
@@ -11,6 +13,7 @@ def enrich_planning_contract(
     hints: dict[str, Any],
     custom_fields: dict[str, Any],
     project_scope_status: str,
+    routing_context: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Add JSON-shaped examples and protocol flags from binding hints and custom fields."""
     out = dict(planning_contract)
@@ -79,7 +82,7 @@ def enrich_planning_contract(
             out["example_three_paper_dispatch_tasks"] = tasks
 
     raw = str(custom_fields.get("raw_text") or "").strip()
-    root_id = custom_fields.get("root_id")
+    root_id = dispatch_root_id(routing_context or {"custom_fields": custom_fields})
     if raw and root_id:
         out["intradoc_staging_protocol"] = {
             "worker": "intradoc",
@@ -115,15 +118,16 @@ def enrich_planning_contract(
 
 def apply_intradoc_staging_protocol(
     decision: Any,
-    custom_fields: dict[str, Any],
+    routing_context: dict[str, Any],
 ) -> Any:
-    """Align intradoc staging routes with ``raw_text`` + ``root_id`` custom fields."""
+    """Align intradoc staging routes with ``raw_text`` and a selected paper ROOT."""
     from app.llm.schemas import WorkerRoute
 
     if not isinstance(decision, WorkerRoute):
         return decision
-    raw = str((custom_fields or {}).get("raw_text") or "").strip()
-    root_id = (custom_fields or {}).get("root_id")
+    fields = routing_context.get("custom_fields") or {}
+    raw = str(fields.get("raw_text") or "").strip()
+    root_id = dispatch_root_id(routing_context)
     if not raw or not root_id:
         return decision
     if decision.worker != "intradoc" or decision.intent != "source_analysis":

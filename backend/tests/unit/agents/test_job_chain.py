@@ -33,7 +33,8 @@ def test_materialize_gist_to_link_root_id():
     }
     ctx, err = materialize_successor_context(pending, [gist])
     assert err == ""
-    assert ctx["custom_fields"]["root_id"] == "root_123"
+    assert ctx["supervisor_decision"]["root_id"] == "root_123"
+    assert "root_123" in (ctx.get("selected_node_ids") or [])
 
 
 def test_would_create_cycle():

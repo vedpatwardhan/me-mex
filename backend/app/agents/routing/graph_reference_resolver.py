@@ -5,30 +5,32 @@ from __future__ import annotations
 from typing import Any
 
 from app.agents.routing.context_preprocessor import project_scope_complete
-from app.agents.session.session_plane import load_ref_bindings_by_name, record_ref_bindings
+from app.agents.session.session_plane import (
+    load_ref_bindings_by_name,
+    load_ref_node_ids,
+    record_ref_bindings,
+    record_ref_node_entries,
+)
 from app.agents.turn.state import ResolvedRefs, empty_resolved_refs
 from app.agents.workers import _scorer_node
 from app.config import settings
 from app.db import Store, ToolContext
+from app.errors import NotFoundError
 from app.services.decision_scorer import ScorerNode, get_decision_scorer
 from app.tools import link as link_tools
 
 
-def _traversal_seeds(store: Store, project_id: str, routing_memory: dict[str, Any]) -> list[str]:
-    """Internal BFS seeds (not user-provided): genesis + focus roots."""
+def _traversal_seeds(store: Store, project_id: str, seed_ids: list[str]) -> list[str]:
+    """Internal BFS seeds (not user-provided): genesis plus resolved ids."""
     seeds: list[str] = []
     project = store.get_project(project_id)
     if project.genesis_node_id:
         seeds.append(project.genesis_node_id)
-    focus = routing_memory.get("focus_root") or {}
-    fid = str(focus.get("id") or "")
-    if fid and fid not in seeds:
-        seeds.append(fid)
-    current = routing_memory.get("current_source") or {}
-    root_id = str(current.get("root_id") or "")
-    if root_id and root_id not in seeds:
-        seeds.append(root_id)
-    return seeds[:3]
+    for raw in seed_ids:
+        sid = str(raw or "").strip()
+        if sid and sid not in seeds:
+            seeds.append(sid)
+    return seeds[:8]
 
 
 def _resolve_name_traversal(
@@ -106,29 +108,18 @@ def resolve_graph_references(
 
     ui = [str(x) for x in (routing_context.get("selected_node_ids") or []) if x]
     out["ui_selected"] = ui
-    node_ids: list[str] = list(ui)
-
-    focus = memory.get("focus_root") or {}
-    if focus.get("id"):
-        node_ids.append(str(focus["id"]))
-    current = memory.get("current_source") or {}
-    if current.get("root_id"):
-        node_ids.append(str(current["root_id"]))
+    session_ids = load_ref_node_ids(thread_id) if thread_id else []
+    node_ids: list[str] = list(dict.fromkeys([*ui, *session_ids]))
 
     project = store.get_project(project_id)
     if project.genesis_node_id:
         out["symbols"]["genesis"] = project.genesis_node_id
 
-    custom = routing_context.get("custom_fields") or {}
-    root_from_fields = custom.get("root_id")
-    if root_from_fields:
-        node_ids.append(str(root_from_fields))
-
     names = [n.strip() for n in (extra_names or []) if (n or "").strip()]
     by_name: dict[str, str] = {}
     unresolved: list[str] = []
     ctx = ToolContext(project_id=project_id, thread_id="__resolve__", store=store)
-    seeds = _traversal_seeds(store, project_id, memory)
+    seeds = _traversal_seeds(store, project_id, node_ids)
 
     for name in names:
         hits = link_tools.search_nodes_keyword(ctx, query=name, limit=5).get("results") or []
@@ -160,6 +151,18 @@ def resolve_graph_references(
 
     if thread_id and turn_id and pass_by_name:
         record_ref_bindings(thread_id, turn_id=turn_id, by_name=pass_by_name)
+    if thread_id and turn_id and node_ids:
+        ledger_rows: list[dict[str, str]] = []
+        for nid in node_ids:
+            try:
+                node = store.get_node(str(nid))
+            except NotFoundError:
+                continue
+            if node.project_id != project_id:
+                continue
+            ledger_rows.append({"id": node.id, "title": node.title[:180]})
+        if ledger_rows:
+            record_ref_node_entries(thread_id, turn_id=turn_id, nodes=ledger_rows)
     return out
 
 

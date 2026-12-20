@@ -339,6 +339,7 @@ def materialize_dispatches(
     dispatch_allowed: bool,
     project_id: str = "",
     introduction: str = "",
+    routing_context: dict[str, Any] | None = None,
 ) -> MultiDispatchResult:
     """Validate Supervisor output and emit one ``WorkerRoute`` per action.
 
@@ -358,7 +359,8 @@ def materialize_dispatches(
         ``MultiDispatchResult`` with routes and optional ``clarification``.
     """
     fields = custom_fields or {}
-    decision = apply_intradoc_staging_protocol(decision, fields)
+    staging_context = routing_context or {"custom_fields": fields}
+    decision = apply_intradoc_staging_protocol(decision, staging_context)
 
     if decision.source_error and decision.source_error in CLARIFICATION_CODES:
         return MultiDispatchResult(

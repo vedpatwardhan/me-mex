@@ -75,14 +75,16 @@ def routing_binding_hints(context: dict[str, Any] | None) -> dict[str, Any]:
     for worker, job_ids in by_worker.items():
         if len(job_ids) == 1:
             singular_active_jobs.append({"worker": worker, "job_id": job_ids[0]})
-    memory = (context or {}).get("routing_memory") or {}
+    resolved = (context or {}).get("resolved_refs") or {}
     preferred_link_root_id: str | None = None
-    current_source = memory.get("current_source") or {}
-    if current_source.get("root_id"):
-        preferred_link_root_id = str(current_source["root_id"])
-    focus = memory.get("focus_root") or {}
-    if focus.get("id"):
-        preferred_link_root_id = str(focus["id"])
+    for node_id in resolved.get("node_ids") or []:
+        row = next(
+            (n for n in (context or {}).get("graph_candidates") or [] if n.get("id") == node_id),
+            None,
+        )
+        if row and str(row.get("node_kind") or "") == "ROOT":
+            preferred_link_root_id = str(node_id)
+            break
     return {
         "url_field_rows": url_field_rows,
         "job_rows": job_rows,

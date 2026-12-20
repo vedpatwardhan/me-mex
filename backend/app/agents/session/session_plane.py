@@ -92,21 +92,61 @@ def prune_ref_bindings(
     return [e for e in entries if str(e.get("turn_id") or "") in allowed]
 
 
-def load_ref_bindings_by_name(thread_id: str) -> dict[str, str]:
-    """Name→node_id bindings still valid for the current transcript window."""
+def _pruned_ref_binding_entries(thread_id: str) -> list[dict[str, Any]]:
     ckpt = _checkpoint_for(thread_id)
     transcript = list(ckpt.get("transcript") or [])
-    entries = prune_ref_bindings(
-        list(ckpt.get("ref_bindings") or []),
-        transcript,
-    )
+    return prune_ref_bindings(list(ckpt.get("ref_bindings") or []), transcript)
+
+
+def load_ref_bindings_by_name(thread_id: str) -> dict[str, str]:
+    """Name→node_id bindings still valid for the current transcript window."""
     out: dict[str, str] = {}
-    for entry in entries:
+    for entry in _pruned_ref_binding_entries(thread_id):
         name = str(entry.get("name") or "").strip()
         node_id = str(entry.get("node_id") or "").strip()
         if name and node_id:
             out[name] = node_id
     return out
+
+
+def load_ref_node_ids(thread_id: str) -> list[str]:
+    """All node ids referenced in the transcript window (any binding source)."""
+    seen: list[str] = []
+    for entry in _pruned_ref_binding_entries(thread_id):
+        node_id = str(entry.get("node_id") or "").strip()
+        if node_id and node_id not in seen:
+            seen.append(node_id)
+    return seen
+
+
+def _latest_transcript_turn_id(transcript: list[dict[str, Any]]) -> str:
+    for turn in reversed(transcript):
+        tid = str(turn.get("turn_id") or "").strip()
+        if tid:
+            return tid
+    return ""
+
+
+def record_ref_node_entries(
+    thread_id: str,
+    *,
+    turn_id: str,
+    nodes: list[dict[str, str]],
+) -> None:
+    """Register graph nodes in the session ref ledger (title as name when present)."""
+    if not thread_id or not turn_id or not nodes:
+        return
+    with _update_checkpoint(thread_id) as state:
+        transcript = list(state.get("transcript") or [])
+        entries = list(state.get("ref_bindings") or [])
+        for node in nodes:
+            node_id = str(node.get("id") or "").strip()
+            if not node_id:
+                continue
+            name = str(node.get("title") or "").strip()
+            entries = [e for e in entries if str(e.get("node_id") or "") != node_id]
+            entries.append({"turn_id": turn_id, "node_id": node_id, "name": name})
+        state["ref_bindings"] = prune_ref_bindings(entries, transcript)
 
 
 def record_ref_bindings(
@@ -226,6 +266,7 @@ def record_recent_graph_change(
     operation: str,
     payload: dict[str, Any] | None,
     result: dict[str, Any],
+    turn_id: str | None = None,
 ) -> None:
     """Persist exact graph node references from an approved graph change."""
     payload = payload or {}
@@ -270,22 +311,20 @@ def record_recent_graph_change(
         changes = list(state.get("recent_graph_changes") or [])
         changes.append({"operation": operation, "nodes": nodes})
         state["recent_graph_changes"] = changes[-4:]
-        current_source = state.get("current_source") or {}
-        for node in nodes:
-            if (
-                node.get("node_kind") == "ROOT"
-                and not current_source.get("root_id")
-                and (
-                    node.get("source_uri") == current_source.get("source_url")
-                    or (
-                        not current_source.get("source_url")
-                        and operation in {"gist_root", "gist", "intradoc", "intra_doc_staging"}
-                    )
-                )
-            ):
-                current_source["root_id"] = node["id"]
-                current_source["title"] = node["title"]
-                state["current_source"] = current_source
+        effective_turn = (turn_id or "").strip() or _latest_transcript_turn_id(
+            list(state.get("transcript") or [])
+        )
+        if effective_turn and nodes:
+            transcript = list(state.get("transcript") or [])
+            entries = list(state.get("ref_bindings") or [])
+            for node in nodes:
+                node_id = str(node.get("id") or "").strip()
+                if not node_id:
+                    continue
+                name = str(node.get("title") or "").strip()
+                entries = [e for e in entries if str(e.get("node_id") or "") != node_id]
+                entries.append({"turn_id": effective_turn, "node_id": node_id, "name": name})
+            state["ref_bindings"] = prune_ref_bindings(entries, transcript)
 
 
 def resolve_job_records(
@@ -555,6 +594,7 @@ def observer_ingest_job(
             operation=str(job.get("worker") or job.get("kind") or "graph_update"),
             payload=worker_output.get("payload"),
             result=worker_output,
+            turn_id=str(job.get("parent_turn_id") or job.get("turn_id") or "") or None,
         )
 
     publish_session_event(
