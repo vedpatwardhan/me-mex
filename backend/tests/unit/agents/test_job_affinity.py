@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from app.agents.job_affinity import affinity_key_for_worker, resolve_job_dispatch
+from app.agents.jobs.job_affinity import affinity_key_for_worker, resolve_job_dispatch
 
 
 def test_scope_second_turn_updates_same_job():

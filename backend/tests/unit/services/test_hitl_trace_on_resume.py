@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from app.agents.approval_resume import resume_approval
+from app.agents.hitl.approval_resume import resume_approval
 from app.models import Node, NodeKind, PendingApproval, new_id
 from app.tools import gist
 

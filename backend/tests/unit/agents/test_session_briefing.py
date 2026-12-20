@@ -1,12 +1,12 @@
 import pytest
-from app.agents.session_plane import append_transcript_turn, build_session_briefing
+from app.agents.session.session_plane import append_transcript_turn, build_session_briefing
 from app.db import ToolContext
 from app.tools import dock as dock_tools
 
 
 @pytest.mark.dock_turn_plane
 def test_build_session_briefing(store, project, tmpdir_checkpoint, monkeypatch):
-    from app.agents import session_plane
+    from app.agents.session import session_plane
 
     monkeypatch.setattr(
         session_plane,
@@ -28,7 +28,8 @@ def test_build_session_briefing(store, project, tmpdir_checkpoint, monkeypatch):
 def test_resolved_scope_approval_is_not_briefed_as_active_job(
     store, project, tmpdir_checkpoint, monkeypatch
 ):
-    from app.agents import job_runtime, session_plane
+    from app.agents.jobs import job_runtime
+    from app.agents.session import session_plane
     from app.services.checkpoints import JsonCheckpointStore
 
     checkpoint = JsonCheckpointStore(str(tmpdir_checkpoint))
@@ -69,7 +70,8 @@ def test_resolved_scope_approval_is_not_briefed_as_active_job(
 def test_briefing_separates_active_job_status_from_completed_source_evidence(
     store, project, tmpdir_checkpoint, monkeypatch
 ):
-    from app.agents import job_runtime, session_plane
+    from app.agents.jobs import job_runtime
+    from app.agents.session import session_plane
     from app.services.checkpoints import JsonCheckpointStore
 
     checkpoint = JsonCheckpointStore(str(tmpdir_checkpoint))

@@ -16,7 +16,7 @@ def keyword_route(text: str, context: dict, project: Project) -> WorkerRoute:
     # deterministic. Production semantic routing is the structured Supervisor.
     t = text.lower()
     fields = context.get("custom_fields") or {}
-    from app.agents.source_reference import resolve_source_reference
+    from app.agents.routing.source_reference import resolve_source_reference
 
     source = resolve_source_reference(text, fields)
     source_field = source.field_name or ("raw_text" if fields.get("raw_text") else None)

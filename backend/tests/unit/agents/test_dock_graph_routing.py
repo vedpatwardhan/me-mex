@@ -1,6 +1,6 @@
 from unittest.mock import patch
 
-from app.agents.dock_graph import _after_supervisor, invoke_dock_turn_graph
+from app.agents.dock.dock_graph import _after_supervisor, invoke_dock_turn_graph
 from app.llm.schemas import WorkerRoute
 
 
@@ -32,7 +32,7 @@ def test_after_supervisor_stops_at_cap():
     assert _after_supervisor(state) == "materialize_dispatches"
 
 
-@patch("app.agents.dock_graph.resolve_turn_route")
+@patch("app.agents.dock.dock_graph.resolve_turn_route")
 def test_invoke_dock_turn_graph_multi_pass(mock_route, store, project_scoped):
     project_id = project_scoped.id
     thread_id = "dock-routing-thread-2"
@@ -71,7 +71,7 @@ def test_invoke_dock_turn_graph_multi_pass(mock_route, store, project_scoped):
     assert mock_route.call_count == 2
 
 
-@patch("app.agents.dock_graph.resolve_turn_route")
+@patch("app.agents.dock.dock_graph.resolve_turn_route")
 def test_invoke_dock_turn_graph_single_pass(mock_route, store, project_scoped):
     project_id = project_scoped.id
     thread_id = "dock-routing-thread"

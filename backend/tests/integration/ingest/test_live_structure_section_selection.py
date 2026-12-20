@@ -1,7 +1,7 @@
 """Live LLM section selection for ingest structure (no chain stubbing)."""
 
 import pytest
-from app.agents.routing_payload import build_structure_session_context
+from app.agents.routing.routing_payload import build_structure_session_context
 from app.config import settings
 from app.ingest.document_structure import (
     build_section_candidates,

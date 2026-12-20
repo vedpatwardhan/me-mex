@@ -9,8 +9,8 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from app.agents.job_affinity import JobDispatchPlan
-from app.agents.job_chain import predecessor_failed, predecessor_unblocks_successors
+from app.agents.jobs.job_affinity import JobDispatchPlan
+from app.agents.jobs.job_chain import predecessor_failed, predecessor_unblocks_successors
 from app.db import ToolContext
 from app.services.phase_timing import log_phase
 
@@ -81,7 +81,7 @@ def checkpoint_job(context: dict[str, Any]) -> None:
 
 def _publish_job_update(job: dict[str, Any], source: str = "control") -> None:
     """Emit a ``job_update`` session event for UI subscribers."""
-    from app.agents.session_events import publish_session_event
+    from app.agents.session.session_events import publish_session_event
 
     publish_session_event(
         str(job.get("thread_id") or ""),
@@ -128,7 +128,7 @@ def park_active_jobs(thread_id: str) -> list[dict[str, Any]]:
             _resume_events.setdefault(jid, threading.Event()).clear()
             paused.append(dict(job))
     if paused:
-        from app.agents.session_plane import update_job_record_status
+        from app.agents.session.session_plane import update_job_record_status
 
     for job in paused:
         update_job_record_status(
@@ -204,7 +204,7 @@ def control_job(
         except Exception:  # noqa: BLE001 - cancelling the worker remains effective
             _log.exception("Failed to dismiss approval for cancelled job %s", job_id)
 
-    from app.agents.session_plane import remove_job_record, update_job_record_status
+    from app.agents.session.session_plane import remove_job_record, update_job_record_status
 
     if action == "delete":
         with _registry_lock:
@@ -214,14 +214,14 @@ def control_job(
             _cancel_events.pop(job_id, None)
             _resume_events.pop(job_id, None)
         remove_job_record(thread_id, job_id)
-        from app.agents.session_events import publish_session_event
+        from app.agents.session.session_events import publish_session_event
 
         publish_session_event(thread_id, {"type": "job_delete", "job_id": job_id})
         return snapshot
 
     update_job_record_status(thread_id, job_id, snapshot["status"], snapshot["progress"])
     if approval_id and action == "cancel":
-        from app.agents.session_plane import resolve_job_records
+        from app.agents.session.session_plane import resolve_job_records
 
         resolve_job_records(thread_id, [job_id], "cancel", approval_id=approval_id)
     _publish_job_update(snapshot)
@@ -244,7 +244,7 @@ def resolve_approval_job(thread_id: str, approval_id: str, action: str) -> None:
             job["progress"] = "approved" if action == "approve" else "dismissed"
             resolved_ids.append(jid)
 
-    from app.agents.session_plane import resolve_job_records
+    from app.agents.session.session_plane import resolve_job_records
 
     resolve_job_records(thread_id, resolved_ids, action, approval_id=approval_id)
     if action == "approve":
@@ -266,7 +266,7 @@ def reconcile_pending_approvals(thread_id: str, pending_approval_ids: set[str]) 
                 resolved_ids.append(jid)
 
     if resolved_ids:
-        from app.agents.session_plane import resolve_job_records
+        from app.agents.session.session_plane import resolve_job_records
 
         resolve_job_records(thread_id, resolved_ids, "resolved")
 
@@ -322,12 +322,12 @@ def _finish_job(job_id: str, output: dict[str, Any], *, project_id: str | None =
             pid or job_snapshot.get("project_id"),
         )
         if tid:
-            from app.agents.session_plane import upsert_job_history
+            from app.agents.session.session_plane import upsert_job_history
 
             upsert_job_history(tid, job_snapshot)
 
     if job_snapshot and pid and tid:
-        from app.agents.session_plane import observer_ingest_job
+        from app.agents.session.session_plane import observer_ingest_job
 
         observer_ingest_job(
             project_id=pid,
@@ -344,7 +344,7 @@ def _finish_job(job_id: str, output: dict[str, Any], *, project_id: str | None =
 
 def schedule_pending_successors(thread_id: str) -> None:
     """Start pending jobs whose predecessors are all done."""
-    from app.agents.job_chain import (
+    from app.agents.jobs.job_chain import (
         all_predecessors_satisfied,
         materialize_successor_context,
     )
@@ -392,7 +392,7 @@ def cancel_pending_dependents(thread_id: str, failed_job_id: str) -> None:
             job["progress"] = "blocked predecessor failed"
             snap = dict(job)
             _publish_job_update(snap, source="chain")
-            from app.agents.session_plane import upsert_job_history
+            from app.agents.session.session_plane import upsert_job_history
 
             upsert_job_history(thread_id, snap)
 
@@ -409,7 +409,7 @@ def _fail_pending_job(job_id: str, message: str) -> None:
         snap = dict(job)
         tid = job.get("thread_id")
     if tid:
-        from app.agents.session_plane import upsert_job_history
+        from app.agents.session.session_plane import upsert_job_history
 
         upsert_job_history(str(tid), snap)
     _publish_job_update(snap, source="chain")
@@ -440,7 +440,7 @@ def _activate_pending_job(
         _resume_events.setdefault(job_id, threading.Event()).set()
         record = dict(job)
 
-    from app.agents.session_plane import upsert_job_history
+    from app.agents.session.session_plane import upsert_job_history
 
     upsert_job_history(thread_id, record)
     _publish_job_update(record, source="chain")
@@ -449,9 +449,9 @@ def _activate_pending_job(
     dispatch_ctx.pop("graph_candidates", None)
     dispatch_ctx.setdefault("affinity_key", record.get("affinity_key"))
     if worker_kind == "link":
-        from app.agents.context_preprocessor import graph_candidates_for_supervisor
-        from app.agents.routing_payload import needs_full_graph_candidates
-        from app.agents.turn_dispatch import normalize_link_decision
+        from app.agents.routing.context_preprocessor import graph_candidates_for_supervisor
+        from app.agents.routing.routing_payload import needs_full_graph_candidates
+        from app.agents.routing.turn_dispatch import normalize_link_decision
         from app.llm.schemas import WorkerRoute
 
         cap = 80 if needs_full_graph_candidates(dispatch_ctx) else 15
@@ -576,7 +576,10 @@ def _execute_worker_thread(
             else:
                 snapshot = None
         if snapshot:
-            from app.agents.session_plane import update_job_record_status, upsert_job_history
+            from app.agents.session.session_plane import (
+                update_job_record_status,
+                upsert_job_history,
+            )
 
             update_job_record_status(thread_id, job_id, snapshot["status"], snapshot["progress"])
             upsert_job_history(thread_id, snapshot)
@@ -602,7 +605,7 @@ def create_pending_job(
     chain_meta: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Register a dependency-blocked job in the thread ledger without starting it yet."""
-    from app.agents.job_chain import would_create_cycle
+    from app.agents.jobs.job_chain import would_create_cycle
 
     blockers = [str(x) for x in (blocked_by_job_ids or []) if x]
     job_id = new_job_id()
@@ -650,7 +653,7 @@ def create_pending_job(
             pred["successor_job_ids"] = succ
         snapshot = dict(record)
 
-    from app.agents.session_plane import upsert_job_history
+    from app.agents.session.session_plane import upsert_job_history
 
     upsert_job_history(thread_id, snapshot)
     _publish_job_update(snapshot, source="pending")
@@ -701,7 +704,7 @@ def update_pending_job(
         job["edit_revision"] = int(job.get("edit_revision") or 0) + 1
         snapshot = dict(job)
 
-    from app.agents.session_plane import upsert_job_history
+    from app.agents.session.session_plane import upsert_job_history
 
     upsert_job_history(thread_id, snapshot)
     _publish_job_update(snapshot, source="pending_edit")
@@ -715,7 +718,7 @@ def run_pending_job(
     project_id: str | None = None,
 ) -> dict[str, Any]:
     """Manually start a pending job after predecessors finish and context materializes."""
-    from app.agents.job_chain import all_predecessors_satisfied, materialize_successor_context
+    from app.agents.jobs.job_chain import all_predecessors_satisfied, materialize_successor_context
     from app.db import ToolContext, get_store
 
     with _registry_lock:
@@ -842,7 +845,7 @@ def dispatch_background_worker(
         thread_id,
         pid,
     )
-    from app.agents.session_plane import upsert_job_history
+    from app.agents.session.session_plane import upsert_job_history
 
     upsert_job_history(thread_id, dict(record))
     threading.Thread(target=_run, daemon=True).start()

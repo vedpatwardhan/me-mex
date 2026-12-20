@@ -1,12 +1,12 @@
 import threading
 
 import pytest
-from app.agents import job_runtime
+from app.agents.jobs import job_runtime
 from app.db import ToolContext
 
 
 def test_park_active_jobs_marks_paused(tmpdir_checkpoint, monkeypatch):
-    from app.agents import session_plane
+    from app.agents.session import session_plane
     from app.services.checkpoints import JsonCheckpointStore
 
     monkeypatch.setattr(session_plane, "_checkpoint", JsonCheckpointStore(str(tmpdir_checkpoint)))
@@ -29,7 +29,7 @@ def test_park_active_jobs_marks_paused(tmpdir_checkpoint, monkeypatch):
 def test_running_worker_jobs_support_pause_resume_cancel_delete(
     worker, store, project, tmpdir_checkpoint, monkeypatch
 ):
-    from app.agents import session_plane
+    from app.agents.session import session_plane
     from app.services.checkpoints import JsonCheckpointStore
 
     monkeypatch.setattr(session_plane, "_checkpoint", JsonCheckpointStore(str(tmpdir_checkpoint)))
@@ -63,7 +63,7 @@ def test_running_worker_jobs_support_pause_resume_cancel_delete(
 
 
 def test_cancel_interrupts_at_worker_checkpoint(store, project, tmpdir_checkpoint, monkeypatch):
-    from app.agents import session_plane
+    from app.agents.session import session_plane
     from app.services.checkpoints import JsonCheckpointStore
 
     monkeypatch.setattr(session_plane, "_checkpoint", JsonCheckpointStore(str(tmpdir_checkpoint)))
@@ -102,7 +102,7 @@ def test_cancel_interrupts_at_worker_checkpoint(store, project, tmpdir_checkpoin
 
 
 def test_create_pending_hold_visible_in_open_jobs(store, project, tmpdir_checkpoint, monkeypatch):
-    from app.agents import session_plane
+    from app.agents.session import session_plane
     from app.services.checkpoints import JsonCheckpointStore
 
     monkeypatch.setattr(session_plane, "_checkpoint", JsonCheckpointStore(str(tmpdir_checkpoint)))
@@ -123,7 +123,7 @@ def test_create_pending_hold_visible_in_open_jobs(store, project, tmpdir_checkpo
 def test_cancel_pending_dependents_on_predecessor_failure(
     store, project, tmpdir_checkpoint, monkeypatch
 ):
-    from app.agents import session_plane
+    from app.agents.session import session_plane
     from app.services.checkpoints import JsonCheckpointStore
 
     monkeypatch.setattr(session_plane, "_checkpoint", JsonCheckpointStore(str(tmpdir_checkpoint)))

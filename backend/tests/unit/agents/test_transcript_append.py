@@ -1,5 +1,5 @@
 import pytest
-from app.agents import session_plane
+from app.agents.session import session_plane
 from app.models import Node, NodeKind, new_id
 from app.services.checkpoints import JsonCheckpointStore
 

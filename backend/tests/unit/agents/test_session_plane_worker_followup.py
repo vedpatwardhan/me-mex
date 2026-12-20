@@ -1,4 +1,4 @@
-from app.agents import session_plane
+from app.agents.session import session_plane
 from app.services.checkpoints import JsonCheckpointStore
 
 

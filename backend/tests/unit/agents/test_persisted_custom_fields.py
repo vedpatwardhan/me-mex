@@ -1,5 +1,5 @@
 import pytest
-from app.agents.session_plane import (
+from app.agents.session.session_plane import (
     merge_persisted_custom_fields,
     persisted_custom_fields_for_checkpoint,
 )
@@ -20,7 +20,7 @@ def test_merge_persisted_custom_fields_keeps_non_url_across_turns(monkeypatch):
         },
     )
     monkeypatch.setattr(
-        "app.agents.session_plane._checkpoint",
+        "app.agents.session.session_plane._checkpoint",
         ckpt,
     )
     merged = merge_persisted_custom_fields(

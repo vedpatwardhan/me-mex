@@ -1,7 +1,7 @@
 """Live Supervisor routes scope and retrieval without post-LLM utterance overrides."""
 
 import pytest
-from app.agents.supervisor_routing_budget import plan_incomplete
+from app.agents.routing.supervisor_routing_budget import plan_incomplete
 from app.agents.workers import (
     apply_protocol_overrides,
     build_supervisor_routing_context,

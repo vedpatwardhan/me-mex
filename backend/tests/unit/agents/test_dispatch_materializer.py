@@ -1,4 +1,4 @@
-from app.agents.dispatch_materializer import materialize_dispatches
+from app.agents.routing.dispatch_materializer import materialize_dispatches
 from app.llm.schemas import DispatchTask, WorkerRoute
 
 _GIST = WorkerRoute(

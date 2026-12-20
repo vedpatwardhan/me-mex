@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from app.agents.job_chain_resolve import link_route_awaits_predecessor_root
+from app.agents.jobs.job_chain_resolve import link_route_awaits_predecessor_root
 from app.llm.schemas import WorkerRoute
 
 
@@ -282,7 +282,7 @@ def resolve_turn_route(
     Returns:
         Tuple of ``(WorkerRoute decision, effective_text, scope_blocked)``.
     """
-    from app.agents.context_preprocessor import (
+    from app.agents.routing.context_preprocessor import (
         apply_custom_fields_to_text,
         apply_p1_scope_routing,
     )

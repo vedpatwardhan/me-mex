@@ -27,7 +27,7 @@ def apply_gist_root(
     if created.get("root_id") and source_uri:
         gist.attach_source_uri(ctx, root_id=created["root_id"], uri=str(source_uri))
     if turn_id and created.get("root_id"):
-        from app.agents.turn_journal import append_turn_effect
+        from app.agents.dock.turn_journal import append_turn_effect
 
         append_turn_effect(
             thread_id,
@@ -61,7 +61,7 @@ def apply_placement(
         targets = [str(x) for x in (payload.get("target_ids") or [])[:2]]
     edge_result = link.create_root_insight_edges(ctx, root_id=root_id, target_ids=targets)
     if turn_id:
-        from app.agents.turn_journal import append_turn_effect
+        from app.agents.dock.turn_journal import append_turn_effect
 
         eids = edge_result.get("edge_ids") or []
         append_turn_effect(
@@ -71,7 +71,7 @@ def apply_placement(
             forward={"root_id": root_id, "edge_ids": eids},
             inverse={"edge_ids": eids},
         )
-    from app.agents.session_plane import record_recent_graph_change
+    from app.agents.session.session_plane import record_recent_graph_change
 
     record_recent_graph_change(
         store=ctx.store,
@@ -141,7 +141,7 @@ def apply_intra_doc_staging(
     bundle.root_id = str(root_id)
     store.upsert_staging(staging_key, bundle)
     result = staging.commit_intra_doc_graph(ctx, staging_key=str(staging_key), root_id=str(root_id))
-    from app.agents.session_plane import record_recent_graph_change
+    from app.agents.session.session_plane import record_recent_graph_change
 
     record_recent_graph_change(
         store=store,
@@ -171,7 +171,7 @@ def apply_project_scope(
     prev_intro = (store.get_project(project_id).introduction or "") if store else ""
     project.update_project_scope(ctx, introduction=str(introduction))
     if turn_id:
-        from app.agents.turn_journal import append_turn_effect
+        from app.agents.dock.turn_journal import append_turn_effect
 
         append_turn_effect(
             thread_id,

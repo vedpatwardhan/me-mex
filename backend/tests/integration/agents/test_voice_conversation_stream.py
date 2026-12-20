@@ -2,7 +2,7 @@ import threading
 import time
 
 import pytest
-from app.agents import session_plane
+from app.agents.session import session_plane
 from app.db import ToolContext
 from app.tools import gist
 from tests.colab_markers import LLM
@@ -36,7 +36,7 @@ def test_conversation_turn_stream(client, project, voice_context_json):
 
 @pytest.mark.dock_turn_plane
 def test_conversation_turn_does_not_park_background_jobs(client, project_scoped, monkeypatch):
-    from app.agents import job_runtime
+    from app.agents.jobs import job_runtime
 
     parked = []
     monkeypatch.setattr(job_runtime, "park_active_jobs", lambda thread_id: parked.append(thread_id))
@@ -64,7 +64,7 @@ def test_conversation_turn_does_not_park_background_jobs(client, project_scoped,
 def test_gist_for_another_source_leaves_running_intradoc_job_running(
     client, project_scoped, monkeypatch
 ):
-    from app.agents import job_runtime
+    from app.agents.jobs import job_runtime
 
     thread_id = "voice-independent-jobs"
     existing = {
@@ -99,7 +99,7 @@ def test_gist_for_another_source_leaves_running_intradoc_job_running(
 
 
 def test_multi_paper_mixed_workers_dispatches_several_jobs(client, project_scoped):
-    from app.agents import job_runtime
+    from app.agents.jobs import job_runtime
 
     thread_id = "voice-multi-paper-mixed"
     text = (
@@ -136,7 +136,7 @@ def test_multi_paper_mixed_workers_dispatches_several_jobs(client, project_scope
 
 @pytest.mark.dock_turn_plane
 def test_scope_completion_acknowledgement_stays_in_conversation(client, store, project_scoped):
-    from app.agents import job_runtime
+    from app.agents.jobs import job_runtime
 
     thread_id = "voice-scope-complete-next"
     completed_scope_job = {
@@ -195,7 +195,8 @@ def test_post_scope_next_steps_after_committed_scope(client, project_scoped):
 def test_dock_turn_job_control_cancels_selected_job_without_dispatching_new_work(
     client, project_scoped, tmpdir_checkpoint, monkeypatch
 ):
-    from app.agents import job_runtime, session_plane
+    from app.agents.jobs import job_runtime
+    from app.agents.session import session_plane
     from app.services.checkpoints import JsonCheckpointStore
 
     monkeypatch.setattr(session_plane, "_checkpoint", JsonCheckpointStore(str(tmpdir_checkpoint)))
@@ -239,7 +240,8 @@ def test_dock_turn_job_control_cancels_selected_job_without_dispatching_new_work
 def test_dock_turn_status_check_does_not_pause_misrouted_job_control(
     client, project_scoped, tmpdir_checkpoint, monkeypatch
 ):
-    from app.agents import job_runtime, session_plane
+    from app.agents.jobs import job_runtime
+    from app.agents.session import session_plane
     from app.services.checkpoints import JsonCheckpointStore
 
     monkeypatch.setattr(session_plane, "_checkpoint", JsonCheckpointStore(str(tmpdir_checkpoint)))
@@ -358,7 +360,7 @@ def test_dock_turn_link_resolves_named_nodes_and_commits_the_requested_edge(
     end = next(chunk for chunk in iter_sse_data(response) if chunk.get("type") == "turn_end")
     assert response.status_code == 200
     if end.get("worker_kind") == "link" and end.get("dispatched"):
-        from app.agents import job_runtime
+        from app.agents.jobs import job_runtime
 
         deadline = time.monotonic() + 120.0
         while time.monotonic() < deadline:

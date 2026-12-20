@@ -1,4 +1,4 @@
-from app.agents.dock_graph import invoke_dock_turn_graph
+from app.agents.dock.dock_graph import invoke_dock_turn_graph
 from app.db import ToolContext
 from app.tools import gist
 

@@ -1,4 +1,4 @@
-from app.agents.planning_contract import enrich_planning_contract
+from app.agents.routing.planning_contract import enrich_planning_contract
 from app.agents.workers import build_supervisor_routing_context
 from app.models import Project
 

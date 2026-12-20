@@ -1,5 +1,5 @@
-from app.agents import scope_proposal
-from app.agents.scope_proposal import build_project_scope_llm_payload, normalize_scope_result
+from app.agents.hitl import scope_proposal
+from app.agents.hitl.scope_proposal import build_project_scope_llm_payload, normalize_scope_result
 from app.db import ToolContext
 from app.llm.schemas import ProjectScopeResult
 from app.models import PendingApproval

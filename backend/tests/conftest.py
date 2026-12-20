@@ -35,7 +35,7 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures"
 @pytest.fixture(autouse=True)
 def bind_worker_session_checkpoint(monkeypatch):
     """LangGraph session JSON uses a store scoped to this xdist worker (not shared dev data)."""
-    from app.agents import session_plane
+    from app.agents.session import session_plane
     from app.config import settings
     from app.services.checkpoints import JsonCheckpointStore
 
@@ -75,7 +75,7 @@ def reset_store_singleton():
 @pytest.fixture(autouse=True)
 def reset_job_runtime():
     """Keep the process-local job ledger isolated between tests."""
-    from app.agents import job_runtime
+    from app.agents.jobs import job_runtime
 
     with job_runtime._registry_lock:
         job_runtime._jobs.clear()

@@ -1,4 +1,4 @@
-from app.agents.job_chain import (
+from app.agents.jobs.job_chain import (
     all_predecessors_satisfied,
     materialize_successor_context,
     predecessor_unblocks_successors,

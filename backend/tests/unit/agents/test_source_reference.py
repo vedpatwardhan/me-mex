@@ -1,4 +1,4 @@
-from app.agents.source_reference import resolve_source_reference
+from app.agents.routing.source_reference import resolve_source_reference
 
 
 def test_source_reference_uses_url_value_independent_of_custom_field_name():

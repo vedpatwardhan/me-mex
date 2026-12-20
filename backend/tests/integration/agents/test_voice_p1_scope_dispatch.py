@@ -2,7 +2,7 @@ import time
 from uuid import uuid4
 
 import pytest
-from app.agents import job_runtime
+from app.agents.jobs import job_runtime
 from tests.colab_markers import LLM
 from tests.sse_util import iter_sse_data
 

@@ -1,4 +1,4 @@
-from app.agents.job_chain_resolve import (
+from app.agents.jobs.job_chain_resolve import (
     link_route_awaits_predecessor_root,
     resolve_blocked_by_job_ids,
     should_create_pending_job,

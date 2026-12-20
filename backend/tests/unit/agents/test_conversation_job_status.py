@@ -1,4 +1,4 @@
-from app.agents.conversation_utterance import (
+from app.agents.dock.conversation_utterance import (
     UtteranceIntent,
     _job_status_fallback,
     _status_reply_violates,

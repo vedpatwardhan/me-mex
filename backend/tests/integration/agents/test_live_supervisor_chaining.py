@@ -1,8 +1,8 @@
 """Live end-to-end route_intent (Supervisor + protocol only; no plan synthesis)."""
 
 import pytest
-from app.agents.context_preprocessor import graph_candidates_for_supervisor
-from app.agents.turn_dispatch import resolve_turn_route
+from app.agents.routing.context_preprocessor import graph_candidates_for_supervisor
+from app.agents.routing.turn_dispatch import resolve_turn_route
 from app.config import settings
 
 pytestmark = [pytest.mark.llm, pytest.mark.xdist_group(name="llm")]

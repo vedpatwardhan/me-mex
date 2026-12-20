@@ -9,12 +9,12 @@ from fastapi import APIRouter, File, HTTPException, Query, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from app.agents import job_runtime
-from app.agents.approval_resume import resume_approval
-from app.agents.conversation_turn import astream_conversation_turn
-from app.agents.session_events import format_sse, subscribe_session_events
-from app.agents.session_plane import build_session_briefing, list_job_history
-from app.agents.turn_journal import list_turn_journal, register_abort, revert_turn
+from app.agents.dock.conversation_turn import astream_conversation_turn
+from app.agents.dock.turn_journal import list_turn_journal, register_abort, revert_turn
+from app.agents.hitl.approval_resume import resume_approval
+from app.agents.jobs import job_runtime
+from app.agents.session.session_events import format_sse, subscribe_session_events
+from app.agents.session.session_plane import build_session_briefing, list_job_history
 from app.db import ToolContext, get_store
 from app.models import (
     AgentResumeRequest,

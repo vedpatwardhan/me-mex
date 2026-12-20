@@ -1,5 +1,5 @@
 import pytest
-from app.agents.briefing import SessionBriefing
+from app.agents.session.briefing import SessionBriefing
 
 
 @pytest.mark.dock_turn_plane

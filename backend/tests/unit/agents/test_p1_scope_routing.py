@@ -1,4 +1,4 @@
-from app.agents.context_preprocessor import apply_p1_scope_routing
+from app.agents.routing.context_preprocessor import apply_p1_scope_routing
 from app.llm.schemas import WorkerRoute
 from app.models import Project
 

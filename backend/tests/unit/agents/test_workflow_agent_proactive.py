@@ -1,4 +1,4 @@
-from app.agents.workflow_agent import run_workflow_agent
+from app.agents.hitl.workflow_agent import run_workflow_agent
 
 
 def test_scope_done_no_proactive_without_approval():

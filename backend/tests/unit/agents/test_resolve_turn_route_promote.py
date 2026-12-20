@@ -1,4 +1,4 @@
-from app.agents.turn_dispatch import resolve_turn_route
+from app.agents.routing.turn_dispatch import resolve_turn_route
 
 
 def test_promote_todo_id_skips_supervisor(store):

@@ -1,9 +1,9 @@
 """Live Supervisor output before materializer (no structural plan synthesis)."""
 
 import pytest
-from app.agents.context_preprocessor import graph_candidates_for_supervisor
-from app.agents.supervisor_routing_budget import plan_incomplete
-from app.agents.turn_dispatch import resolve_turn_route
+from app.agents.routing.context_preprocessor import graph_candidates_for_supervisor
+from app.agents.routing.supervisor_routing_budget import plan_incomplete
+from app.agents.routing.turn_dispatch import resolve_turn_route
 from app.config import settings
 from app.models import Node, NodeKind
 

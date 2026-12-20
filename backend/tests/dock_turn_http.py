@@ -52,7 +52,7 @@ def wait_job_terminal(
     timeout_s: float = 120.0,
     poll_s: float = 0.1,
 ) -> dict[str, Any] | None:
-    from app.agents import job_runtime
+    from app.agents.jobs import job_runtime
 
     deadline = time.monotonic() + timeout_s
     job: dict[str, Any] | None = None

@@ -29,7 +29,7 @@ def test_turn_dispatch_retrieval(client, project_scoped, voice_context_json):
     assert end.get("dispatched") is True
     assert end.get("job_id")
     deadline = time.monotonic() + 120.0
-    from app.agents import job_runtime
+    from app.agents.jobs import job_runtime
 
     job = None
     while time.monotonic() < deadline:

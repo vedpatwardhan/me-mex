@@ -1,4 +1,4 @@
-from app.agents.session_plane import (
+from app.agents.session.session_plane import (
     build_session_briefing,
     list_job_history,
     upsert_job_history,
@@ -6,7 +6,7 @@ from app.agents.session_plane import (
 
 
 def test_recent_jobs_includes_cancelled_history(store, project, tmpdir_checkpoint, monkeypatch):
-    from app.agents import session_plane
+    from app.agents.session import session_plane
     from app.services.checkpoints import JsonCheckpointStore
 
     monkeypatch.setattr(session_plane, "_checkpoint", JsonCheckpointStore(str(tmpdir_checkpoint)))
@@ -27,7 +27,7 @@ def test_recent_jobs_includes_cancelled_history(store, project, tmpdir_checkpoin
 
 
 def test_job_history_persists_blocked_by_job_ids(store, project, tmpdir_checkpoint, monkeypatch):
-    from app.agents import session_plane
+    from app.agents.session import session_plane
     from app.services.checkpoints import JsonCheckpointStore
 
     monkeypatch.setattr(session_plane, "_checkpoint", JsonCheckpointStore(str(tmpdir_checkpoint)))

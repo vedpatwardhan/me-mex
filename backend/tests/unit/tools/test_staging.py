@@ -21,7 +21,7 @@ def test_staging_commit(store, project):
 
 
 def test_url_only_deep_read_creates_root_and_commits_source_passages(store, project):
-    from app.agents.approval_resume import resume_approval
+    from app.agents.hitl.approval_resume import resume_approval
 
     ctx = ToolContext(project_id=project.id, thread_id="url-deep-read", store=store)
     source_url = "https://arxiv.org/pdf/2605.11550"
@@ -76,7 +76,7 @@ def test_url_only_deep_read_creates_root_and_commits_source_passages(store, proj
 
 
 def test_url_only_deep_read_reuses_existing_source_root(store, project):
-    from app.agents.approval_resume import resume_approval
+    from app.agents.hitl.approval_resume import resume_approval
 
     ctx = ToolContext(project_id=project.id, thread_id="existing-source-root", store=store)
     source_url = "https://arxiv.org/pdf/2605.11550"

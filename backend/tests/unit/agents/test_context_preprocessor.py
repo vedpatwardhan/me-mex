@@ -1,4 +1,4 @@
-from app.agents.context_preprocessor import (
+from app.agents.routing.context_preprocessor import (
     apply_custom_fields_to_text,
     block_graph_writes_without_scope,
     prioritize_project_scope_until_complete,

@@ -10,12 +10,12 @@ from typing import Any
 
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
-from app.agents.context_preprocessor import apply_custom_fields_to_text
-from app.agents.dispatch_materializer import ordered_field_references
-from app.agents.routing_payload import build_structure_session_context
-from app.agents.source_reference import resolve_source_reference
-from app.agents.supervisor_human_payload import supervisor_human_payload
-from app.agents.supervisor_routing_budget import (
+from app.agents.routing.context_preprocessor import apply_custom_fields_to_text
+from app.agents.routing.dispatch_materializer import ordered_field_references
+from app.agents.routing.routing_payload import build_structure_session_context
+from app.agents.routing.source_reference import resolve_source_reference
+from app.agents.routing.supervisor_human_payload import supervisor_human_payload
+from app.agents.routing.supervisor_routing_budget import (
     routing_binding_hints,
     supervisor_completion_floor,
     supervisor_max_tokens,
@@ -203,7 +203,7 @@ def build_supervisor_routing_context(
         ]
     if url_field_count == 1 and link_target_ids:
         planning_contract["prefer_dispatch_tasks_for_source_and_link"] = True
-    from app.agents.planning_contract import enrich_planning_contract
+    from app.agents.routing.planning_contract import enrich_planning_contract
 
     planning_contract = enrich_planning_contract(
         planning_contract=planning_contract,
@@ -313,7 +313,7 @@ def route_intent(text: str, context: dict, project: Any) -> WorkerRoute:
         text, routing_context, project=project, routing_binding=hints
     )
     decision = apply_protocol_overrides(decision, text=text, fields=fields)
-    from app.agents.planning_contract import apply_intradoc_staging_protocol
+    from app.agents.routing.planning_contract import apply_intradoc_staging_protocol
 
     decision = apply_intradoc_staging_protocol(decision, fields)
 
@@ -400,7 +400,7 @@ def gist_worker(ctx: ToolContext, text: str, context: dict) -> dict:
             return {"reply": str(exc), "graph_write": False, "error": True}
         turn_id = context.get("turn_id")
         if turn_id:
-            from app.agents.turn_journal import append_turn_effect
+            from app.agents.dock.turn_journal import append_turn_effect
 
             append_turn_effect(
                 ctx.thread_id,
@@ -417,7 +417,7 @@ def gist_worker(ctx: ToolContext, text: str, context: dict) -> dict:
     if intent in ("update_gist", "commit_gist"):
         root_id = decision.get("root_id") or fields.get("root_id")
         if root_id:
-            from app.agents.artifact_commit import apply_gist_root
+            from app.agents.jobs.artifact_commit import apply_gist_root
 
             gist_text = (
                 fields.get("gist") or decision.get("content") or decision.get("title") or text
@@ -532,7 +532,7 @@ def gist_worker(ctx: ToolContext, text: str, context: dict) -> dict:
         }
     title = source_title or "Untitled source"
     _job_checkpoint(context)
-    from app.agents.artifact_commit import apply_gist_root
+    from app.agents.jobs.artifact_commit import apply_gist_root
 
     existing_root_id = decision.get("root_id") or fields.get("root_id")
     if not existing_root_id and source.url:
@@ -703,7 +703,7 @@ def intradoc_worker(ctx: ToolContext, text: str, context: dict) -> dict:
         content_hash=content_hash,
     )
     _job_checkpoint(context)
-    from app.agents.artifact_commit import apply_intra_doc_staging
+    from app.agents.jobs.artifact_commit import apply_intra_doc_staging
 
     ctx_json = {**context, "custom_fields": fields}
     committed = apply_intra_doc_staging(
@@ -959,7 +959,7 @@ def link_place_worker(ctx: ToolContext, context: dict) -> dict:
             reorg_tools.remove_edge(ctx, edge_id=str(edge_id))
             turn_id = context.get("turn_id")
             if turn_id:
-                from app.agents.turn_journal import append_turn_effect
+                from app.agents.dock.turn_journal import append_turn_effect
 
                 append_turn_effect(
                     ctx.thread_id,
@@ -1050,7 +1050,7 @@ def link_place_worker(ctx: ToolContext, context: dict) -> dict:
         }
 
     _job_checkpoint(context)
-    from app.agents.artifact_commit import apply_placement
+    from app.agents.jobs.artifact_commit import apply_placement
 
     placement_payload = {
         "root_id": root.id,
@@ -1258,7 +1258,7 @@ def scratch_worker_with_context(ctx: ToolContext, text: str, context: dict) -> d
 
 def job_control_worker(ctx: ToolContext, text: str, context: dict) -> dict:
     """Apply the Supervisor's selected action to an existing background job."""
-    from app.agents import job_runtime
+    from app.agents.jobs import job_runtime
 
     decision = context.get("supervisor_decision") or {}
     action = decision.get("job_action")
@@ -1317,12 +1317,12 @@ def project_scope_worker(ctx: ToolContext, text: str, context: dict | None = Non
     Returns:
         Worker output with ``scope_committed`` and proposal preview on success.
     """
-    from app.agents.artifact_commit import apply_project_scope
-    from app.agents.scope_proposal import (
+    from app.agents.hitl.scope_proposal import (
         normalize_scope_result,
         project_scope_payload_json,
         update_scope_proposal,
     )
+    from app.agents.jobs.artifact_commit import apply_project_scope
 
     context = context or {}
     _job_checkpoint(context)

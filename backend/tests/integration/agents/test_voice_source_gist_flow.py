@@ -3,7 +3,8 @@ import threading
 import time
 
 import pytest
-from app.agents import job_runtime, session_plane
+from app.agents.jobs import job_runtime
+from app.agents.session import session_plane
 from tests.colab_markers import LLM
 from tests.sse_util import iter_sse_data
 

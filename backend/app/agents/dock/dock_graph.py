@@ -8,20 +8,20 @@ from typing import Any, Literal
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, StateGraph
 
-from app.agents.dock_turn_execute import dispatch_jobs_node, materialize_dispatches_node
-from app.agents.dock_turn_state import (
+from app.agents.dock.dock_turn_execute import dispatch_jobs_node, materialize_dispatches_node
+from app.agents.dock.dock_turn_state import (
     DockTurnState,
     SupervisorPassRecord,
     max_supervisor_passes,
 )
-from app.agents.graph_reference_resolver import (
+from app.agents.dock.turn_context import apply_resolved_refs_to_context, build_turn_context
+from app.agents.dock.turn_journal import append_turn_effect
+from app.agents.routing.graph_reference_resolver import (
     introduction_complete_for_project,
     resolve_graph_references,
 )
-from app.agents.session_plane import write_dock_turn_projection
-from app.agents.turn_context import apply_resolved_refs_to_context, build_turn_context
-from app.agents.turn_dispatch import resolve_turn_route
-from app.agents.turn_journal import append_turn_effect
+from app.agents.routing.turn_dispatch import resolve_turn_route
+from app.agents.session.session_plane import write_dock_turn_projection
 from app.db import get_store
 from app.llm.schemas import WorkerRoute
 

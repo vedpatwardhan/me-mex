@@ -79,7 +79,7 @@ def _pending_route_source_url(
     decision: dict[str, Any],
 ) -> str:
     """Resolve the URL implied by a pending link job's fields and supervisor decision."""
-    from app.agents.source_reference import resolve_source_reference
+    from app.agents.routing.source_reference import resolve_source_reference
 
     resolved = resolve_source_reference(
         "",

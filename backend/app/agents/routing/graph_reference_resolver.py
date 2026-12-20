@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.agents.context_preprocessor import project_scope_complete
-from app.agents.dock_turn_state import ResolvedRefs, empty_resolved_refs
+from app.agents.dock.dock_turn_state import ResolvedRefs, empty_resolved_refs
+from app.agents.routing.context_preprocessor import project_scope_complete
 from app.agents.workers import _scorer_node
 from app.config import settings
 from app.db import Store, ToolContext

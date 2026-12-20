@@ -1,4 +1,4 @@
-from app.agents.graph_reference_resolver import resolve_graph_references
+from app.agents.routing.graph_reference_resolver import resolve_graph_references
 from app.db import ToolContext
 from app.models import Node, NodeKind, new_id
 from app.tools import gist

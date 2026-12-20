@@ -1,6 +1,6 @@
 """Same-turn registry and scoped chain blocker resolution."""
 
-from app.agents.job_chain_resolve import resolve_chain_blockers
+from app.agents.jobs.job_chain_resolve import resolve_chain_blockers
 from app.llm.schemas import WorkerRoute
 
 
@@ -73,7 +73,7 @@ def test_bare_worker_token_ambiguous_on_thread_returns_empty():
 
 
 def test_parent_turn_id_scopes_bare_worker_token():
-    from app.agents.job_chain_resolve import resolve_blocked_by_job_ids
+    from app.agents.jobs.job_chain_resolve import resolve_blocked_by_job_ids
 
     jobs = [
         {
@@ -102,6 +102,6 @@ def test_parent_turn_id_scopes_bare_worker_token():
 
 
 def resolve_blocked_by_global(route, jobs):
-    from app.agents.job_chain_resolve import resolve_blocked_by_job_ids
+    from app.agents.jobs.job_chain_resolve import resolve_blocked_by_job_ids
 
     return resolve_blocked_by_job_ids(route, jobs)

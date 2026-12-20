@@ -6,8 +6,8 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from app.agents.planning_contract import apply_intradoc_staging_protocol
-from app.agents.source_reference import _references_in, resolve_source_reference
+from app.agents.routing.planning_contract import apply_intradoc_staging_protocol
+from app.agents.routing.source_reference import _references_in, resolve_source_reference
 from app.llm.schemas import DispatchTask, WorkerRoute
 
 CLARIFICATION_CODES = {

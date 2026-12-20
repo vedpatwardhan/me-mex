@@ -1,7 +1,7 @@
 import json
 
 import pytest
-from app.agents.routing_payload import build_structure_session_context
+from app.agents.routing.routing_payload import build_structure_session_context
 from app.ingest import fetch_cache
 from app.ingest.document_structure import (
     _GIST_BODY_OMITTED,

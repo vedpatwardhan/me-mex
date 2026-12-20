@@ -2,7 +2,7 @@ import asyncio
 import threading
 
 import pytest
-from app.agents.turn_dispatch import (
+from app.agents.routing.turn_dispatch import (
     needs_foreground_dispatch,
     normalize_link_decision,
     resolve_turn_route_async,
@@ -246,7 +246,7 @@ def test_link_utterance_title_match_single_root():
 @pytest.mark.dock_turn_plane
 @pytest.mark.asyncio
 async def test_dock_turn_supervisor_call_does_not_block_event_loop(monkeypatch):
-    from app.agents import turn_dispatch
+    from app.agents.routing import turn_dispatch
 
     started = threading.Event()
     release = threading.Event()

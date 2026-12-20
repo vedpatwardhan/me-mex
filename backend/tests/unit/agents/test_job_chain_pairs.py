@@ -1,6 +1,6 @@
 """Unit tests for generic job-chain context materialization (T3, T4)."""
 
-from app.agents.job_chain import materialize_successor_context
+from app.agents.jobs.job_chain import materialize_successor_context
 
 
 def test_intradoc_predecessor_sets_root_for_link_successor():

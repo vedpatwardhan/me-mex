@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.agents.briefing import RecommendationCard
+from app.agents.session.briefing import RecommendationCard
 
 
 def run_workflow_agent(

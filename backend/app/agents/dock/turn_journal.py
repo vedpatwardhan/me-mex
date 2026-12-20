@@ -8,7 +8,7 @@ import time
 import uuid
 from typing import Any
 
-from app.agents.session_events import publish_session_event
+from app.agents.session.session_events import publish_session_event
 from app.services.checkpoints import JsonCheckpointStore
 
 _checkpoint = JsonCheckpointStore()
@@ -326,8 +326,8 @@ def revert_turn(*, thread_id: str, turn_id: str, store, project_id: str) -> dict
     Raises:
         ValueError: When ``turn_id`` is not found in the journal.
     """
-    from app.agents import job_runtime
-    from app.agents.turn_revert import apply_effect_inverse
+    from app.agents.dock.turn_revert import apply_effect_inverse
+    from app.agents.jobs import job_runtime
 
     with _checkpoint_lock:
         state = _checkpoint.load(thread_id) or {}
@@ -369,7 +369,7 @@ def revert_turn(*, thread_id: str, turn_id: str, store, project_id: str) -> dict
                     job_runtime.control_job(thread_id, jid, "delete", project_id=project_id)
                 except ValueError:
                     pass
-                from app.agents.session_plane import mark_job_history_reverted
+                from app.agents.session.session_plane import mark_job_history_reverted
 
                 mark_job_history_reverted(thread_id, jid)
 

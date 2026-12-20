@@ -3,7 +3,8 @@
 from uuid import uuid4
 
 import pytest
-from app.agents import scope_proposal, session_plane
+from app.agents.hitl import scope_proposal
+from app.agents.session import session_plane
 from app.api import routes
 from app.services.checkpoints import JsonCheckpointStore
 from tests.colab_markers import LLM

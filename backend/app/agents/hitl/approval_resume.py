@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 
-from app.agents import job_runtime
+from app.agents.jobs import job_runtime
 from app.db import ToolContext
 
 _log = logging.getLogger("memex.v2.approval_resume")
@@ -57,7 +57,7 @@ def resume_approval(
     def _resolved(result: dict) -> dict:
         """Finalize runtime job state and enrich approval result metadata."""
         job_runtime.resolve_approval_job(thread_id, approval_id, action)
-        from app.agents.session_plane import record_recent_graph_change
+        from app.agents.session.session_plane import record_recent_graph_change
 
         record_recent_graph_change(
             store=store,
@@ -78,7 +78,7 @@ def resume_approval(
         )
         return result
 
-    from app.agents import artifact_commit
+    from app.agents.jobs import artifact_commit
 
     payload = item.payload
     turn_id = (context_json or {}).get("turn_id")
@@ -135,7 +135,7 @@ def resume_approval(
 
 def _scope_approval_reply(introduction: str) -> str:
     """Generate natural acknowledgement after project scope approval."""
-    from app.agents.conversation_utterance import (
+    from app.agents.dock.conversation_utterance import (
         EMERGENCY_FALLBACK,
         SCOPE_APPROVAL_EMERGENCY,
         UtteranceIntent,
@@ -167,7 +167,7 @@ def _approval_reply(
     action: str = "approve",
 ) -> str:
     """Generate natural acknowledgement for a generic graph approval dismiss/approve."""
-    from app.agents.conversation_utterance import (
+    from app.agents.dock.conversation_utterance import (
         EMERGENCY_FALLBACK,
         UtteranceIntent,
         build_conversation_turn,

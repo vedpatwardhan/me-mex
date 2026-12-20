@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.agents.dispatch_materializer import ordered_field_references
+from app.agents.routing.dispatch_materializer import ordered_field_references
 from app.config import settings
 from app.llm.schemas import WorkerRoute
 

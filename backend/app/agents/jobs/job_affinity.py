@@ -6,8 +6,8 @@ import hashlib
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from app.agents.context_preprocessor import project_scope_complete
-from app.agents.source_reference import resolve_source_reference
+from app.agents.routing.context_preprocessor import project_scope_complete
+from app.agents.routing.source_reference import resolve_source_reference
 
 _OPEN_STATUSES = frozenset({"running", "paused", "awaiting_approval"})
 

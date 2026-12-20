@@ -77,7 +77,7 @@ def build_structure_session_context(
     Returns:
         Compact dict with utterance, memory, jobs, and scope snippet.
     """
-    from app.agents.session_plane import build_routing_memory, build_session_briefing
+    from app.agents.session.session_plane import build_routing_memory, build_session_briefing
 
     memory = worker_context.get("routing_memory")
     if not memory:

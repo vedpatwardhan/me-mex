@@ -8,7 +8,7 @@ from collections.abc import AsyncIterator
 from enum import StrEnum
 from typing import Any
 
-from app.agents.source_reference import resolve_source_reference
+from app.agents.routing.source_reference import resolve_source_reference
 from app.config import settings
 from app.llm import get_chains
 from app.llm.chains import is_chains_overridden

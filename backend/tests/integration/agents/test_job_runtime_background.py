@@ -1,8 +1,8 @@
 import time
 
 import pytest
-from app.agents import job_runtime
-from app.agents.job_runtime import worker_handler
+from app.agents.jobs import job_runtime
+from app.agents.jobs.job_runtime import worker_handler
 from app.db import ToolContext
 from tests.colab_markers import LLM_AND_SCORER
 

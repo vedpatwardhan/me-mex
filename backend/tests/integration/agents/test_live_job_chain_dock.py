@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 
 import pytest
-from app.agents import job_runtime
+from app.agents.jobs import job_runtime
 from app.config import settings
 from tests.sse_util import iter_sse_data
 

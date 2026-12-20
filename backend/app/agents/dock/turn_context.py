@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.agents.context_preprocessor import (
+from app.agents.routing.context_preprocessor import (
     crowded_hubs_for_supervisor,
     graph_candidates_for_supervisor,
 )
-from app.agents.routing_payload import needs_full_graph_candidates
-from app.agents.session_plane import (
+from app.agents.routing.routing_payload import needs_full_graph_candidates
+from app.agents.session.session_plane import (
     build_routing_memory,
     build_session_briefing,
     merge_persisted_custom_fields,

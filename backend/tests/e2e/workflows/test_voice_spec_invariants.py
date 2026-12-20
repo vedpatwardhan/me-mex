@@ -1,6 +1,6 @@
 import pytest
-from app.agents.conversation_turn import astream_conversation_turn
-from app.agents.session_plane import build_session_briefing
+from app.agents.dock.conversation_turn import astream_conversation_turn
+from app.agents.session.session_plane import build_session_briefing
 
 
 @pytest.mark.dock_turn_plane

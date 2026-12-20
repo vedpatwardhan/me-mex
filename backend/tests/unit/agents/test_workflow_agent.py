@@ -1,5 +1,5 @@
 import pytest
-from app.agents.workflow_agent import run_workflow_agent
+from app.agents.hitl.workflow_agent import run_workflow_agent
 
 
 @pytest.mark.dock_turn_plane

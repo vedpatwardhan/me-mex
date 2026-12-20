@@ -194,7 +194,7 @@ def _supervisor_system_prompt(inp: dict) -> str:
 
 def _live_supervisor() -> Runnable:
     """Worker LLM: structured ``WorkerRoute`` for Supervisor classify."""
-    from app.agents.supervisor_routing_budget import supervisor_completion_floor
+    from app.agents.routing.supervisor_routing_budget import supervisor_completion_floor
 
     def _run(inp: dict) -> WorkerRoute:
         """Invoke prompt + structured LLM with dynamic system prompt."""
