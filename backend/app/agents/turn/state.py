@@ -3,17 +3,14 @@
 from __future__ import annotations
 
 import operator
-import os
 from typing import Annotated, Any, TypedDict
+
+from app.config import settings
 
 
 def max_supervisor_passes() -> int:
     """Maximum Supervisor LLM calls allowed in one dock turn."""
-    raw = os.getenv("MAX_SUPERVISOR_PASSES", "2").strip()
-    try:
-        return max(1, int(raw))
-    except ValueError:
-        return 2
+    return settings.MAX_SUPERVISOR_PASSES
 
 
 class ResolvedRefs(TypedDict, total=False):

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import os
 import threading
 import time
 from collections.abc import Callable
@@ -11,6 +10,7 @@ from typing import Any
 
 from app.agents.jobs.job_affinity import JobDispatchPlan
 from app.agents.jobs.job_chain import predecessor_failed, predecessor_unblocks_successors
+from app.config import settings
 from app.db import ToolContext
 from app.services.phase_timing import log_phase
 
@@ -90,10 +90,9 @@ def _publish_job_update(job: dict[str, Any], source: str = "control") -> None:
 
 
 def _sleep_s() -> float:
-    """Read optional intradoc background throttle seconds from ``INTRADOC_BG_SLEEP_S``."""
-    raw = os.getenv("INTRADOC_BG_SLEEP_S", "0")
+    """Optional intradoc background throttle (see ``settings.INTRADOC_BG_SLEEP_S``)."""
     try:
-        return max(0.0, float(raw))
+        return max(0.0, float(settings.INTRADOC_BG_SLEEP_S))
     except ValueError:
         return 0.0
 

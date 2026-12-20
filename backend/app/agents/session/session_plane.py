@@ -18,6 +18,7 @@ from app.agents.turn.conversation_utterance import (
     build_conversation_turn,
     invoke_conversation_utterance,
 )
+from app.config import settings
 from app.db import ToolContext, get_store
 from app.errors import NotFoundError
 from app.services.checkpoints import JsonCheckpointStore
@@ -25,9 +26,6 @@ from app.tools import dock as dock_tools
 
 _checkpoint = JsonCheckpointStore()
 _checkpoint_lock = threading.RLock()
-
-# Keep session node bindings aligned with bounded transcript retention.
-TRANSCRIPT_MAX_TURNS = 50
 
 
 def _checkpoint_for(thread_id: str) -> dict[str, Any]:
@@ -69,14 +67,16 @@ def append_transcript_turn(thread_id: str, *, role: str, text: str) -> None:
     """Append one dialogue line to the bounded transcript stored in the thread checkpoint."""
     with _update_checkpoint(thread_id) as state:
         transcript: list[dict[str, str]] = list(state.get("transcript") or [])
-        transcript.append({"role": role, "text": (text or "")[:2000]})
-        state["transcript"] = transcript[-TRANSCRIPT_MAX_TURNS:]
+        transcript.append(
+            {"role": role, "text": (text or "")[: settings.TRANSCRIPT_TURN_MAX_CHARS]}
+        )
+        state["transcript"] = transcript[-settings.TRANSCRIPT_MAX_TURNS :]
 
 
 def _transcript_turn_ids_in_window(transcript: list[dict[str, Any]]) -> set[str]:
     return {
         str(turn.get("turn_id"))
-        for turn in transcript[-TRANSCRIPT_MAX_TURNS:]
+        for turn in transcript[-settings.TRANSCRIPT_MAX_TURNS :]
         if turn.get("turn_id")
     }
 
@@ -88,7 +88,7 @@ def prune_ref_bindings(
     """Drop bindings whose turn_id no longer appears in the retained transcript."""
     allowed = _transcript_turn_ids_in_window(transcript)
     if not allowed:
-        return entries[-TRANSCRIPT_MAX_TURNS:]
+        return entries[-settings.TRANSCRIPT_MAX_TURNS :]
     return [e for e in entries if str(e.get("turn_id") or "") in allowed]
 
 
@@ -168,12 +168,14 @@ def build_routing_memory(thread_id: str) -> dict[str, Any]:
     turns = [
         {
             "role": str(turn.get("role") or ""),
-            "text": str(turn.get("text") or "")[:500],
+            "text": str(turn.get("text") or "")[: settings.ROUTING_MEMORY_TURN_MAX_CHARS],
         }
-        for turn in (state.get("transcript") or [])[-6:]  # short slice for Supervisor dialogue
+        for turn in (state.get("transcript") or [])[-settings.ROUTING_MEMORY_RECENT_TURNS :]
         if turn.get("role") in {"user", "assistant"} and turn.get("text")
     ]
-    graph_changes = list(state.get("recent_graph_changes") or [])[-4:]
+    graph_changes = list(state.get("recent_graph_changes") or [])[
+        -settings.ROUTING_MEMORY_GRAPH_CHANGES :
+    ]
     focus_root = next(
         (
             node
@@ -190,7 +192,7 @@ def build_routing_memory(thread_id: str) -> dict[str, Any]:
         for node in change.get("nodes", [])
     )
     return {
-        "summary": summary[:1200],
+        "summary": summary[: settings.ROUTING_MEMORY_SUMMARY_MAX_CHARS],
         "recent_graph_changes": graph_changes,
         "recent_turns": turns,
         "focus_root": focus_root,

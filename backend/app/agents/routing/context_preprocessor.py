@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.config import settings
 from app.llm.schemas import WorkerRoute
 
 
@@ -27,9 +28,13 @@ def project_scope_complete(introduction: str | None) -> bool:
 
 
 def graph_candidates_for_supervisor(
-    store, project_id: str, limit: int = 80
+    store,
+    project_id: str,
+    limit: int | None = None,
 ) -> list[dict[str, str]]:
     """Compact, project-local node identifiers for structured link-target resolution."""
+    if limit is None:
+        limit = settings.GRAPH_CANDIDATES_CAP_FULL
     project = store.get_project(project_id)
     candidates = [
         node

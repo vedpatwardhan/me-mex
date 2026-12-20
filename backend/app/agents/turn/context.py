@@ -14,6 +14,7 @@ from app.agents.session.session_plane import (
     build_session_briefing,
     merge_persisted_custom_fields,
 )
+from app.config import settings
 from app.db import Store
 from app.errors import NotFoundError
 
@@ -73,7 +74,11 @@ def build_turn_context(
     }
 
     # Link/supervisor target menu: 15 default, 80 when the turn needs broader graph context.
-    graph_cap = 80 if needs_full_graph_candidates(routing_context) else 15
+    graph_cap = (
+        settings.GRAPH_CANDIDATES_CAP_FULL
+        if needs_full_graph_candidates(routing_context)
+        else settings.GRAPH_CANDIDATES_CAP
+    )
     graph_candidates = list(graph_candidates_for_supervisor(store, project_id, limit=graph_cap))
     # Ensure the paper/root the user is discussing is linkable even if outside the cap slice.
     memory = routing_context.get("routing_memory") or {}

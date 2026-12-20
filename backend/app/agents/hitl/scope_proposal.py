@@ -6,6 +6,7 @@ import json
 import time
 from typing import Any
 
+from app.config import settings
 from app.db import ToolContext
 from app.llm.schemas import ProjectScopeResult
 from app.services.checkpoints import JsonCheckpointStore
@@ -33,13 +34,13 @@ def record_scope_turn(thread_id: str, user_turn: str) -> dict[str, Any]:
     draft = dict(state.get("scope_proposal") or {})
     turns: list[str] = list(draft.get("turns") or [])
     if user_turn.strip():
-        turns.append(user_turn.strip()[:2000])
+        turns.append(user_turn.strip()[: settings.TRANSCRIPT_TURN_MAX_CHARS])
     transcript = [
         {
             "role": str(turn.get("role") or "user"),
-            "text": str(turn.get("text") or "")[:2000],
+            "text": str(turn.get("text") or "")[: settings.TRANSCRIPT_TURN_MAX_CHARS],
         }
-        for turn in (state.get("transcript") or [])[-50:]
+        for turn in (state.get("transcript") or [])[-settings.TRANSCRIPT_MAX_TURNS :]
         if str(turn.get("text") or "").strip()
     ]
     draft = {

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.config import settings
+
 
 def supervisor_human_payload(
     text: str,
@@ -56,7 +58,7 @@ def supervisor_human_payload(
         "project_scope_status": routing_context.get("project_scope_status"),
         "custom_fields": routing_context.get("custom_fields") or {},
         "pinned_root_id": routing_context.get("pinned_root_id"),
-        "graph_candidates": graph[:12],
+        "graph_candidates": graph[: settings.SUPERVISOR_GRAPH_CANDIDATES_PAYLOAD],
         "routing_binding_hints": routing_binding,
         "planning_contract": routing_context.get("planning_contract") or {},
         "session_state": {

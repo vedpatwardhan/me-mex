@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.config import settings
+
 
 def needs_full_graph_candidates(context: dict[str, Any] | None) -> bool:
     """Whether Supervisor routing should load a larger ``graph_candidates`` cap.
@@ -41,7 +43,7 @@ def slim_routing_context(context: dict[str, Any]) -> dict[str, Any]:
     memory = context.get("routing_memory") or {}
     slim_memory = {
         "summary": (memory.get("summary") or "")[:800],
-        "recent_turns": (memory.get("recent_turns") or [])[-6:],
+        "recent_turns": (memory.get("recent_turns") or [])[-settings.ROUTING_MEMORY_RECENT_TURNS :],
         "focus_root": memory.get("focus_root"),
         "current_source": memory.get("current_source"),
     }
@@ -93,7 +95,7 @@ def build_structure_session_context(
     }
     slim_memory = {
         "summary": (memory.get("summary") or "")[:800],
-        "recent_turns": (memory.get("recent_turns") or [])[-6:],
+        "recent_turns": (memory.get("recent_turns") or [])[-settings.ROUTING_MEMORY_RECENT_TURNS :],
         "focus_root": memory.get("focus_root"),
         "current_source": memory.get("current_source"),
     }

@@ -9,6 +9,7 @@ import uuid
 from typing import Any
 
 from app.agents.session.session_events import publish_session_event
+from app.config import settings
 from app.services.checkpoints import JsonCheckpointStore
 
 _checkpoint = JsonCheckpointStore()
@@ -152,7 +153,7 @@ def set_pending_user_text(thread_id: str, turn_id: str, text: str) -> None:
         pending = state.get("pending_turn") or {}
         if pending.get("turn_id") != turn_id:
             return
-        pending["user_text"] = (text or "")[:2000]
+        pending["user_text"] = (text or "")[: settings.TRANSCRIPT_TURN_MAX_CHARS]
         state["pending_turn"] = pending
         _checkpoint.save(thread_id, state)
 
@@ -196,7 +197,7 @@ def append_turn_effect(
                 journal[-1]["effects"] = effects
             else:
                 journal.append({"turn_id": turn_id, "effects": effects})
-            state["turn_journal"] = journal[-50:]
+            state["turn_journal"] = journal[-settings.TURN_JOURNAL_MAX_ENTRIES :]
             _checkpoint.save(thread_id, state)
             return
         effects = list(pending.get("effects") or [])
@@ -244,21 +245,23 @@ def commit_turn_journal(
         entry = {
             "turn_id": turn_id,
             "at": pending.get("at") or time.time(),
-            "user_text": (user_text or pending.get("user_text") or "")[:2000],
+            "user_text": (user_text or pending.get("user_text") or "")[
+                : settings.TRANSCRIPT_TURN_MAX_CHARS
+            ],
             "assistant_text": (assistant_text or "")[:4000],
             "effects": list(pending.get("effects") or []),
             "baseline": pending.get("baseline") or _pending_baselines.pop(turn_id, {}),
         }
         journal = list(state.get("turn_journal") or [])
         journal.append(entry)
-        state["turn_journal"] = journal[-50:]
+        state["turn_journal"] = journal[-settings.TURN_JOURNAL_MAX_ENTRIES :]
         transcript = list(state.get("transcript") or [])
         transcript.append({"role": "user", "text": entry["user_text"], "turn_id": turn_id})
         if assistant_text:
             transcript.append(
                 {"role": "assistant", "text": entry["assistant_text"], "turn_id": turn_id}
             )
-        state["transcript"] = transcript[-50:]
+        state["transcript"] = transcript[-settings.TRANSCRIPT_MAX_TURNS :]
         if persisted_custom_fields is not None:
             state["persisted_custom_fields"] = persisted_custom_fields
         _checkpoint.save(thread_id, state)
@@ -397,7 +400,7 @@ def revert_turn(*, thread_id: str, turn_id: str, store, project_id: str) -> dict
                         "turn_id": row.get("turn_id"),
                     }
                 )
-        state["transcript"] = transcript[-50:]
+        state["transcript"] = transcript[-settings.TRANSCRIPT_MAX_TURNS :]
         if "current_source" in snap:
             state["current_source"] = snap["current_source"]
         if snap.get("last_route") is not None:

@@ -1,4 +1,8 @@
-"""Environment-backed runtime settings for the Me-Mex backend process."""
+"""Environment-backed runtime settings for the Me-Mex backend process.
+
+Import ``settings`` from here for env vars and shared limits (session transcript,
+Supervisor passes, graph candidate caps, LLM budgets, traversal, etc.).
+"""
 
 import os
 from pathlib import Path
@@ -34,6 +38,17 @@ def _env_bool(name: str, default: str = "false") -> bool:
         True when the value is ``1``, ``true``, or ``yes`` (case-insensitive).
     """
     return os.getenv(name, default).lower() in ("1", "true", "yes")
+
+
+def _env_int(name: str, default: int, *, minimum: int = 0) -> int:
+    """Parse an integer env var, falling back to ``default`` on empty or invalid input."""
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return max(minimum, default)
+    try:
+        return max(minimum, int(raw))
+    except ValueError:
+        return max(minimum, default)
 
 
 def _optional_int(name: str) -> int | None:
@@ -117,6 +132,24 @@ class Settings:
     MAX_TRAVERSAL_DEPTH: int = int(os.getenv("MAX_TRAVERSAL_DEPTH", "5"))
     RETRIEVAL_TRAVERSAL_TOP_K: int = int(os.getenv("RETRIEVAL_TRAVERSAL_TOP_K", "3"))
     DEGREE_THRESHOLD: int = int(os.getenv("DEGREE_THRESHOLD", "7"))
+
+    # Session checkpoint / turn plane (transcript, ref_bindings, routing memory, Supervisor graph menu)
+    TRANSCRIPT_MAX_TURNS: int = _env_int("TRANSCRIPT_MAX_TURNS", 50, minimum=1)
+    TRANSCRIPT_TURN_MAX_CHARS: int = _env_int("TRANSCRIPT_TURN_MAX_CHARS", 2000, minimum=256)
+    TURN_JOURNAL_MAX_ENTRIES: int = _env_int("TURN_JOURNAL_MAX_ENTRIES", 50, minimum=1)
+    ROUTING_MEMORY_RECENT_TURNS: int = _env_int("ROUTING_MEMORY_RECENT_TURNS", 6, minimum=1)
+    ROUTING_MEMORY_TURN_MAX_CHARS: int = _env_int("ROUTING_MEMORY_TURN_MAX_CHARS", 500, minimum=64)
+    ROUTING_MEMORY_GRAPH_CHANGES: int = _env_int("ROUTING_MEMORY_GRAPH_CHANGES", 4, minimum=1)
+    ROUTING_MEMORY_SUMMARY_MAX_CHARS: int = _env_int(
+        "ROUTING_MEMORY_SUMMARY_MAX_CHARS", 1200, minimum=256
+    )
+    MAX_SUPERVISOR_PASSES: int = _env_int("MAX_SUPERVISOR_PASSES", 2, minimum=1)
+    GRAPH_CANDIDATES_CAP: int = _env_int("GRAPH_CANDIDATES_CAP", 15, minimum=1)
+    GRAPH_CANDIDATES_CAP_FULL: int = _env_int("GRAPH_CANDIDATES_CAP_FULL", 80, minimum=1)
+    SUPERVISOR_GRAPH_CANDIDATES_PAYLOAD: int = _env_int(
+        "SUPERVISOR_GRAPH_CANDIDATES_PAYLOAD", 12, minimum=1
+    )
+    INTRADOC_BG_SLEEP_S: float = float(os.getenv("INTRADOC_BG_SLEEP_S", "0"))
 
     HTTPX_MAX_CONNECTIONS: int = int(os.getenv("HTTPX_MAX_CONNECTIONS", "20"))
     HTTPX_MAX_KEEPALIVE: int = int(os.getenv("HTTPX_MAX_KEEPALIVE", "10"))
