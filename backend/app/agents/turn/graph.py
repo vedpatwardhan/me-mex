@@ -148,20 +148,33 @@ def finalize_turn_node(state: TurnState) -> dict[str, Any]:
 
 
 def build_turn_graph():
-    """Compile the full dock turn LangGraph (through job dispatch)."""
+    """Wire and compile the turn LangGraph (planning through optional job enqueue)."""
     graph = StateGraph(TurnState)
+
+    # P1: deterministic scope flags (introduction complete?) before any LLM or briefing work.
     graph.add_node("p1_scope_gate", p1_scope_gate_node)
+    # One session briefing + routing_context blob per turn; kept separate from Supervisor so
+    # resolve/supervisor nodes can re-run without re-fetching briefing on multi-pass.
     graph.add_node("build_turn_context", build_turn_context_node)
+    # UI pins, memory, and named nodes → concrete graph ids; runs before pass 1 and again when
+    # Supervisor returns unresolved structured names (loop below).
     graph.add_node("resolve_references", resolve_references_node)
+    # Single sync Supervisor call per visit; increments supervisor_pass and journals the pass.
     graph.add_node("supervisor_route", supervisor_route_node)
+    # Expand WorkerRoute into work_queue / speak_plan / clarify; may do sync scratch writes here.
     graph.add_node("materialize_dispatches", materialize_dispatches_node)
+    # Enqueue foreground/background jobs from work_queue (no conversation LLM in this graph).
     graph.add_node("dispatch_jobs", dispatch_jobs_node)
+    # Default turn_outcome, persist dock_turn_projection for checkpoint/debug, then END.
     graph.add_node("finalize_turn", finalize_turn_node)
 
+    # Linear preamble: scope → context → first resolution → first supervisor pass.
     graph.set_entry_point("p1_scope_gate")
     graph.add_edge("p1_scope_gate", "build_turn_context")
     graph.add_edge("build_turn_context", "resolve_references")
     graph.add_edge("resolve_references", "supervisor_route")
+    # Multi-pass cap (MAX_SUPERVISOR_PASSES, default 2): only loop resolve→supervisor when
+    # Supervisor asked for structured names we can fix deterministically—not for open-ended chat.
     graph.add_conditional_edges(
         "supervisor_route",
         _after_supervisor,
@@ -170,6 +183,8 @@ def build_turn_graph():
             "materialize_dispatches": "materialize_dispatches",
         },
     )
+    # materialize may set clarify (no executable work); skip enqueue and go straight to finalize
+    # so conversation_turn can speak the clarify payload without creating jobs.
     graph.add_conditional_edges(
         "materialize_dispatches",
         _after_materialize,
@@ -178,8 +193,10 @@ def build_turn_graph():
             "finalize_turn": "finalize_turn",
         },
     )
+    # Successful dispatch still ends at finalize so projection always reflects final job_ids/outcome.
     graph.add_edge("dispatch_jobs", "finalize_turn")
     graph.add_edge("finalize_turn", END)
+    # Checkpointer: per-invoke thread_id in invoke_turn_graph config, not this compile-time singleton.
     return graph.compile(checkpointer=_turn_checkpointer)
 
 
