@@ -203,6 +203,14 @@ def build_supervisor_routing_context(
         ]
     if url_field_count == 1 and link_target_ids:
         planning_contract["prefer_dispatch_tasks_for_source_and_link"] = True
+    from app.agents.planning_contract import enrich_planning_contract
+
+    planning_contract = enrich_planning_contract(
+        planning_contract=planning_contract,
+        hints=hints,
+        custom_fields=fields,
+        project_scope_status=routing_context["project_scope_status"],
+    )
     routing_context["planning_contract"] = planning_contract
     planning_contract["supervisor_max_tokens"] = supervisor_max_tokens(routing_context)
     return routing_context, hints
@@ -305,6 +313,9 @@ def route_intent(text: str, context: dict, project: Any) -> WorkerRoute:
         text, routing_context, project=project, routing_binding=hints
     )
     decision = apply_protocol_overrides(decision, text=text, fields=fields)
+    from app.agents.planning_contract import apply_intradoc_staging_protocol
+
+    decision = apply_intradoc_staging_protocol(decision, fields)
 
     has_raw_source = bool(str(fields.get("raw_text") or "").strip())
     needs_source = decision.intent in {"source_summary", "source_analysis"} or (

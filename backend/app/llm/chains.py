@@ -139,6 +139,44 @@ def _supervisor_system_prompt(inp: dict) -> str:
             "source and also wants it linked to a named hub, use `dispatch_tasks` "
             "(gist/intradoc then deferred link with `after_affinity_keys`)—not conversation-only."
         )
+    example = contract.get("example_dispatch_tasks")
+    if example:
+        core += (
+            "\n\n**Required dispatch_tasks shape for source + hub (copy field names/urls; "
+            "keep defer and after_affinity_keys):**\n"
+            + json.dumps(example, ensure_ascii=False, indent=2)
+        )
+    three = contract.get("example_three_paper_dispatch_tasks")
+    if three:
+        core += (
+            "\n\n**Three attached URLs — emit exactly these three dispatch_tasks rows "
+            "(gist/gist/intradoc on paper1/paper2/paper3):**\n"
+            + json.dumps(three, ensure_ascii=False, indent=2)
+        )
+    staging = contract.get("intradoc_staging_protocol")
+    if staging:
+        core += (
+            "\n\n**Staging deep read:** `custom_fields` include `raw_text` + `root_id`. "
+            "Route intradoc without URL `source_field` — follow:\n"
+            + json.dumps(staging, ensure_ascii=False, indent=2)
+        )
+    if contract.get("scope_onboarding_required"):
+        core += (
+            "\n\n**Scope unset:** User goals in `text` require "
+            "`worker=project_scope`, `intent=scope_conversation`, `dispatch=true`, "
+            "`content` with draft scope, `reply=null` — not conversation-only."
+        )
+    if contract.get("job_control_target_id_required"):
+        core += (
+            "\n\n**Job control:** When `job_action` is set, `target_id` MUST be the "
+            "`job_id` from `singular_active_job_ids` in this contract (or active_jobs)."
+        )
+    retrieval = contract.get("retrieval_protocol")
+    if retrieval:
+        core += (
+            "\n\n**Graph retrieval:** UI set `custom_fields.query_node_id` — route:\n"
+            + json.dumps(retrieval, ensure_ascii=False, indent=2)
+        )
     hints = payload.get("routing_binding_hints") or {}
     pref_root = hints.get("preferred_link_root_id")
     if pref_root:
@@ -171,7 +209,7 @@ def _live_supervisor() -> Runnable:
             WorkerRoute,
             caller="Supervisor.classify",
             max_tokens=max_tokens,
-            max_retries=3,
+            max_retries=4,
         )
         return chain.invoke(inp)
 

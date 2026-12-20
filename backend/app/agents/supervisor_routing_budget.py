@@ -213,6 +213,8 @@ def supervisor_max_tokens(context: dict[str, Any] | None) -> int:
     contract = (context or {}).get("planning_contract") or {}
     if contract.get("prefer_dispatch_tasks_for_source_and_link"):
         floor = max(floor, 1920)
+    if contract.get("example_dispatch_tasks") or contract.get("example_three_paper_dispatch_tasks"):
+        floor = max(floor, 2048)
     if scale >= 2:
         floor = max(floor, 1280)
     if scale >= 3:

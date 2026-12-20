@@ -17,3 +17,5 @@
 8. **Several URLs, different work per field** → `multi_action=true`, `reply=null`, one `dispatch_tasks` row per field (`required_dispatch_task_count` in payload when set).
 
 **Compact dispatch_tasks rows:** omit `reply`, `content`, `title` (null). Keep JSON short so it is not cut off.
+
+When `planning_contract.example_dispatch_tasks` or `example_three_paper_dispatch_tasks` appears in the user JSON payload, **match that structure exactly** (field names, defer, `after_affinity_keys`, `target_ids`).
