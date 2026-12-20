@@ -48,7 +48,7 @@ python_files = ["test_*.py"]
 python_classes = ["Test*"]
 python_functions = ["test_*"]
 asyncio_mode = "auto"
-addopts = "-n auto --dist=loadgroup -v --tb=short"
+addopts = "-n auto --dist=loadgroup -v --tb=short --junitxml=backend/reports/pytest/junit-last.xml"
 markers = [
     "scorer: requires live Colab gateway decision/score reranker",
     "mongodb: requires MongoDB",

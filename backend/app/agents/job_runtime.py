@@ -11,7 +11,6 @@ from typing import Any
 
 from app.agents.job_affinity import JobDispatchPlan
 from app.agents.job_chain import predecessor_failed, predecessor_unblocks_successors
-from app.agents.jobs import new_job_id
 from app.db import ToolContext
 from app.services.phase_timing import log_phase
 
@@ -24,7 +23,46 @@ _resume_events: dict[str, threading.Event] = {}
 
 
 class JobCancelled(Exception):
-    """Raised at a cooperative checkpoint after a user cancels a background job."""
+    """Raised at a cooperative checkpoint after a user has cancelled a background job."""
+
+
+def new_job_id() -> str:
+    from app.models import new_id
+
+    return new_id("job")
+
+
+def worker_handler(
+    worker_kind: str,
+) -> Callable[[ToolContext, str, dict[str, Any]], dict[str, Any]] | None:
+    """Map worker kind → handler for background dispatch."""
+    from app.agents import workers
+
+    table: dict[str, Callable[..., dict[str, Any]]] = {
+        "conversation": workers.conversation_worker,
+        "gist": workers.gist_worker,
+        "intradoc": workers.intradoc_worker,
+        "link": workers.link_place_worker,
+        "reorg": workers.reorg_recommend_worker,
+        "retrieval": workers.retrieval_worker,
+        "project_scope": workers.project_scope_worker,
+        "scratch": workers.scratch_worker_with_context,
+        "job_control": workers.job_control_worker,
+    }
+    fn = table.get(worker_kind)
+    if fn is None:
+        return None
+
+    def _wrapped(ctx: ToolContext, text: str, context: dict[str, Any]) -> dict[str, Any]:
+        if worker_kind in ("link", "reorg"):
+            if worker_kind == "link":
+                return workers.link_place_worker(ctx, context)
+            return workers.reorg_recommend_worker(ctx, context)
+        if worker_kind == "conversation":
+            return workers.conversation_worker(ctx, text, context=context)
+        return fn(ctx, text, context)
+
+    return _wrapped
 
 
 def checkpoint_job(context: dict[str, Any]) -> None:
@@ -310,7 +348,6 @@ def schedule_pending_successors(thread_id: str) -> None:
         all_predecessors_satisfied,
         materialize_successor_context,
     )
-    from app.agents.worker_registry import worker_handler
     from app.db import ToolContext, get_store
 
     with _registry_lock:
@@ -679,7 +716,6 @@ def run_pending_job(
 ) -> dict[str, Any]:
     """Manually start a pending job after predecessors finish and context materializes."""
     from app.agents.job_chain import all_predecessors_satisfied, materialize_successor_context
-    from app.agents.worker_registry import worker_handler
     from app.db import ToolContext, get_store
 
     with _registry_lock:

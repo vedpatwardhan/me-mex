@@ -11,7 +11,7 @@ from pydantic import BaseModel
 
 from app.agents import job_runtime
 from app.agents.approval_resume import resume_approval
-from app.agents.dock_turn_stream import astream_dock_turn_graph
+from app.agents.conversation_turn import astream_conversation_turn
 from app.agents.session_events import format_sse, subscribe_session_events
 from app.agents.session_plane import build_session_briefing, list_job_history
 from app.agents.turn_journal import list_turn_journal, register_abort, revert_turn
@@ -275,7 +275,7 @@ async def conversation_turn_stream(body: AgentTurnRequest):
 
     Body: ``AgentTurnRequest`` with ``text``, ``thread_id``, and ``context_json``
     (must include ``active_project_id`` or ``project_id``). Streams JSON chunks from
-    ``astream_dock_turn_graph``.
+    ``astream_conversation_turn``.
 
     Returns:
         ``StreamingResponse`` (``text/event-stream``) of ``data: {chunk}\\n\\n`` lines.
@@ -289,7 +289,7 @@ async def conversation_turn_stream(body: AgentTurnRequest):
 
     async def gen():
         """Yield SSE data frames for each conversation turn chunk."""
-        async for chunk in astream_dock_turn_graph(
+        async for chunk in astream_conversation_turn(
             project_id=project_id,
             thread_id=body.thread_id,
             text=body.text,

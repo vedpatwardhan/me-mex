@@ -14,12 +14,12 @@ from app.agents.job_affinity import (
     resolve_job_dispatch,
 )
 from app.agents.job_chain_resolve import resolve_chain_blockers, should_create_pending_job
+from app.agents.job_runtime import worker_handler
 from app.agents.session_plane import record_routing_source
 from app.agents.source_reference import resolve_source_reference
 from app.agents.supervisor_routing_budget import plan_incomplete
 from app.agents.turn_dispatch import needs_foreground_dispatch, normalize_link_decision
 from app.agents.turn_journal import append_turn_effect
-from app.agents.worker_registry import worker_handler
 from app.agents.workers import job_control_worker
 from app.db import ToolContext, get_store
 from app.llm.schemas import WorkerRoute

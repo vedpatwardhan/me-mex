@@ -37,7 +37,7 @@ me-mex/
       integration/
         agents/                  # per worker: Conversation, Gist, IntraDoc, …
         decision/                # DecisionScorer + gateway (vllm marker)
-        langgraph/               # dock turn stream SSE (`turn_end`); not the removed `agents/graph.py` turn API
+        dock_stream/             # conversation stream SSE (`turn_end`)
       e2e/
         workflows/               # one file per 06 workflow (P0, P1, W2–W12)
         anti_patterns/           # 06 §11 — must fail if violated
@@ -127,6 +127,8 @@ Marker **`dock_turn_plane`** (default CI; HTTP/SSE only, no LiveKit room).
 | Chit-chat skips worker | `test_dock_turn_chit_chat_no_graph.py` |
 | Briefing API | `test_session_briefing_api.py` |
 | Reorg resume (no legacy turn graph) | `test_agent_resume_route.py` |
+
+**Test taxonomy:** HTTP e2e uses `dock_turn_http.post_conversation_turn_stream` (same as the UI). `integration/dock_stream/` exercises the conversation stream SSE. Subsystem tests call `resolve_turn_route` / `route_intent` directly—the same code `dock_graph` uses. See [agents-module-map.md](./agents-module-map.md).
 | Background source gist is acknowledged, then becomes a brief follow-up plus Review/Approve ROOT proposal | `test_dock_turn_source_gist_flow.py`, `test_session_plane_gist_followup.py` |
 | WorkflowAgent metadata | `test_workflow_agent.py` |
 | §12.13 surface | `test_dock_turn_spec_invariants.py` |
@@ -179,9 +181,9 @@ Every workflow row **must** have at least one **e2e** test (REST Phase 1; + voic
 
 **Test env:** `conftest.py` sets `TESTING=1` → `config.py` loads **`backend/.env.test`**. That file is the only source of truth for `CHAT_LLM_MODE`, `DECISION_SCORER_MODE`, and `COLAB_INFERENCE_BASE_URL`. Do not override those in conftest.
 
-Default gate: `uv run pytest` from repo root with **pytest-xdist** `-n auto --dist=loadgroup` — **no marker exclusions**. Colab-backed tests (`scorer`, `llm`, `slow`, etc.) and local-only tests run in the same invocation when `backend/.env.test` has `CHAT_LLM_MODE=live` and `COLAB_INFERENCE_BASE_URL` set. Each xdist worker gets its own Mongo database (`test-me-mex-gw0`, …), checkpoint directory (`backend/data/pytest_runtime/gw0/checkpoints`, …), and trace directories under the same `pytest_runtime` tree. Override worker count: `uv run pytest -n 4`.
+Default gate: `uv run pytest` from repo root with **pytest-xdist** `-n auto --dist=loadgroup` — **no marker exclusions**. Each run writes **per-test timing** to `backend/reports/pytest/timings-last.{json,csv}` and JUnit to `backend/reports/pytest/junit-last.xml`. Summarize slow tests: `uv run python backend/scripts/summarize_pytest_timings.py` (add `-n 0` for the full list). Colab-backed tests (`scorer`, `llm`, `slow`, etc.) and local-only tests run in the same invocation when `backend/.env.test` has `CHAT_LLM_MODE=live` and `COLAB_INFERENCE_BASE_URL` set. Each xdist worker gets its own Mongo database (`test-me-mex-gw0`, …), checkpoint directory (`backend/data/pytest_runtime/gw0/checkpoints`, …), and trace directories under the same `pytest_runtime` tree. Override worker count: `uv run pytest -n 4`.
 
-**Agents / CI:** Always use the full default gate above. Do **not** pass `-n0` to debug unless reproducing a single test; serial mode hides cross-worker checkpoint/log races.
+**Agents / CI:** Always use the full default gate above — **live LLMs via `.env.test`, no `-m "not llm"` (or other exclusions)**. Agents must not treat marker-skipped runs as verification; pytest markers exist for occasional human debugging only when the owner explicitly requests it. Do **not** pass `-n0` to debug unless reproducing a single test; serial mode hides cross-worker checkpoint/log races. See **`.agents/rules/cortex-os.md`** Me-Mex §3.
 
 ---
 

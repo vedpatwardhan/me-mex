@@ -48,6 +48,20 @@ def save_dock_turn_projection(thread_id: str, projection: dict[str, Any]) -> Non
         state["dock_turn_projection"] = dict(projection)
 
 
+def write_dock_turn_projection(thread_id: str, *, state: dict[str, Any]) -> None:
+    """Project LangGraph turn fields onto the session checkpoint (debug / UI)."""
+    projection = {
+        "resolved_refs": state.get("resolved_refs"),
+        "supervisor_pass": state.get("supervisor_pass"),
+        "supervisor_history": state.get("supervisor_history"),
+        "turn_outcome": state.get("turn_outcome"),
+    }
+    save_dock_turn_projection(
+        thread_id,
+        {k: v for k, v in projection.items() if v is not None},
+    )
+
+
 def append_transcript_turn(thread_id: str, *, role: str, text: str) -> None:
     """Append one dialogue line to the bounded transcript stored in the thread checkpoint."""
     with _update_checkpoint(thread_id) as state:
