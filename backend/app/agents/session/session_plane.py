@@ -258,6 +258,27 @@ def record_routing_source(
         }
 
 
+def _bind_current_source_root_from_commit(
+    state: dict[str, Any],
+    nodes: list[dict[str, str]],
+) -> None:
+    """Set ``current_source.root_id`` when an in-flight source URL gains a committed ROOT."""
+    current = state.get("current_source")
+    if not isinstance(current, dict) or current.get("root_id"):
+        return
+    source_url = str(current.get("source_url") or "").strip()
+    if not source_url:
+        return
+    for node in nodes:
+        if node.get("node_kind") != "ROOT":
+            continue
+        node_uri = str(node.get("source_uri") or "").strip()
+        node_id = str(node.get("id") or "").strip()
+        if node_id and node_uri and node_uri == source_url:
+            state["current_source"] = {**current, "root_id": node_id}
+            return
+
+
 def record_recent_graph_change(
     *,
     store,
@@ -308,6 +329,7 @@ def record_recent_graph_change(
         return
 
     with _update_checkpoint(thread_id) as state:
+        _bind_current_source_root_from_commit(state, nodes)
         changes = list(state.get("recent_graph_changes") or [])
         changes.append({"operation": operation, "nodes": nodes})
         state["recent_graph_changes"] = changes[-4:]
