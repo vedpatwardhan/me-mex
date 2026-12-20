@@ -7,17 +7,17 @@ import time
 from contextlib import contextmanager
 from typing import Any
 
-from app.agents.dock.conversation_utterance import (
-    EMERGENCY_FALLBACK,
-    UtteranceIntent,
-    build_conversation_turn,
-    invoke_conversation_utterance,
-)
 from app.agents.hitl.workflow_agent import run_workflow_agent
 from app.agents.jobs import job_runtime
 from app.agents.routing.context_preprocessor import project_scope_complete
 from app.agents.session.briefing import SessionBriefing
 from app.agents.session.session_events import publish_session_event
+from app.agents.turn.conversation_utterance import (
+    EMERGENCY_FALLBACK,
+    UtteranceIntent,
+    build_conversation_turn,
+    invoke_conversation_utterance,
+)
 from app.db import ToolContext, get_store
 from app.errors import NotFoundError
 from app.services.checkpoints import JsonCheckpointStore

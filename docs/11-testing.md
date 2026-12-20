@@ -128,7 +128,7 @@ Marker **`dock_turn_plane`** (default CI; HTTP/SSE only, no LiveKit room).
 | Briefing API | `test_session_briefing_api.py` |
 | Reorg resume (no legacy turn graph) | `test_agent_resume_route.py` |
 
-**Test taxonomy:** HTTP e2e uses `dock_turn_http.post_conversation_turn_stream` (same as the UI). `integration/dock_stream/` exercises the conversation stream SSE. Subsystem tests call `resolve_turn_route` / `route_intent` directly—the same code `dock_graph` uses. See [agents-module-map.md](./agents-module-map.md).
+**Test taxonomy:** HTTP e2e uses `dock_turn_http.post_conversation_turn_stream` (same as the UI). `integration/dock_stream/` exercises the conversation stream SSE. Subsystem tests call `resolve_turn_route` / `route_intent` directly—the same code `turn.graph` uses. See [agents-module-map.md](./agents-module-map.md).
 | Background source gist is acknowledged, then becomes a brief follow-up plus Review/Approve ROOT proposal | `test_dock_turn_source_gist_flow.py`, `test_session_plane_gist_followup.py` |
 | WorkflowAgent metadata | `test_workflow_agent.py` |
 | §12.13 surface | `test_dock_turn_spec_invariants.py` |

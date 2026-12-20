@@ -326,8 +326,8 @@ def revert_turn(*, thread_id: str, turn_id: str, store, project_id: str) -> dict
     Raises:
         ValueError: When ``turn_id`` is not found in the journal.
     """
-    from app.agents.dock.turn_revert import apply_effect_inverse
     from app.agents.jobs import job_runtime
+    from app.agents.turn.revert import apply_effect_inverse
 
     with _checkpoint_lock:
         state = _checkpoint.load(thread_id) or {}

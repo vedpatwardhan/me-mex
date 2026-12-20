@@ -1,6 +1,6 @@
 from unittest.mock import patch
 
-from app.agents.dock.dock_graph import _after_supervisor, invoke_dock_turn_graph
+from app.agents.turn.graph import _after_supervisor, invoke_turn_graph
 from app.llm.schemas import WorkerRoute
 
 
@@ -32,8 +32,8 @@ def test_after_supervisor_stops_at_cap():
     assert _after_supervisor(state) == "materialize_dispatches"
 
 
-@patch("app.agents.dock.dock_graph.resolve_turn_route")
-def test_invoke_dock_turn_graph_multi_pass(mock_route, store, project_scoped):
+@patch("app.agents.turn.graph.resolve_turn_route")
+def test_invoke_turn_graph_multi_pass(mock_route, store, project_scoped):
     project_id = project_scoped.id
     thread_id = "dock-routing-thread-2"
 
@@ -60,7 +60,7 @@ def test_invoke_dock_turn_graph_multi_pass(mock_route, store, project_scoped):
         )
 
     mock_route.side_effect = _route
-    final = invoke_dock_turn_graph(
+    final = invoke_turn_graph(
         text="link genesis",
         context_json={"active_project_id": project_id},
         project_id=project_id,
@@ -71,8 +71,8 @@ def test_invoke_dock_turn_graph_multi_pass(mock_route, store, project_scoped):
     assert mock_route.call_count == 2
 
 
-@patch("app.agents.dock.dock_graph.resolve_turn_route")
-def test_invoke_dock_turn_graph_single_pass(mock_route, store, project_scoped):
+@patch("app.agents.turn.graph.resolve_turn_route")
+def test_invoke_turn_graph_single_pass(mock_route, store, project_scoped):
     project_id = project_scoped.id
     thread_id = "dock-routing-thread"
     mock_route.return_value = (
@@ -80,7 +80,7 @@ def test_invoke_dock_turn_graph_single_pass(mock_route, store, project_scoped):
         "hello",
         False,
     )
-    final = invoke_dock_turn_graph(
+    final = invoke_turn_graph(
         text="hello",
         context_json={"active_project_id": project_id},
         project_id=project_id,

@@ -2,12 +2,12 @@ import pytest
 
 pytestmark = [pytest.mark.llm, pytest.mark.xdist_group(name="llm")]
 
-from app.agents.dock.conversation_utterance import (
+from app.agents.routing.context_preprocessor import graph_candidates_for_supervisor
+from app.agents.routing.turn_dispatch import normalize_link_decision
+from app.agents.turn.conversation_utterance import (
     astream_dock_conversation_reply,
     conversation_prompt_inputs,
 )
-from app.agents.routing.context_preprocessor import graph_candidates_for_supervisor
-from app.agents.routing.turn_dispatch import normalize_link_decision
 from app.agents.workers import route_intent
 from app.config import settings
 from app.models import Node, NodeKind, Project

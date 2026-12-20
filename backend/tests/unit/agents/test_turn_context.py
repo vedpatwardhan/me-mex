@@ -1,4 +1,4 @@
-from app.agents.dock.turn_context import apply_resolved_refs_to_context, build_turn_context
+from app.agents.turn.context import apply_resolved_refs_to_context, build_turn_context
 
 
 def test_build_turn_context_merges_fields(store, project):

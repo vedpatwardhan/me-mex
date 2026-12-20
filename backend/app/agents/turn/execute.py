@@ -1,12 +1,9 @@
-"""Materialize Supervisor plans and enqueue jobs (dock LangGraph execution nodes)."""
+"""Materialize Supervisor plans and enqueue jobs (turn LangGraph execution nodes)."""
 
 from __future__ import annotations
 
 from typing import Any
 
-from app.agents.dock.conversation_utterance import UtteranceIntent
-from app.agents.dock.dock_turn_state import DockTurnState
-from app.agents.dock.turn_journal import append_turn_effect
 from app.agents.jobs import job_runtime
 from app.agents.jobs.job_affinity import (
     JobDispatchPlan,
@@ -20,6 +17,9 @@ from app.agents.routing.source_reference import resolve_source_reference
 from app.agents.routing.supervisor_routing_budget import plan_incomplete
 from app.agents.routing.turn_dispatch import needs_foreground_dispatch, normalize_link_decision
 from app.agents.session.session_plane import record_routing_source
+from app.agents.turn.conversation_utterance import UtteranceIntent
+from app.agents.turn.journal import append_turn_effect
+from app.agents.turn.state import TurnState
 from app.agents.workers import job_control_worker
 from app.db import ToolContext, get_store
 from app.llm.schemas import WorkerRoute
@@ -34,7 +34,7 @@ def _clarify_payload(
     return {"error_code": error_code, "detail": detail or {}, "route": route}
 
 
-def materialize_dispatches_node(state: DockTurnState) -> dict[str, Any]:
+def materialize_dispatches_node(state: TurnState) -> dict[str, Any]:
     """Expand ``dispatch_tasks``; normalize links; run job_control synchronously."""
     store = get_store()
     project_id = state["project_id"]
@@ -401,7 +401,7 @@ def _build_speak_plan(
     }
 
 
-def dispatch_jobs_node(state: DockTurnState) -> dict[str, Any]:
+def dispatch_jobs_node(state: TurnState) -> dict[str, Any]:
     """Enqueue pending and background jobs from ``work_queue``."""
     if state.get("clarify"):
         return state

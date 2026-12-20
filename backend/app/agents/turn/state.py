@@ -37,7 +37,7 @@ class SupervisorPassRecord(TypedDict, total=False):
     unresolved_names: list[str]
 
 
-class DockTurnState(TypedDict, total=False):
+class TurnState(TypedDict, total=False):
     """State for one dock turn on the LangGraph path."""
 
     text: str

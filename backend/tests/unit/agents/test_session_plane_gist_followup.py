@@ -1,5 +1,5 @@
-from app.agents.dock.conversation_utterance import UtteranceIntent
 from app.agents.session import session_plane
+from app.agents.turn.conversation_utterance import UtteranceIntent
 from app.services.checkpoints import JsonCheckpointStore
 
 

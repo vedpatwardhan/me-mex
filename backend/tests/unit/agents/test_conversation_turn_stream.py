@@ -1,5 +1,5 @@
 import pytest
-from app.agents.dock.conversation_utterance import (
+from app.agents.turn.conversation_utterance import (
     UtteranceIntent,
     astream_dock_conversation_reply,
     build_conversation_turn,

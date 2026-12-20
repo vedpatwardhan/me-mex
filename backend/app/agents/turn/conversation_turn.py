@@ -7,9 +7,13 @@ import logging
 from collections.abc import AsyncIterator
 from typing import Any
 
-from app.agents.dock.dock_graph import invoke_dock_turn_graph
-from app.agents.dock.dock_turn_speak import astream_post_graph_reply
-from app.agents.dock.turn_journal import (
+from app.agents.jobs import job_runtime
+from app.agents.session.session_plane import (
+    build_session_briefing,
+    persisted_custom_fields_for_checkpoint,
+)
+from app.agents.turn.graph import invoke_turn_graph
+from app.agents.turn.journal import (
     begin_turn_journal,
     commit_turn_journal,
     is_aborted,
@@ -17,11 +21,7 @@ from app.agents.dock.turn_journal import (
     rollback_pending_turn,
     set_pending_user_text,
 )
-from app.agents.jobs import job_runtime
-from app.agents.session.session_plane import (
-    build_session_briefing,
-    persisted_custom_fields_for_checkpoint,
-)
+from app.agents.turn.speak import astream_post_graph_reply
 from app.config import settings
 from app.db import get_store
 from app.llm.schemas import WorkerRoute
@@ -50,7 +50,7 @@ async def astream_conversation_turn(
     )
     project = get_store().get_project(project_id)
     turn_state = await asyncio.to_thread(
-        invoke_dock_turn_graph,
+        invoke_turn_graph,
         text=text,
         context_json=ctx_json,
         project_id=project_id,
@@ -125,7 +125,7 @@ async def astream_conversation_turn(
         "route": worker_kind,
         "max_tokens_policy": settings.DOCK_STREAM_MAX_TOKENS,
         "turn_id": turn_id,
-        "dock_graph_outcome": turn_state.get("turn_outcome"),
+        "turn_graph_outcome": turn_state.get("turn_outcome"),
     }
     if approval_id:
         details["approval_id"] = approval_id

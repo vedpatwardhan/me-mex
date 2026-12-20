@@ -1,4 +1,4 @@
-from app.agents.dock.conversation_utterance import format_dispatch_interim_reply
+from app.agents.turn.conversation_utterance import format_dispatch_interim_reply
 
 
 def test_dispatch_interim_template_no_reorg_wording():

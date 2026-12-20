@@ -400,7 +400,7 @@ def gist_worker(ctx: ToolContext, text: str, context: dict) -> dict:
             return {"reply": str(exc), "graph_write": False, "error": True}
         turn_id = context.get("turn_id")
         if turn_id:
-            from app.agents.dock.turn_journal import append_turn_effect
+            from app.agents.turn.journal import append_turn_effect
 
             append_turn_effect(
                 ctx.thread_id,
@@ -959,7 +959,7 @@ def link_place_worker(ctx: ToolContext, context: dict) -> dict:
             reorg_tools.remove_edge(ctx, edge_id=str(edge_id))
             turn_id = context.get("turn_id")
             if turn_id:
-                from app.agents.dock.turn_journal import append_turn_effect
+                from app.agents.turn.journal import append_turn_effect
 
                 append_turn_effect(
                     ctx.thread_id,

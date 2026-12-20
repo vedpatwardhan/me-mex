@@ -5,7 +5,11 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from typing import Any
 
-from app.agents.dock.conversation_utterance import (
+from app.agents.routing.supervisor_routing_budget import (
+    plan_incomplete,
+    should_append_supervisor_reply,
+)
+from app.agents.turn.conversation_utterance import (
     UtteranceIntent,
     astream_conversation_utterance,
     astream_dock_conversation_reply,
@@ -14,11 +18,7 @@ from app.agents.dock.conversation_utterance import (
     conversation_prompt_inputs,
     segments_coalesce_compatible,
 )
-from app.agents.dock.utterance_facts import job_status_utterance_facts
-from app.agents.routing.supervisor_routing_budget import (
-    plan_incomplete,
-    should_append_supervisor_reply,
-)
+from app.agents.turn.utterance_facts import job_status_utterance_facts
 from app.llm.schemas import WorkerRoute
 
 

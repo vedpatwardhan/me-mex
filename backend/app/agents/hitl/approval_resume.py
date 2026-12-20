@@ -135,7 +135,7 @@ def resume_approval(
 
 def _scope_approval_reply(introduction: str) -> str:
     """Generate natural acknowledgement after project scope approval."""
-    from app.agents.dock.conversation_utterance import (
+    from app.agents.turn.conversation_utterance import (
         EMERGENCY_FALLBACK,
         SCOPE_APPROVAL_EMERGENCY,
         UtteranceIntent,
@@ -167,7 +167,7 @@ def _approval_reply(
     action: str = "approve",
 ) -> str:
     """Generate natural acknowledgement for a generic graph approval dismiss/approve."""
-    from app.agents.dock.conversation_utterance import (
+    from app.agents.turn.conversation_utterance import (
         EMERGENCY_FALLBACK,
         UtteranceIntent,
         build_conversation_turn,

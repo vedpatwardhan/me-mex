@@ -6,11 +6,11 @@ One-page index for [`backend/app/agents/`](../backend/app/agents/). **Canonical 
 
 ## Package layout (2026-12-20)
 
-Production code lives in subpackages only (`app/agents/<pkg>/`). Import canonical paths (e.g. `app.agents.dock.dock_graph`). There are **no** flat `app/agents/<module>.py` stubs at the package root (removed 2026-12-20 after import codemod).
+Production code lives in subpackages only (`app/agents/<pkg>/`). Import canonical paths (e.g. `app.agents.turn.graph`). There are **no** flat `app/agents/<module>.py` stubs at the package root (removed 2026-12-20 after import codemod).
 
 | Subpackage | Responsibility |
 |------------|----------------|
-| [`dock/`](../backend/app/agents/dock/) | HTTP turn orchestration, LangGraph, journal, conversation utterances, post-graph speak |
+| [`turn/`](../backend/app/agents/turn/) | HTTP turn orchestration, LangGraph (`invoke_turn_graph`), journal, conversation utterances, post-graph speak |
 | [`session/`](../backend/app/agents/session/) | Checkpoint, `build_session_briefing`, session SSE pub/sub |
 | [`jobs/`](../backend/app/agents/jobs/) | Job executor, DAG/affinity, graph commits after workers |
 | [`routing/`](../backend/app/agents/routing/) | Supervisor routing policy, materializer, reference/source resolution |
@@ -21,19 +21,19 @@ Production code lives in subpackages only (`app/agents/<pkg>/`). Import canonica
 
 | API | Primary modules (canonical import) |
 |-----|-------------------------------------|
-| `POST /api/conversation/turn/stream` | `dock.conversation_turn` → `dock.dock_graph` → `dock.dock_turn_execute` → `jobs.job_runtime` / `workers`; tokens via `dock.dock_turn_speak` |
+| `POST /api/conversation/turn/stream` | `turn.conversation_turn` → `turn.graph` → `turn.execute` → `jobs.job_runtime` / `workers`; tokens via `turn.speak` |
 | `POST /api/agent/resume` (reorg) | `hitl.approval_resume` |
-| `POST /api/agent/turn/revert`, `GET /api/agent/turns` | `dock.turn_journal`, `dock.turn_revert` |
+| `POST /api/agent/turn/revert`, `GET /api/agent/turns` | `turn.journal`, `turn.revert` |
 | `GET /api/agent/session/briefing`, session SSE | `session.session_plane`, `session.session_events` |
 | Background workers | `jobs.job_runtime.worker_handler` → `workers.*` |
 
 ```mermaid
 flowchart TB
   routes[routes.py]
-  conv[dock.conversation_turn]
-  graph[dock.dock_graph]
-  exec[dock.dock_turn_execute]
-  speak[dock.dock_turn_speak]
+  conv[turn.conversation_turn]
+  graph[turn.graph]
+  exec[turn.execute]
+  speak[turn.speak]
   routes --> conv
   conv --> graph --> exec
   conv --> speak
@@ -43,18 +43,18 @@ flowchart TB
 
 ## Modules by subpackage
 
-### `agents.dock`
+### `agents.turn`
 
 | Module | On dock path | Role |
 |--------|--------------|------|
 | `conversation_turn.py` | Yes | Turn journal, invoke graph, SSE orchestration |
-| `dock_graph.py` | Yes | LangGraph: scope, context, supervisor, edges |
-| `dock_turn_execute.py` | Yes | Materialize + dispatch graph nodes |
-| `dock_turn_speak.py` | Yes | Post-graph conversation / clarify streaming |
-| `dock_turn_state.py` | Yes | LangGraph `DockTurnState` TypedDict |
-| `turn_context.py` | Yes | `build_turn_context` for graph node |
-| `turn_journal.py` | Yes | Abort, commit, revert ledger |
-| `turn_revert.py` | Yes | Effect inverses for revert |
+| `graph.py` | Yes | LangGraph: `invoke_turn_graph`, scope → dispatch |
+| `execute.py` | Yes | Materialize + dispatch graph nodes |
+| `speak.py` | Yes | Post-graph conversation / clarify streaming |
+| `state.py` | Yes | LangGraph `TurnState` TypedDict |
+| `context.py` | Yes | `build_turn_context` for graph node |
+| `journal.py` | Yes | Abort, commit, revert ledger |
+| `revert.py` | Yes | Effect inverses for revert |
 | `conversation_utterance.py` | Yes | Conversation LLM prompts + stream |
 | `utterance_facts.py` | Yes | Shared job-status facts for speak layer |
 
@@ -117,4 +117,4 @@ flowchart TB
 | Subsystem | Direct `resolve_turn_route` / `route_intent` | `test_live_supervisor_*` |
 | Unit | Single module, mocks/stub LLM | `tests/unit/agents/` |
 
-Subsystem tests are **not** legacy—they call the same functions `dock_graph` uses internally.
+Subsystem tests are **not** legacy—they call the same functions `turn.graph` uses internally.

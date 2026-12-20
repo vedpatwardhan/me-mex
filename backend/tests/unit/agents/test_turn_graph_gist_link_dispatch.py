@@ -2,13 +2,13 @@
 
 from unittest.mock import patch
 
-from app.agents.dock.dock_graph import invoke_dock_turn_graph
+from app.agents.turn.graph import invoke_turn_graph
 from app.llm.schemas import DispatchTask, WorkerRoute
 
 
-@patch("app.agents.dock.dock_turn_execute.job_runtime.dispatch_background_worker")
-@patch("app.agents.dock.dock_turn_execute.job_runtime.create_pending_job")
-@patch("app.agents.dock.dock_graph.resolve_turn_route")
+@patch("app.agents.turn.execute.job_runtime.dispatch_background_worker")
+@patch("app.agents.turn.execute.job_runtime.create_pending_job")
+@patch("app.agents.turn.graph.resolve_turn_route")
 def test_invoke_dock_gist_link_creates_pending_link_sse_path(
     mock_route,
     mock_pending,
@@ -73,7 +73,7 @@ def test_invoke_dock_gist_link_creates_pending_link_sse_path(
     mock_dispatch.side_effect = _dispatch
     mock_pending.side_effect = _pending
 
-    final = invoke_dock_turn_graph(
+    final = invoke_turn_graph(
         text="summary and genesis",
         context_json={
             "active_project_id": project_id,

@@ -1,4 +1,4 @@
-"""LangGraph dock turn: scope → context → resolve → supervisor → materialize → dispatch."""
+"""LangGraph turn: scope → context → resolve → supervisor → materialize → dispatch."""
 
 from __future__ import annotations
 
@@ -8,28 +8,28 @@ from typing import Any, Literal
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, StateGraph
 
-from app.agents.dock.dock_turn_execute import dispatch_jobs_node, materialize_dispatches_node
-from app.agents.dock.dock_turn_state import (
-    DockTurnState,
-    SupervisorPassRecord,
-    max_supervisor_passes,
-)
-from app.agents.dock.turn_context import apply_resolved_refs_to_context, build_turn_context
-from app.agents.dock.turn_journal import append_turn_effect
 from app.agents.routing.graph_reference_resolver import (
     introduction_complete_for_project,
     resolve_graph_references,
 )
 from app.agents.routing.turn_dispatch import resolve_turn_route
 from app.agents.session.session_plane import write_dock_turn_projection
+from app.agents.turn.context import apply_resolved_refs_to_context, build_turn_context
+from app.agents.turn.execute import dispatch_jobs_node, materialize_dispatches_node
+from app.agents.turn.journal import append_turn_effect
+from app.agents.turn.state import (
+    SupervisorPassRecord,
+    TurnState,
+    max_supervisor_passes,
+)
 from app.db import get_store
 from app.llm.schemas import WorkerRoute
 
-_log = logging.getLogger("memex.v2.dock_graph")
-_dock_checkpointer = MemorySaver()
+_log = logging.getLogger("memex.v2.turn_graph")
+_turn_checkpointer = MemorySaver()
 
 
-def p1_scope_gate_node(state: DockTurnState) -> dict[str, Any]:
+def p1_scope_gate_node(state: TurnState) -> dict[str, Any]:
     """Record P1 scope flags before routing."""
     store = get_store()
     intro_ok = introduction_complete_for_project(store, state["project_id"])
@@ -40,7 +40,7 @@ def p1_scope_gate_node(state: DockTurnState) -> dict[str, Any]:
     }
 
 
-def build_turn_context_node(state: DockTurnState) -> dict[str, Any]:
+def build_turn_context_node(state: TurnState) -> dict[str, Any]:
     """Load briefing-backed routing context once per turn."""
     store = get_store()
     routing_context, _briefing = build_turn_context(
@@ -52,7 +52,7 @@ def build_turn_context_node(state: DockTurnState) -> dict[str, Any]:
     return {**state, "routing_context": routing_context}
 
 
-def resolve_references_node(state: DockTurnState) -> dict[str, Any]:
+def resolve_references_node(state: TurnState) -> dict[str, Any]:
     """Deterministic reference resolution (UI, memory, names)."""
     store = get_store()
     routing_context = dict(state.get("routing_context") or {})
@@ -74,7 +74,7 @@ def resolve_references_node(state: DockTurnState) -> dict[str, Any]:
     }
 
 
-def supervisor_route_node(state: DockTurnState) -> dict[str, Any]:
+def supervisor_route_node(state: TurnState) -> dict[str, Any]:
     """One Supervisor routing pass (sync LLM)."""
     store = get_store()
     routing_context = dict(state.get("routing_context") or {})
@@ -116,7 +116,7 @@ def supervisor_route_node(state: DockTurnState) -> dict[str, Any]:
 
 
 def _after_supervisor(
-    state: DockTurnState,
+    state: TurnState,
 ) -> Literal["resolve_references", "materialize_dispatches"]:
     """Conditional edge: second pass only for structured missing refs."""
     decision = WorkerRoute.model_validate(state.get("supervisor_decision") or {})
@@ -131,14 +131,14 @@ def _after_supervisor(
     return "materialize_dispatches"
 
 
-def _after_materialize(state: DockTurnState) -> Literal["dispatch_jobs", "finalize_turn"]:
+def _after_materialize(state: TurnState) -> Literal["dispatch_jobs", "finalize_turn"]:
     """Skip job enqueue when the graph already chose clarify."""
     if state.get("clarify"):
         return "finalize_turn"
     return "dispatch_jobs"
 
 
-def finalize_turn_node(state: DockTurnState) -> dict[str, Any]:
+def finalize_turn_node(state: TurnState) -> dict[str, Any]:
     """Persist turn projection for session checkpoint / debug."""
     updated = dict(state)
     if not updated.get("turn_outcome"):
@@ -147,9 +147,9 @@ def finalize_turn_node(state: DockTurnState) -> dict[str, Any]:
     return updated
 
 
-def build_dock_turn_graph():
+def build_turn_graph():
     """Compile the full dock turn LangGraph (through job dispatch)."""
-    graph = StateGraph(DockTurnState)
+    graph = StateGraph(TurnState)
     graph.add_node("p1_scope_gate", p1_scope_gate_node)
     graph.add_node("build_turn_context", build_turn_context_node)
     graph.add_node("resolve_references", resolve_references_node)
@@ -180,30 +180,30 @@ def build_dock_turn_graph():
     )
     graph.add_edge("dispatch_jobs", "finalize_turn")
     graph.add_edge("finalize_turn", END)
-    return graph.compile(checkpointer=_dock_checkpointer)
+    return graph.compile(checkpointer=_turn_checkpointer)
 
 
-_compiled_dock_turn_graph = None
+_compiled_turn_graph = None
 
 
-def get_compiled_dock_turn_graph():
-    """Lazy singleton for the dock turn LangGraph."""
-    global _compiled_dock_turn_graph
-    if _compiled_dock_turn_graph is None:
-        _compiled_dock_turn_graph = build_dock_turn_graph()
-    return _compiled_dock_turn_graph
+def get_compiled_turn_graph():
+    """Lazy singleton for the turn LangGraph."""
+    global _compiled_turn_graph
+    if _compiled_turn_graph is None:
+        _compiled_turn_graph = build_turn_graph()
+    return _compiled_turn_graph
 
 
-def invoke_dock_turn_graph(
+def invoke_turn_graph(
     *,
     text: str,
     context_json: dict[str, Any],
     project_id: str,
     thread_id: str,
     turn_id: str,
-) -> DockTurnState:
-    """Run the full dock turn graph synchronously (plan + dispatch; no conversation LLM)."""
-    initial: DockTurnState = {
+) -> TurnState:
+    """Run the full turn graph synchronously (plan + dispatch; no conversation LLM)."""
+    initial: TurnState = {
         "text": text,
         "context_json": dict(context_json or {}),
         "project_id": project_id,
@@ -213,9 +213,9 @@ def invoke_dock_turn_graph(
         "supervisor_history": [],
     }
     config = {"configurable": {"thread_id": f"dock-turn:{thread_id}:{turn_id}"}}
-    final = get_compiled_dock_turn_graph().invoke(initial, config=config)
+    final = get_compiled_turn_graph().invoke(initial, config=config)
     _log.info(
-        "dock_turn_complete thread_id=%s passes=%s outcome=%s jobs=%s",
+        "turn_graph_complete thread_id=%s passes=%s outcome=%s jobs=%s",
         thread_id,
         final.get("supervisor_pass"),
         final.get("turn_outcome"),
