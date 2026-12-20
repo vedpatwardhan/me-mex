@@ -12,7 +12,7 @@
 
 6. **Cancel/pause/resume/delete a job** → `worker=job_control`, `intent=job_control`, `dispatch=true`, `job_action` set, **`target_id` = `job_id`** (use `singular_active_jobs` in system prompt when shown).
 
-7. **“Connect it” to a hub** (ROOT in `preferred_link_root_id` or routing memory) → `worker=link`, `intent=link`, `dispatch=true`, `root_id` = that ROOT, `target_ids` = hub id(s), `reply=null`.
+7. **“Connect it” to a hub** (ROOT in `preferred_link_root_id` or `routing_hints`) → `worker=link`, `intent=link`, `dispatch=true`, `root_id` = that ROOT, `target_ids` = hub id(s), `reply=null`.
 
 8. **Several URLs, different work per field** → `multi_action=true`, `reply=null`, one `dispatch_tasks` row per field (`required_dispatch_task_count` in payload when set).
 

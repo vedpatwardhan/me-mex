@@ -189,7 +189,7 @@ def test_live_supervisor_resolves_recent_node_pronoun_for_link(store, project_sc
     routing_context = {
         "custom_fields": {},
         "graph_candidates": graph_candidates_for_supervisor(store, project_scoped.id),
-        "routing_memory": {
+        "routing_hints": {
             "summary": "gist_root ROOT 'The DAWN paper' (id=root_dawn)",
             "focus_root": {
                 "id": "root_dawn",

@@ -11,7 +11,7 @@ from app.agents.routing.context_preprocessor import (
 )
 from app.agents.routing.routing_payload import needs_full_graph_candidates
 from app.agents.session.session_plane import (
-    build_routing_memory,
+    build_routing_hints,
     build_session_briefing,
     merge_persisted_custom_fields,
 )
@@ -54,8 +54,8 @@ def build_turn_context(
         "custom_fields": merged_fields,
         # High-degree nodes for reorg routing hints (structure only, not utterance matching).
         "reorg_hub_candidates": crowded_hubs_for_supervisor(store, project_id),
-        # Bounded checkpoint memory: recent transcript, graph writes, current_source, focus_root.
-        "routing_memory": build_routing_memory(thread_id),
+        # Bounded checkpoint hints: recent transcript, graph writes, current_source, focus_root.
+        "routing_hints": build_routing_hints(thread_id),
         # Job/approval facts for Supervisor JSON — not the whole briefing (token discipline).
         "session_state": {
             "active_jobs": [

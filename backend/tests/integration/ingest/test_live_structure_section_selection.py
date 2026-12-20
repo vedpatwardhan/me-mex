@@ -35,7 +35,7 @@ def test_live_structure_selection_materializes_gist_body(store, project):
     )
     content_hash = "live-structure-fixture"
     session_context = build_structure_session_context(
-        {"routing_memory": {"summary": "", "recent_turns": []}, "session_state": {}},
+        {"routing_hints": {"summary": "", "recent_turns": []}, "session_state": {}},
         current_utterance=(
             "Give me a short gist of abstract and introduction only; "
             "do not include the References section."

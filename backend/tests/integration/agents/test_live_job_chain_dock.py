@@ -173,7 +173,7 @@ def test_live_second_turn_reminder_while_gist_running_creates_pending_link(clien
             text=SECOND_TURN_TEXT,
             thread_id=thread_id,
             project_id=project_scoped.id,
-            routing_memory={
+            routing_hints={
                 "current_source": {
                     "worker": "gist",
                     "source_url": PAPER,

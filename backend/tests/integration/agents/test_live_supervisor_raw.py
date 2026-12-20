@@ -25,7 +25,7 @@ def _supervisor_decision(
     project_id: str,
     thread_id: str = "live-raw-supervisor",
     session_state: dict | None = None,
-    routing_memory: dict | None = None,
+    routing_hints: dict | None = None,
 ) -> dict:
     _skip_unless_live()
     graph_candidates = graph_candidates_for_supervisor(store, project_id, limit=80)
@@ -38,7 +38,7 @@ def _supervisor_decision(
             "recent_jobs": [],
             "pending_approval_count": 0,
         },
-        "routing_memory": routing_memory or {},
+        "routing_hints": routing_hints or {},
         "project_scope_status": "committed",
     }
     decision, _, _ = resolve_turn_route(
@@ -136,7 +136,7 @@ def test_live_supervisor_raw_gist_genesis_while_other_paper_jobs_open(store, pro
         "recent_jobs": [],
         "pending_approval_count": 0,
     }
-    routing_memory = {
+    routing_hints = {
         "focus_root": {
             "id": dawn_id,
             "title": "DAWN",
@@ -157,7 +157,7 @@ def test_live_supervisor_raw_gist_genesis_while_other_paper_jobs_open(store, pro
         store=store,
         project_id=project_scoped.id,
         session_state=session_state,
-        routing_memory=routing_memory,
+        routing_hints=routing_hints,
     )
     _assert_gist_genesis_chain(
         raw,

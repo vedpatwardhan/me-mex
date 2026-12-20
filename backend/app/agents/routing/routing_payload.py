@@ -40,18 +40,18 @@ def slim_routing_context(context: dict[str, Any]) -> dict[str, Any]:
         "pending_approval_count": session.get("pending_approval_count") or 0,
         "completed_worker_results": session.get("completed_worker_results") or [],
     }
-    memory = context.get("routing_memory") or {}
-    slim_memory = {
-        "summary": (memory.get("summary") or "")[:800],
-        "recent_turns": (memory.get("recent_turns") or [])[-settings.ROUTING_MEMORY_RECENT_TURNS :],
-        "focus_root": memory.get("focus_root"),
-        "current_source": memory.get("current_source"),
+    hints = context.get("routing_hints") or {}
+    slim_hints = {
+        "summary": (hints.get("summary") or "")[:800],
+        "recent_turns": (hints.get("recent_turns") or [])[-settings.ROUTING_MEMORY_RECENT_TURNS :],
+        "focus_root": hints.get("focus_root"),
+        "current_source": hints.get("current_source"),
     }
     return {
         "custom_fields": context.get("custom_fields") or {},
         "selected_node_ids": context.get("selected_node_ids") or [],
         "graph_candidates": context.get("graph_candidates") or [],
-        "routing_memory": slim_memory,
+        "routing_hints": slim_hints,
         "session_state": slim_session,
         "project_scope_status": context.get("project_scope_status"),
         "scope_approval_pending": context.get("scope_approval_pending"),
@@ -74,16 +74,16 @@ def build_structure_session_context(
         worker_context: Worker or supervisor context with optional memory/session.
         current_utterance: User text for this ingest pass.
         project_id: Project for briefing scope snippet.
-        thread_id: Thread for routing memory when not embedded in context.
+        thread_id: Thread for routing hints when not embedded in context.
 
     Returns:
         Compact dict with utterance, memory, jobs, and scope snippet.
     """
-    from app.agents.session.session_plane import build_routing_memory, build_session_briefing
+    from app.agents.session.session_plane import build_routing_hints, build_session_briefing
 
-    memory = worker_context.get("routing_memory")
-    if not memory:
-        memory = build_routing_memory(thread_id)
+    hints = worker_context.get("routing_hints")
+    if not hints:
+        hints = build_routing_hints(thread_id)
 
     session = worker_context.get("session_state") or {}
     slim_session = {
@@ -93,17 +93,17 @@ def build_structure_session_context(
         "pending_approval_count": session.get("pending_approval_count") or 0,
         "completed_worker_results": session.get("completed_worker_results") or [],
     }
-    slim_memory = {
-        "summary": (memory.get("summary") or "")[:800],
-        "recent_turns": (memory.get("recent_turns") or [])[-settings.ROUTING_MEMORY_RECENT_TURNS :],
-        "focus_root": memory.get("focus_root"),
-        "current_source": memory.get("current_source"),
+    slim_hints = {
+        "summary": (hints.get("summary") or "")[:800],
+        "recent_turns": (hints.get("recent_turns") or [])[-settings.ROUTING_MEMORY_RECENT_TURNS :],
+        "focus_root": hints.get("focus_root"),
+        "current_source": hints.get("current_source"),
     }
     briefing = build_session_briefing(project_id=project_id, thread_id=thread_id)
     scope_snippet = (briefing.get("project_scope_snippet") or "")[:1200]
     return {
         "current_utterance": (current_utterance or "")[:2000],
-        "routing_memory": slim_memory,
+        "routing_hints": slim_hints,
         "session_state": slim_session,
         "project_scope_snippet": scope_snippet,
         "purpose_hint": worker_context.get("supervisor_decision", {}).get("intent"),

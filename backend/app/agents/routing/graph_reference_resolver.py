@@ -91,7 +91,7 @@ def resolve_graph_references(
     thread_id: str = "",
     turn_id: str = "",
 ) -> ResolvedRefs:
-    """Resolve UI selection, routing memory, symbols, and explicit names.
+    """Resolve UI selection, routing hints, symbols, and explicit names.
 
     Args:
         store: Graph store.
@@ -103,8 +103,8 @@ def resolve_graph_references(
         ``ResolvedRefs`` with merged node ids and any still-unresolved names.
     """
     out = empty_resolved_refs()
-    memory = dict(routing_context.get("routing_memory") or {})
-    out["routing_memory"] = memory
+    hints = dict(routing_context.get("routing_hints") or {})
+    out["routing_hints"] = hints
 
     ui = [str(x) for x in (routing_context.get("selected_node_ids") or []) if x]
     out["ui_selected"] = ui

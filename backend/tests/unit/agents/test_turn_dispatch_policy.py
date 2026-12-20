@@ -47,7 +47,7 @@ def test_link_normalization_keeps_supervisor_root_and_removes_reversed_root_targ
             {"id": "current-root", "title": "Current paper", "node_kind": "ROOT"},
             {"id": "genesis", "title": "Genesis", "node_kind": "CONCEPT_M"},
         ],
-        "routing_memory": {
+        "routing_hints": {
             "current_source": {"worker": "gist", "root_id": "current-root"},
         },
     }
@@ -74,7 +74,7 @@ def test_link_normalization_clarifies_when_multiple_roots_have_no_current_source
             {"id": "root-b", "title": "Paper B", "node_kind": "ROOT"},
             {"id": "genesis", "title": "Genesis", "node_kind": "CONCEPT_M"},
         ],
-        "routing_memory": {},
+        "routing_hints": {},
     }
 
     resolved = normalize_link_decision(decision, context)
@@ -99,7 +99,7 @@ def test_link_does_not_fall_back_to_an_older_root_for_unrooted_current_source():
             {"id": "older-root", "title": "Older paper", "node_kind": "ROOT"},
             {"id": "genesis", "title": "Genesis", "node_kind": "CONCEPT_M"},
         ],
-        "routing_memory": {
+        "routing_hints": {
             "focus_root": {"id": "older-root", "title": "Older paper", "node_kind": "ROOT"},
             "current_source": {
                 "worker": "intradoc",
@@ -138,7 +138,7 @@ def test_link_defers_root_resolution_when_blocked_after_running_gist():
         "graph_candidates": [
             {"id": "genesis_global", "title": "Genesis", "node_kind": "CONCEPT_M"},
         ],
-        "routing_memory": {
+        "routing_hints": {
             "current_source": {
                 "worker": "gist",
                 "source_url": "https://arxiv.org/pdf/2610.38568",
@@ -177,7 +177,7 @@ def test_link_explicit_dawn_while_other_gist_unrooted_current_source():
                 "node_kind": "ROOT",
             },
         ],
-        "routing_memory": {
+        "routing_hints": {
             "focus_root": {
                 "id": "root_dawn",
                 "title": "The DAWN of World-Action Interactive Models",
@@ -222,7 +222,7 @@ def test_link_utterance_title_match_single_root():
                 "node_kind": "ROOT",
             },
         ],
-        "routing_memory": {
+        "routing_hints": {
             "current_source": {
                 "worker": "gist",
                 "source_url": "https://arxiv.org/pdf/2610.20951",

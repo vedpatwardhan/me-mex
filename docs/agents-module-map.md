@@ -78,7 +78,7 @@ flowchart TB
 
 | Module | On dock path | Role |
 |--------|--------------|------|
-| `session_plane.py` | Yes | Checkpoint, briefing, transcript, routing memory |
+| `session_plane.py` | Yes | Checkpoint, briefing, transcript, routing hints |
 | `session_events.py` | Yes | SSE pub/sub for job updates |
 | `briefing.py` | Yes | `SessionBriefing` TypedDicts (import-cycle hygiene) |
 

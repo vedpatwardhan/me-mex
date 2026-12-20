@@ -57,7 +57,7 @@ def test_committed_scope_prompt_disambiguates_acknowledgement_from_revision():
     prompt = load_prompt("worker_route_core", project_scope="x")
     assert "Acknowledging that scope is complete" in prompt
     assert "what comes next" in prompt
-    assert "context.routing_memory.recent_turns" in prompt
+    assert "context.routing_hints.recent_turns" in prompt
     assert "never put the source ROOT only in `target_ids`" in prompt
     assert "Chained work overrides single-worker gist" in prompt
     assert "Busy thread" in prompt

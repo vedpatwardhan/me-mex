@@ -86,7 +86,7 @@ def _link_clarification_message(
 
     Args:
         candidates: Graph candidates keyed by node id.
-        current_source: Routing memory ``current_source`` (may lack a ROOT).
+        current_source: ``routing_hints.current_source`` (may lack a ROOT).
         utterance_roots: ROOT ids that matched the utterance (may be empty).
 
     Returns:
@@ -207,8 +207,8 @@ def normalize_link_decision(
         if node.get("id")
     }
     fields = context.get("custom_fields") or {}
-    memory = context.get("routing_memory") or {}
-    current_source = memory.get("current_source") or {}
+    hints = context.get("routing_hints") or {}
+    current_source = hints.get("current_source") or {}
     selected_ids = [str(node_id) for node_id in (context.get("selected_node_ids") or [])]
 
     root_id = _resolve_link_root_id(

@@ -201,8 +201,8 @@ def persisted_url_fields_for_checkpoint(fields: dict[str, Any] | None) -> dict[s
     return persisted_custom_fields_for_checkpoint(fields)
 
 
-def build_routing_memory(thread_id: str) -> dict[str, Any]:
-    """Return bounded recent dialogue and graph facts for Supervisor coreference."""
+def build_routing_hints(thread_id: str) -> dict[str, Any]:
+    """Bounded session snapshot for routing (turns, graph touches, current source)—not NL memory."""
     with _checkpoint_lock:
         state = _checkpoint_for(thread_id)
     turns = [

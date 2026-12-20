@@ -36,7 +36,7 @@ def test_session_resolved_refs_persist_within_transcript_window(
     resolve_graph_references(
         store=store,
         project_id=project.id,
-        routing_context={"routing_memory": {}, "custom_fields": {}},
+        routing_context={"routing_hints": {}, "custom_fields": {}},
         extra_names=["UniquePaperTitleXYZ"],
         thread_id=thread_id,
         turn_id=turn_a,
@@ -50,7 +50,7 @@ def test_session_resolved_refs_persist_within_transcript_window(
     refs = resolve_graph_references(
         store=store,
         project_id=project.id,
-        routing_context={"routing_memory": {}, "custom_fields": {}},
+        routing_context={"routing_hints": {}, "custom_fields": {}},
         extra_names=[],
         thread_id=thread_id,
         turn_id=turn_b,
@@ -86,7 +86,7 @@ def test_session_resolved_refs_merge_across_turns_in_window(
     resolve_graph_references(
         store=store,
         project_id=project.id,
-        routing_context={"routing_memory": {}, "custom_fields": {}},
+        routing_context={"routing_hints": {}, "custom_fields": {}},
         extra_names=["PaperAlphaSession"],
         thread_id=thread_id,
         turn_id=turn_a,
@@ -101,7 +101,7 @@ def test_session_resolved_refs_merge_across_turns_in_window(
     refs = resolve_graph_references(
         store=store,
         project_id=project.id,
-        routing_context={"routing_memory": {}, "custom_fields": {}},
+        routing_context={"routing_hints": {}, "custom_fields": {}},
         extra_names=[],
         thread_id=thread_id,
         turn_id=turn_b,

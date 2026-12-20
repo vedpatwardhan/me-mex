@@ -15,8 +15,8 @@ def test_build_turn_context_merges_fields(store, project):
 
 
 def test_apply_resolved_refs_merges_selected(store, project):
-    base = {"selected_node_ids": ["a"], "routing_memory": {}}
-    refs = {"node_ids": ["b"], "by_name": {"Hub": "b"}, "ui_selected": [], "routing_memory": {}}
+    base = {"selected_node_ids": ["a"], "routing_hints": {}}
+    refs = {"node_ids": ["b"], "by_name": {"Hub": "b"}, "ui_selected": [], "routing_hints": {}}
     merged = apply_resolved_refs_to_context(base, refs, store=store, project_id=project.id)
     assert merged["selected_node_ids"] == ["a", "b"]
     assert merged["resolved_name_rows"][0]["node_id"] == "b"
@@ -42,7 +42,7 @@ def test_apply_resolved_refs_backfills_graph_candidates(store, project):
         "node_ids": [root.id],
         "by_name": {},
         "ui_selected": [],
-        "routing_memory": {},
+        "routing_hints": {},
     }
     merged = apply_resolved_refs_to_context(
         base,

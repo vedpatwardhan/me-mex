@@ -35,7 +35,7 @@ def test_resolve_ui_selected_and_session_ledger(store, project, tmpdir_checkpoin
         project_id=project.id,
         routing_context={
             "selected_node_ids": [child.id],
-            "routing_memory": {},
+            "routing_hints": {},
             "custom_fields": {},
         },
         thread_id=thread_id,
@@ -60,7 +60,7 @@ def test_resolve_name_keyword_single_hit(store, project):
     refs = resolve_graph_references(
         store=store,
         project_id=project.id,
-        routing_context={"routing_memory": {}, "custom_fields": {}},
+        routing_context={"routing_hints": {}, "custom_fields": {}},
         extra_names=["UniquePaperTitleXYZ"],
     )
     assert refs["by_name"]["UniquePaperTitleXYZ"] == paper.id

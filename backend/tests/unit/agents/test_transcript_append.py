@@ -13,7 +13,7 @@ def test_transcript_append(tmpdir_checkpoint, monkeypatch):
 
 
 @pytest.mark.dock_turn_plane
-def test_routing_memory_is_bounded_and_includes_committed_graph_nodes(
+def test_routing_hints_is_bounded_and_includes_committed_graph_nodes(
     store, project, tmpdir_checkpoint, monkeypatch
 ):
     monkeypatch.setattr(session_plane, "_checkpoint", JsonCheckpointStore(str(tmpdir_checkpoint)))
@@ -50,11 +50,11 @@ def test_routing_memory_is_bounded_and_includes_committed_graph_nodes(
         result={"result": {"root_id": root.id}},
     )
 
-    memory = session_plane.build_routing_memory(thread_id)
+    hints = session_plane.build_routing_hints(thread_id)
 
-    assert len(memory["recent_turns"]) == 6
-    assert all(len(turn["text"]) <= 500 for turn in memory["recent_turns"])
-    assert memory["recent_graph_changes"] == [
+    assert len(hints["recent_turns"]) == 6
+    assert all(len(turn["text"]) <= 500 for turn in hints["recent_turns"])
+    assert hints["recent_graph_changes"] == [
         {
             "operation": "gist_root",
             "nodes": [
@@ -67,6 +67,6 @@ def test_routing_memory_is_bounded_and_includes_committed_graph_nodes(
             ],
         }
     ]
-    assert "The DAWN paper" in memory["summary"]
-    assert memory["current_source"]["root_id"] == root.id
-    assert memory["focus_root"]["id"] == root.id
+    assert "The DAWN paper" in hints["summary"]
+    assert hints["current_source"]["root_id"] == root.id
+    assert hints["focus_root"]["id"] == root.id

@@ -26,7 +26,7 @@ def supervisor_human_payload(
         Dict suitable as the human side of the Supervisor chat payload.
     """
     session = routing_context.get("session_state") or {}
-    memory = routing_context.get("routing_memory") or {}
+    hints = routing_context.get("routing_hints") or {}
 
     def _jobs(bucket: str, limit: int = 10) -> list[dict[str, str]]:
         """Extract compact job rows from a session_state bucket.
@@ -66,9 +66,9 @@ def supervisor_human_payload(
             "pending_jobs": _jobs("pending_jobs"),
             "pending_approval_count": session.get("pending_approval_count") or 0,
         },
-        "routing_memory": {
-            "focus_root": memory.get("focus_root"),
-            "current_source": memory.get("current_source"),
-            "recent_turns": (memory.get("recent_turns") or [])[-4:],
+        "routing_hints": {
+            "focus_root": hints.get("focus_root"),
+            "current_source": hints.get("current_source"),
+            "recent_turns": (hints.get("recent_turns") or [])[-4:],
         },
     }

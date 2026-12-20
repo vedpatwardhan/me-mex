@@ -111,7 +111,7 @@ def begin_turn_journal(thread_id: str, turn_id: str) -> dict[str, Any]:
     This is a per-turn ledger for abort, commit, revert, and effect recording—not
     rolling conversation history. Prior dialogue lives in checkpoint ``transcript``
     (see ``session_plane.append_transcript_turn``); Supervisor short context is
-    ``build_routing_memory``.
+    ``build_routing_hints``.
 
     Initializes ``baseline`` (routing snapshot before this turn), empty
     ``effects``, and placeholders for this turn's user/assistant text.

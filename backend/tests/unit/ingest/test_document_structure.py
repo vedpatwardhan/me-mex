@@ -165,7 +165,7 @@ def test_build_structure_payload_includes_session_context():
     body = "word " * 2000
     text = f"# Title\n\n## Section\n\n{body}"
     candidates = build_section_candidates(text)
-    session_context = {"current_utterance": "summarize", "routing_memory": {"summary": "x"}}
+    session_context = {"current_utterance": "summarize", "routing_hints": {"summary": "x"}}
     payload = build_structure_payload(
         text,
         "abc123",
@@ -247,11 +247,11 @@ def test_resolve_document_structure_rejects_gist_over_max_sections():
 
 def test_build_structure_session_context_non_empty(store, project):
     ctx = build_structure_session_context(
-        {"session_state": {"active_jobs": []}, "routing_memory": {"summary": "hi"}},
+        {"session_state": {"active_jobs": []}, "routing_hints": {"summary": "hi"}},
         current_utterance="read methods",
         project_id=project.id,
         thread_id="structure-ctx-thread",
     )
     assert ctx["current_utterance"] == "read methods"
-    assert ctx["routing_memory"]["summary"] == "hi"
+    assert ctx["routing_hints"]["summary"] == "hi"
     assert "project_scope_snippet" in ctx

@@ -133,7 +133,7 @@ class Settings:
     RETRIEVAL_TRAVERSAL_TOP_K: int = int(os.getenv("RETRIEVAL_TRAVERSAL_TOP_K", "3"))
     DEGREE_THRESHOLD: int = int(os.getenv("DEGREE_THRESHOLD", "7"))
 
-    # Session checkpoint / turn plane (transcript, ref_bindings, routing memory, Supervisor graph menu)
+    # Session checkpoint / turn plane (transcript, ref_bindings, routing hints bounds, Supervisor menu)
     TRANSCRIPT_MAX_TURNS: int = _env_int("TRANSCRIPT_MAX_TURNS", 50, minimum=1)
     TRANSCRIPT_TURN_MAX_CHARS: int = _env_int("TRANSCRIPT_TURN_MAX_CHARS", 2000, minimum=256)
     TURN_JOURNAL_MAX_ENTRIES: int = _env_int("TURN_JOURNAL_MAX_ENTRIES", 50, minimum=1)

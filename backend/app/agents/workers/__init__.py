@@ -308,7 +308,7 @@ def route_intent(text: str, context: dict, project: Any) -> WorkerRoute:
 
     Args:
         text: User message after any custom-field augmentation.
-        context: Turn context (custom_fields, routing_memory, graph_candidates, etc.).
+        context: Turn context (custom_fields, routing_hints, graph_candidates, etc.).
         project: Active project row (introduction / scope).
 
     Returns:
