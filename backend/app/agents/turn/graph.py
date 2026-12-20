@@ -1,4 +1,4 @@
-"""LangGraph turn: scope → context → resolve → supervisor → materialize → dispatch."""
+"""LangGraph turn: project scope → context → resolve → supervisor → materialize → dispatch."""
 
 from __future__ import annotations
 
@@ -29,8 +29,8 @@ _log = logging.getLogger("memex.v2.turn_graph")
 _turn_checkpointer = MemorySaver()
 
 
-def p1_scope_gate_node(state: TurnState) -> dict[str, Any]:
-    """Record P1 scope flags before routing."""
+def project_scope_gate_node(state: TurnState) -> dict[str, Any]:
+    """Record project-scope readiness before routing (introduction text set)."""
     store = get_store()
     intro_ok = introduction_complete_for_project(store, state["project_id"])
     return {
@@ -151,8 +151,8 @@ def build_turn_graph():
     """Wire and compile the turn LangGraph (planning through optional job enqueue)."""
     graph = StateGraph(TurnState)
 
-    # P1: deterministic scope flags (introduction complete?) before any LLM or briefing work.
-    graph.add_node("p1_scope_gate", p1_scope_gate_node)
+    # Project scope: introduction text present? (no research writes until scope is saved.)
+    graph.add_node("project_scope_gate", project_scope_gate_node)
     # One session briefing + routing_context blob per turn; kept separate from Supervisor so
     # resolve/supervisor nodes can re-run without re-fetching briefing on multi-pass.
     graph.add_node("build_turn_context", build_turn_context_node)
@@ -169,8 +169,8 @@ def build_turn_graph():
     graph.add_node("finalize_turn", finalize_turn_node)
 
     # Linear preamble: scope → context → first resolution → first supervisor pass.
-    graph.set_entry_point("p1_scope_gate")
-    graph.add_edge("p1_scope_gate", "build_turn_context")
+    graph.set_entry_point("project_scope_gate")
+    graph.add_edge("project_scope_gate", "build_turn_context")
     graph.add_edge("build_turn_context", "resolve_references")
     graph.add_edge("resolve_references", "supervisor_route")
     # Multi-pass cap (MAX_SUPERVISOR_PASSES, default 2): only loop resolve→supervisor when

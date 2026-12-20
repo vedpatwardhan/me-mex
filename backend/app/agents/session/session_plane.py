@@ -545,37 +545,39 @@ def observer_ingest_job(
         )
 
 
-def build_session_briefing(
-    *,
-    project_id: str,
-    thread_id: str,
-    include_worker_result: bool = False,
-) -> SessionBriefing:
-    """Assemble dock/Supervisor briefing: scope phase, jobs, approvals, and recent results."""
-    store = get_store()
-    project = store.get_project(project_id)
-    ctx = ToolContext(project_id=project_id, thread_id=thread_id, store=store)
+def _reorg_pending_approval_state(ctx: ToolContext) -> tuple[int, set[str]]:
+    """Dock reorg HITL count and ids (scope approvals are tracked separately)."""
     approvals = dock_tools.list_pending_approvals(ctx)
     reorg_items = [
         item for item in (approvals.get("items") or []) if item.get("approval_type") == "reorg"
     ]
     pending_count = len(reorg_items)
     pending_approval_ids = {str(item.get("id")) for item in reorg_items if item.get("id")}
+    return pending_count, pending_approval_ids
 
+
+def _merged_thread_jobs(
+    thread_id: str,
+    pending_approval_ids: set[str],
+) -> tuple[dict[str, dict[str, Any]], dict[str, Any]]:
+    """Merge checkpoint job ledger with runtime jobs (runtime wins on duplicate ids)."""
     job_runtime.reconcile_pending_approvals(thread_id, pending_approval_ids)
     runtime_jobs = job_runtime.list_jobs(thread_id)
     ckpt = _checkpoint_for(thread_id)
-    ckpt_jobs = ckpt.get("jobs") or []
     merged: dict[str, dict[str, Any]] = {}
-    for j in ckpt_jobs + runtime_jobs:
+    for j in (ckpt.get("jobs") or []) + runtime_jobs:
         jid = j.get("job_id")
         if jid:
             merged[jid] = dict(j)
-    pending_jobs_list: list[dict[str, Any]] = []
+    return merged, ckpt
+
+
+def _briefing_pending_jobs(merged: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
     for job in merged.values():
         if job.get("status") != "pending":
             continue
-        pending_jobs_list.append(
+        rows.append(
             {
                 "job_id": str(job.get("job_id") or ""),
                 "worker": str(job.get("worker") or job.get("kind") or ""),
@@ -584,7 +586,14 @@ def build_session_briefing(
                 "edit_revision": int(job.get("edit_revision") or 0),
             }
         )
-    open_jobs = [
+    return rows
+
+
+def _briefing_open_jobs(
+    merged: dict[str, dict[str, Any]],
+    pending_approval_ids: set[str],
+) -> list[dict[str, Any]]:
+    return [
         job
         for job in merged.values()
         if job.get("status") in {"running", "paused", "awaiting_approval"}
@@ -593,10 +602,10 @@ def build_session_briefing(
             or (job.get("approval_id") or job.get("recommendation_id")) in pending_approval_ids
         )
     ]
-    active_job_affinity = sorted(
-        {str(job.get("affinity_key")) for job in open_jobs if job.get("affinity_key")}
-    )
-    active_jobs = [
+
+
+def _briefing_active_jobs(open_jobs: list[dict[str, Any]]) -> list[dict[str, str]]:
+    return [
         {
             key: str(job.get(key) or "")
             for key in ("job_id", "worker", "status", "label")
@@ -604,7 +613,12 @@ def build_session_briefing(
         }
         for job in open_jobs
     ][:5]
-    completed_worker_results: list[dict[str, str]] = []
+
+
+def _briefing_completed_worker_results(
+    merged: dict[str, dict[str, Any]],
+) -> list[dict[str, str]]:
+    completed: list[dict[str, str]] = []
     for job in reversed(list(merged.values())):
         if job.get("status") not in {"done", "awaiting_approval"}:
             continue
@@ -612,7 +626,7 @@ def build_session_briefing(
         result = str(output.get("source_summary") or output.get("summary") or "").strip()
         if not result:
             continue
-        completed_worker_results.append(
+        completed.append(
             {
                 "job_id": str(job.get("job_id") or ""),
                 "worker": str(job.get("worker") or job.get("kind") or ""),
@@ -623,16 +637,17 @@ def build_session_briefing(
                 "result": result[:800],
             }
         )
-        if len(completed_worker_results) == 2:
+        if len(completed) == 2:
             break
+    return list(reversed(completed))
 
-    scope = (project.introduction or "")[:500]
-    complete = project_scope_complete(project.introduction)
-    show_worker_snippet = include_worker_result or complete
-    worker_snippet = ""
-    if show_worker_snippet:
-        worker_snippet = str(ckpt.get("last_worker_result_snippet") or "")[:400]
 
+def _briefing_recent_jobs(
+    thread_id: str,
+    *,
+    scope_complete: bool,
+    pending_reorg_count: int,
+) -> list[dict[str, str]]:
     history_rows = list(reversed(list_job_history(thread_id)))[:15]
     recent_jobs: list[dict[str, str]] = []
     for row in history_rows:
@@ -650,27 +665,54 @@ def build_session_briefing(
             if row.get(key) is not None
         }
         if (
-            complete
+            scope_complete
             and item.get("worker") == "project_scope"
             and item.get("status") == "awaiting_approval"
-            and pending_count == 0
+            and pending_reorg_count == 0
         ):
             item["status"] = "done"
             item["output_summary"] = item.get("output_summary") or "Project scope approved."
         recent_jobs.append(item)
+    return recent_jobs
+
+
+def build_session_briefing(
+    *,
+    project_id: str,
+    thread_id: str,
+    include_worker_result: bool = False,
+) -> SessionBriefing:
+    """Assemble dock/Supervisor briefing: scope phase, jobs, approvals, and recent results."""
+    store = get_store()
+    project = store.get_project(project_id)
+    ctx = ToolContext(project_id=project_id, thread_id=thread_id, store=store)
+    pending_count, pending_approval_ids = _reorg_pending_approval_state(ctx)
+    merged, ckpt = _merged_thread_jobs(thread_id, pending_approval_ids)
+    open_jobs = _briefing_open_jobs(merged, pending_approval_ids)
+    scope = (project.introduction or "")[:500]
+    complete = project_scope_complete(project.introduction)
+    worker_snippet = ""
+    if include_worker_result or complete:
+        worker_snippet = str(ckpt.get("last_worker_result_snippet") or "")[:400]
 
     briefing: SessionBriefing = {
         "project_scope_snippet": scope,
         "scope_complete": complete,
         "dock_phase": "research" if complete else "p1_scope_onboarding",
-        "active_jobs": active_jobs,
-        "pending_jobs": pending_jobs_list[:10],
-        "recent_jobs": recent_jobs,
-        "active_job_affinity": active_job_affinity[-3:],
+        "active_jobs": _briefing_active_jobs(open_jobs),
+        "pending_jobs": _briefing_pending_jobs(merged)[:10],
+        "recent_jobs": _briefing_recent_jobs(
+            thread_id,
+            scope_complete=complete,
+            pending_reorg_count=pending_count,
+        ),
+        "active_job_affinity": sorted(
+            {str(job.get("affinity_key")) for job in open_jobs if job.get("affinity_key")}
+        )[-3:],
         "last_route": str(ckpt.get("last_route") or ""),
         "pending_approval_count": pending_count,
         "scope_committed": complete,
-        "completed_worker_results": list(reversed(completed_worker_results)),
+        "completed_worker_results": _briefing_completed_worker_results(merged),
         "worker_result_snippet": worker_snippet,
         "recommendation_cards": list(ckpt.get("recommendation_cards") or []),
         "proactive_script": str(ckpt.get("proactive_script") or ""),
