@@ -95,7 +95,7 @@ def _conversation_openai_messages(inp: dict[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
-def _p1_onboarding_turn(inp: dict[str, Any]) -> bool:
+def _scope_onboarding_turn(inp: dict[str, Any]) -> bool:
     """Detect P1 scope-onboarding turns that must end with a clarifying question."""
     blob = str(inp.get("text") or "")
     if "utterance_context" in blob:
@@ -103,7 +103,7 @@ def _p1_onboarding_turn(inp: dict[str, Any]) -> bool:
     return '"scope_complete": false' in blob or '"scope_complete": false' in blob.replace(" ", "")
 
 
-def _ensure_p1_question_suffix(reply: str) -> str:
+def _ensure_scope_onboarding_question_suffix(reply: str) -> str:
     """Append a default onboarding question when the model omitted a question mark."""
     text = (reply or "").strip()
     if not text or "?" in text:
@@ -118,8 +118,8 @@ async def astream_dock_conversation_reply(inp: dict[str, Any]) -> AsyncIterator[
         reply = chains.conversation.invoke(inp)
         if not isinstance(reply, str):
             reply = str(reply)
-        if _p1_onboarding_turn(inp):
-            reply = _ensure_p1_question_suffix(reply)
+        if _scope_onboarding_turn(inp):
+            reply = _ensure_scope_onboarding_question_suffix(reply)
         step = max(1, min(32, len(reply) // 4 or 1))
         for i in range(0, len(reply), step):
             yield reply[i : i + step]
@@ -137,7 +137,7 @@ async def astream_dock_conversation_reply(inp: dict[str, Any]) -> AsyncIterator[
             continue
         pieces.append(piece)
         yield piece
-    if _p1_onboarding_turn(inp):
+    if _scope_onboarding_turn(inp):
         reply = "".join(pieces)
         if reply and "?" not in reply:
             suffix = " What would you like to explore first?"

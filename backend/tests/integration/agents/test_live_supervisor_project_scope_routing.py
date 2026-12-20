@@ -23,7 +23,7 @@ def _skip_unless_live():
 
 def _route(utterance: str, *, introduction: str) -> dict:
     _skip_unless_live()
-    project = Project(_id="live-p1-route", name="n", introduction=introduction)
+    project = Project(_id="live-scope-route", name="n", introduction=introduction)
     context = {
         "custom_fields": {},
         "session_state": {

@@ -89,8 +89,8 @@ def apply_resolved_refs_to_context(
     routing_context: dict[str, Any],
     resolved_refs: dict[str, Any],
     *,
-    store: Store | None = None,
-    project_id: str = "",
+    store: Store,
+    project_id: str,
 ) -> dict[str, Any]:
     """Merge ``resolved_refs`` into routing_context for Supervisor and workers."""
     ctx = dict(routing_context)
@@ -107,11 +107,10 @@ def apply_resolved_refs_to_context(
             if name not in known:
                 rows.append({"name": name, "node_id": nid})
         ctx["resolved_name_rows"] = rows
-    if store and project_id and node_ids:
-        ctx["graph_candidates"] = graph_candidates_merged_with_node_ids(
-            store,
-            project_id,
-            list(ctx.get("graph_candidates") or []),
-            [str(nid) for nid in node_ids],
-        )
+    ctx["graph_candidates"] = graph_candidates_merged_with_node_ids(
+        store,
+        project_id,
+        list(ctx.get("graph_candidates") or []),
+        [str(nid) for nid in node_ids],
+    )
     return ctx

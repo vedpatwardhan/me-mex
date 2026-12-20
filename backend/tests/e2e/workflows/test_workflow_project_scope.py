@@ -15,7 +15,7 @@ from tests.dock_turn_http import (
 pytestmark = [pytest.mark.dock_turn_plane, *LLM]
 
 
-def test_p1_empty_scope_forces_project_scope_worker(client, store, empty_project):
+def test_empty_scope_forces_project_scope_worker(client, store, empty_project):
     end, _ = post_conversation_turn_stream(
         client,
         text="create root with this gist",
@@ -35,7 +35,7 @@ def test_p1_empty_scope_forces_project_scope_worker(client, store, empty_project
     assert not roots
 
 
-def test_p1_save_scope(client, store, project):
+def test_save_scope(client, store, project):
     end, _ = post_conversation_turn_stream(
         client,
         text="save scope: Robotics manipulation and sim-to-real transfer.",
@@ -49,7 +49,7 @@ def test_p1_save_scope(client, store, project):
     assert "manipulation" in store.get_project(project.id).introduction
 
 
-def test_p1_save_scope_proposes_without_force(client, store, project):
+def test_save_scope_proposes_without_force(client, store, project):
     end, _ = post_conversation_turn_stream(
         client,
         text="save scope: Robotics manipulation and sim-to-real transfer.",
@@ -63,7 +63,7 @@ def test_p1_save_scope_proposes_without_force(client, store, project):
     assert "manipulation" in intro.lower() or "sim" in intro.lower()
 
 
-def test_p1_approve_scope_commits(client, store, project):
+def test_approve_scope_commits(client, store, project):
     end, _ = post_conversation_turn_stream(
         client,
         text="Warehouse pick-and-place with sim-to-real gaps.",
@@ -77,7 +77,7 @@ def test_p1_approve_scope_commits(client, store, project):
     assert "sim" in intro or "warehouse" in intro
 
 
-def test_p1_scope_proposal_summarizes_and_revises_conversation(
+def test_scope_proposal_summarizes_and_revises_conversation(
     client, empty_project, store, tmpdir_checkpoint, monkeypatch
 ):
     checkpoint = JsonCheckpointStore(str(tmpdir_checkpoint))

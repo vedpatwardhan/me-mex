@@ -284,7 +284,7 @@ def resolve_turn_route(
     """
     from app.agents.routing.context_preprocessor import (
         apply_custom_fields_to_text,
-        apply_p1_scope_routing,
+        apply_project_scope_routing,
     )
     from app.agents.workers import route_intent
 
@@ -295,7 +295,7 @@ def resolve_turn_route(
     decision = route_intent(effective, routing_context, project)
     if decision.worker == "link" and decision.intent == "link":
         decision = normalize_link_decision(decision, routing_context, utterance=effective)
-    decision, _worker, scope_blocked = apply_p1_scope_routing(
+    decision, _worker, scope_blocked = apply_project_scope_routing(
         decision,
         introduction=project.introduction,
         effective_text=effective,

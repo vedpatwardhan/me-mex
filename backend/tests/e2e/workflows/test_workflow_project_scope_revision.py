@@ -13,7 +13,7 @@ from tests.dock_turn_http import post_conversation_turn_stream, wait_job_termina
 pytestmark = [pytest.mark.dock_turn_plane, *LLM]
 
 
-def test_p1_scope_incremental_correction_keeps_baseline(
+def test_scope_incremental_correction_keeps_baseline(
     client, empty_project, store, tmpdir_checkpoint, monkeypatch
 ):
     checkpoint = JsonCheckpointStore(str(tmpdir_checkpoint))
@@ -43,7 +43,7 @@ def test_p1_scope_incremental_correction_keeps_baseline(
     assert "RSI" in intro or "recursive" in intro.lower()
 
 
-def test_p1_scope_full_replace(client, empty_project, store, tmpdir_checkpoint, monkeypatch):
+def test_scope_full_replace(client, empty_project, store, tmpdir_checkpoint, monkeypatch):
     checkpoint = JsonCheckpointStore(str(tmpdir_checkpoint))
     monkeypatch.setattr(scope_proposal, "_checkpoint", checkpoint)
     monkeypatch.setattr(session_plane, "_checkpoint", checkpoint)

@@ -141,7 +141,7 @@ def prioritize_project_scope_until_complete(
     return worker
 
 
-def apply_p1_scope_routing(
+def apply_project_scope_routing(
     decision: WorkerRoute,
     *,
     introduction: str | None,

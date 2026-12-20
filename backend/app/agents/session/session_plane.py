@@ -761,7 +761,7 @@ def build_session_briefing(
     briefing: SessionBriefing = {
         "project_scope_snippet": scope,
         "scope_complete": complete,
-        "dock_phase": "research" if complete else "p1_scope_onboarding",
+        "dock_phase": "research" if complete else "scope_onboarding",
         "active_jobs": _briefing_active_jobs(open_jobs),
         "pending_jobs": _briefing_pending_jobs(merged)[:10],
         "recent_jobs": _briefing_recent_jobs(

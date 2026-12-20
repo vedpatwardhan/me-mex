@@ -14,10 +14,10 @@ def test_build_turn_context_merges_fields(store, project):
     assert briefing is not None
 
 
-def test_apply_resolved_refs_merges_selected():
+def test_apply_resolved_refs_merges_selected(store, project):
     base = {"selected_node_ids": ["a"], "routing_memory": {}}
     refs = {"node_ids": ["b"], "by_name": {"Hub": "b"}, "ui_selected": [], "routing_memory": {}}
-    merged = apply_resolved_refs_to_context(base, refs)
+    merged = apply_resolved_refs_to_context(base, refs, store=store, project_id=project.id)
     assert merged["selected_node_ids"] == ["a", "b"]
     assert merged["resolved_name_rows"][0]["node_id"] == "b"
 

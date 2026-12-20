@@ -144,7 +144,7 @@ Every workflow row **must** have at least one **e2e** test (REST Phase 1; + voic
 |----|-------------------|----------------|---------------------------|
 | §0 | `test_recommendations_initiate_only.py` | Required | + dock tap |
 | P0 | `test_workflow_p0_create_project.py` | Required | UI smoke |
-| P1 | `test_workflow_p1_scope.py` | Mock multi-turn | LiveKit |
+| Scope onboarding | `test_workflow_project_scope.py` | Mock multi-turn | LiveKit |
 | W2 | `test_workflow_w2_gist_inquiry.py` | Required | Required |
 | W3a/b/c | `test_workflow_w3_deep_read_*.py` | Required | Required |
 | W4 | `test_workflow_w4_link.py` | Required | Required |
@@ -245,7 +245,7 @@ When `backend/.env.test` sets `CHAT_LLM_MODE=live` (default in [`.env.test.examp
 | `test_follow_up_link_after_running_gist_creates_pending_without_paper_root` | Same second-turn test (no retrieval job; pending `blocked_by` running gist) |
 | `test_pending_link_auto_starts_when_gist_finishes` | `test_job_chain_scheduler::test_pending_link_auto_starts_when_gist_finishes` |
 
-**Chaining matrix (unit + live):** `test_dispatch_materializer` (explicit `defer` / `after_*` on chained tasks; `chain_plan_incomplete` when missing), `test_job_chain_resolve`, `test_resolve_chain_blockers`, `test_job_chain_pairs`, `test_job_chain_scheduler` (gist and intradoc predecessors), `test_live_supervisor_raw` (**raw** `invoke_supervisor_route`), `test_live_supervisor_p1_routing` (scope/retrieval without utterance overrides), `test_live_supervisor_chaining` (full `route_intent` smoke), `test_live_job_chain_dock`. **Multi-job thread DAG isolation:** same-turn registry + scoped `after_affinity_keys` (`test_resolve_chain_blockers`).
+**Chaining matrix (unit + live):** `test_dispatch_materializer` (explicit `defer` / `after_*` on chained tasks; `chain_plan_incomplete` when missing), `test_job_chain_resolve`, `test_resolve_chain_blockers`, `test_job_chain_pairs`, `test_job_chain_scheduler` (gist and intradoc predecessors), `test_live_supervisor_raw` (**raw** `invoke_supervisor_route`), `test_live_supervisor_project_scope_routing` (scope/retrieval without utterance overrides), `test_live_supervisor_chaining` (full `route_intent` smoke), `test_live_job_chain_dock`. **Multi-job thread DAG isolation:** same-turn registry + scoped `after_affinity_keys` (`test_resolve_chain_blockers`).
 
 **PR rule:** Do not delete bypass tests without a row above (or equivalent) still asserting the same behavior.
 

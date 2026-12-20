@@ -1,11 +1,11 @@
-from app.agents.routing.context_preprocessor import apply_p1_scope_routing
+from app.agents.routing.context_preprocessor import apply_project_scope_routing
 from app.llm.schemas import WorkerRoute
 from app.models import Project
 
 
 def test_empty_scope_blocks_gist_write_worker():
     project = Project(_id="p", name="n", introduction="")
-    decision, worker, scope_blocked = apply_p1_scope_routing(
+    decision, worker, scope_blocked = apply_project_scope_routing(
         WorkerRoute(worker="gist", intent="source_summary", dispatch=True),
         introduction=project.introduction,
         effective_text="Summarize this paper.",
@@ -19,7 +19,7 @@ def test_empty_scope_blocks_gist_write_worker():
 
 def test_committed_scope_does_not_override_conversation_route():
     project = Project(_id="p", name="n", introduction="Robotics manipulation baseline.")
-    decision, worker, scope_blocked = apply_p1_scope_routing(
+    decision, worker, scope_blocked = apply_project_scope_routing(
         WorkerRoute(worker="conversation", intent="conversation", dispatch=False),
         introduction=project.introduction,
         effective_text="The project scope is done; what is next?",

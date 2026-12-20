@@ -279,7 +279,7 @@ The **Supervisor LLM** is the sole **planner** for multi-action turns. It must e
 | [`job_chain_resolve`](../backend/app/agents/job_chain_resolve.py) + [`job_chain`](../backend/app/agents/job_chain.py) | Execute declared blockers; materialize successor context when deferred jobs run |
 | [`supervisor_routing_budget`](../backend/app/agents/supervisor_routing_budget.py) | Completion token budget + binding hints for the prompt (no plan synthesis) |
 
-**Forbidden:** post-LLM code that invents, prepends, or expands `dispatch_tasks`; link `target_ids` backfill; utterance-regex scope/retrieval reroutes in `apply_p1_scope_routing`; auto `_wire_same_turn_dispatch_chain`; swap-root link repair; guessing routes from malformed Supervisor JSON.
+**Forbidden:** post-LLM code that invents, prepends, or expands `dispatch_tasks`; link `target_ids` backfill; utterance-regex scope/retrieval reroutes in `apply_project_scope_routing`; auto `_wire_same_turn_dispatch_chain`; swap-root link repair; guessing routes from malformed Supervisor JSON.
 
 **Clarify (conversation):** `supervisor_invoke_failed`, `chain_plan_incomplete`, `link_resolution`, `multi_source_plan_required`, and related materializer codes — no silent fixes.
 

@@ -20,7 +20,7 @@ def test_scope_blocks_write_workers():
     assert block_graph_writes_without_scope("", "conversation") is False
 
 
-def test_p1_scope_takes_priority_over_routes():
+def test_project_scope_takes_priority_over_routes():
     assert prioritize_project_scope_until_complete("", "gist", {}) == "project_scope"
     assert prioritize_project_scope_until_complete("", "retrieval", {}) == "retrieval"
     assert prioritize_project_scope_until_complete("", "conversation", {}) == "conversation"
