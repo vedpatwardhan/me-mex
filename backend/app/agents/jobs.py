@@ -30,18 +30,3 @@ def upsert_job(jobs: list[dict[str, Any]], record: dict[str, Any]) -> list[dict[
     out = [j for j in jobs if j.get("job_id") != jid]
     out.append(record)
     return out
-
-
-def job_from_worker_turn(worker: str, text: str, output: dict[str, Any]) -> dict[str, Any]:
-    status = "awaiting_approval" if output.get("approval_id") else "done"
-    if output.get("graph_write"):
-        status = "awaiting_approval" if output.get("approval_id") else "done"
-    return {
-        "job_id": new_job_id(),
-        "kind": worker,
-        "label": (text or "")[:80],
-        "status": status,
-        "worker": worker,
-        "recommendation_id": output.get("approval_id"),
-        "progress": output.get("progress", ""),
-    }

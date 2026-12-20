@@ -11,9 +11,7 @@ from app.agents import job_runtime
 from app.agents.conversation_utterance import (
     UtteranceIntent,
     astream_conversation_utterance,
-    astream_dock_conversation_reply,
     build_conversation_turn,
-    conversation_prompt_inputs,
 )
 from app.agents.dock_graph import invoke_dock_turn_graph
 from app.agents.dock_turn_speak import astream_post_graph_reply
@@ -70,11 +68,6 @@ def _job_status_utterance_facts(
         "label": job.get("label"),
         "status_check_only": True,
     }
-
-
-# Re-export for tests and legacy imports
-_conversation_prompt_inputs = conversation_prompt_inputs
-_astream_dock_conversation_reply = astream_dock_conversation_reply
 
 
 async def _stream_utterance(

@@ -222,9 +222,3 @@ def invoke_dock_turn_graph(
         len(final.get("job_ids") or []),
     )
     return final
-
-
-# Back-compat alias for tests
-invoke_dock_routing = invoke_dock_turn_graph
-get_compiled_dock_routing_graph = get_compiled_dock_turn_graph
-build_dock_routing_graph = build_dock_turn_graph

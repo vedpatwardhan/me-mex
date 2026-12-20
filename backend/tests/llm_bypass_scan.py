@@ -343,7 +343,6 @@ COLAB_CHAT_SURFACE = (
     "route_intent(",
     "get_chains().",
     "astream_dock_conversation_reply",
-    "_astream_dock_conversation_reply",
     "gist_worker(",
     "intradoc_worker(",
     "_summarize_source(",

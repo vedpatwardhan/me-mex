@@ -37,7 +37,7 @@ me-mex/
       integration/
         agents/                  # per worker: Conversation, Gist, IntraDoc, …
         decision/                # DecisionScorer + gateway (vllm marker)
-        langgraph/               # interrupt/resume, jobs ledger, park/resume
+        langgraph/               # dock turn stream SSE (`turn_end`); not the removed `agents/graph.py` turn API
       e2e/
         workflows/               # one file per 06 workflow (P0, P1, W2–W12)
         anti_patterns/           # 06 §11 — must fail if violated
@@ -126,7 +126,7 @@ Marker **`dock_turn_plane`** (default CI; HTTP/SSE only, no LiveKit room).
 | Dispatched source jobs use Conversation interim acks (no source URLs in prompt; no speculative paper claims in reply); normal Conversation receives only completed source results and no source-URL fields | `test_dock_turn_source_gist_flow.py`, `test_conversation_turn_stream.py`, `test_session_briefing.py` |
 | Chit-chat skips worker | `test_dock_turn_chit_chat_no_graph.py` |
 | Briefing API | `test_session_briefing_api.py` |
-| Worker reply not hot-path TTS | `test_streaming_dock_turn_filter.py` |
+| Reorg resume (no legacy turn graph) | `test_agent_resume_route.py` |
 | Background source gist is acknowledged, then becomes a brief follow-up plus Review/Approve ROOT proposal | `test_dock_turn_source_gist_flow.py`, `test_session_plane_gist_followup.py` |
 | WorkflowAgent metadata | `test_workflow_agent.py` |
 | §12.13 surface | `test_dock_turn_spec_invariants.py` |

@@ -98,12 +98,13 @@ Read this before [§12](#12-langgraph--langchain-runtime-interactive-agent).
 
 | File | Role |
 |------|------|
-| [`backend/app/agents/graph.py`](../backend/app/agents/graph.py) | `build_graph`, `astream_agent_turn`, `_workflow_observer` |
-| [`backend/app/agents/workers.py`](../backend/app/agents/workers.py) | Worker bodies, `route_intent`, `conversation_worker` (REST) |
-| [`backend/app/agents/job_runtime.py`](../backend/app/agents/job_runtime.py) | Background intradoc, job park/resume |
-| [`voice_worker/voice_agent/worker.py`](../voice_worker/voice_agent/worker.py) | LiveKit room → `POST /api/conversation/turn/stream` |
+| [`backend/app/agents/dock_graph.py`](../backend/app/agents/dock_graph.py) | Dock turn LangGraph: scope → context → Supervisor → materialize → dispatch |
+| [`backend/app/agents/conversation_turn.py`](../backend/app/agents/conversation_turn.py) | `POST /api/conversation/turn/stream` SSE (graph first, then conversation tokens) |
+| [`backend/app/agents/approval_resume.py`](../backend/app/agents/approval_resume.py) | `POST /api/agent/resume` reorg approve handler |
+| [`backend/app/agents/workers.py`](../backend/app/agents/workers.py) | Worker bodies, `route_intent`, background job handlers |
+| [`backend/app/agents/job_runtime.py`](../backend/app/agents/job_runtime.py) | Job DAG, pending chains, worker execution |
 
-**Target vs today:** voice should **not** route spoken replies through a single synchronous `_worker_node`; see [§12.13](#1213-spec-vs-implementation).
+**Voice transport:** browser mic → local STT → `POST /api/conversation/turn/stream` (see [2811_changelog.md](./2811_changelog.md)).
 
 ---
 
@@ -511,7 +512,7 @@ HITL: user approve / voice token → Command(resume=…) same thread_id
 Barge-in → cancel foreground TTS/stream only; debounce proactive TTS per job_id
 ```
 
-**Today on `main`:** LiveKit calls a **single** `astream_agent_turn` through root graph `_worker_node` — see [§12.13](#1213-spec-vs-implementation).
+**Today on `main`:** Voice uses **`astream_conversation_turn`** → **`invoke_dock_turn_graph`** for routing/dispatch; conversation streams post-graph. Reorg HITL uses **`resume_approval`** via `POST /api/agent/resume` (reorg only).
 
 ### 12.11 Conversation-first voice (normative)
 

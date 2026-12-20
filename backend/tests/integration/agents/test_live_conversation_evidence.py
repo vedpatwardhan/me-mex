@@ -3,9 +3,9 @@ import pytest
 pytestmark = [pytest.mark.llm, pytest.mark.xdist_group(name="llm")]
 
 from app.agents.context_preprocessor import graph_candidates_for_supervisor
-from app.agents.conversation_turn import (
-    _astream_dock_conversation_reply,
-    _conversation_prompt_inputs,
+from app.agents.conversation_utterance import (
+    astream_dock_conversation_reply,
+    conversation_prompt_inputs,
 )
 from app.agents.turn_dispatch import normalize_link_decision
 from app.agents.workers import route_intent
@@ -19,7 +19,7 @@ async def test_live_conversation_defers_source_claims_until_gist_is_complete():
     if settings.CHAT_LLM_MODE != "live":
         pytest.skip("CHAT_LLM_MODE is not live (set in backend/.env.test)")
 
-    inputs = _conversation_prompt_inputs(
+    inputs = conversation_prompt_inputs(
         text="Can you tell me this paper's main findings while it is still being processed?",
         briefing={
             "scope_complete": True,
@@ -43,7 +43,7 @@ async def test_live_conversation_defers_source_claims_until_gist_is_complete():
         project_scope="Research project about recursive self-improvement.",
     )
     parts: list[str] = []
-    async for part in _astream_dock_conversation_reply(inputs):
+    async for part in astream_dock_conversation_reply(inputs):
         parts.append(part)
     answer = "".join(parts).strip().lower()
 
@@ -79,7 +79,7 @@ async def test_live_empty_scope_conversation_guides_user_to_define_scope():
     if settings.CHAT_LLM_MODE != "live":
         pytest.skip("CHAT_LLM_MODE is not live (set in backend/.env.test)")
 
-    inputs = _conversation_prompt_inputs(
+    inputs = conversation_prompt_inputs(
         text="I don't have anything on my mind specifically. What's on the plan today?",
         briefing={
             "scope_complete": False,
@@ -90,7 +90,7 @@ async def test_live_empty_scope_conversation_guides_user_to_define_scope():
         project_scope="",
     )
     parts: list[str] = []
-    async for part in _astream_dock_conversation_reply(inputs):
+    async for part in astream_dock_conversation_reply(inputs):
         parts.append(part)
     answer = "".join(parts).strip().lower()
 

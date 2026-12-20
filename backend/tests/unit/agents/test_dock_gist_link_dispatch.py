@@ -2,7 +2,7 @@
 
 from unittest.mock import patch
 
-from app.agents.dock_graph import invoke_dock_routing
+from app.agents.dock_graph import invoke_dock_turn_graph
 from app.llm.schemas import DispatchTask, WorkerRoute
 
 
@@ -73,7 +73,7 @@ def test_invoke_dock_gist_link_creates_pending_link_sse_path(
     mock_dispatch.side_effect = _dispatch
     mock_pending.side_effect = _pending
 
-    final = invoke_dock_routing(
+    final = invoke_dock_turn_graph(
         text="summary and genesis",
         context_json={
             "active_project_id": project_id,

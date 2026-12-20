@@ -47,7 +47,7 @@ DB_NAME=me-mex
 
 ```bash
 uv run uvicorn main:app --app-dir backend --host 0.0.0.0 --port 8000 --reload
-# Optional: bootstrap JSONL for reranker eval / future fine-tune
+# Optional (non-runtime): bootstrap JSONL for reranker eval — not imported by the API server
 cd backend && uv run python -m app.bootstrap.notes_to_jsonl
 cd backend && uv run python -m app.bootstrap.split_train_eval data/decision_training/robotics/bootstrap.jsonl --out-dir data/decision_training/robotics
 ```

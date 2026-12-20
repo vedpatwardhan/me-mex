@@ -10,8 +10,8 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from app.agents import job_runtime
+from app.agents.approval_resume import resume_approval
 from app.agents.dock_turn_stream import astream_dock_turn_graph
-from app.agents.graph import get_compiled_graph, resume_approval
 from app.agents.session_events import format_sse, subscribe_session_events
 from app.agents.session_plane import build_session_briefing, list_job_history
 from app.agents.turn_journal import list_turn_journal, register_abort, revert_turn
@@ -24,12 +24,10 @@ from app.models import (
     TurnRevertRequest,
 )
 from app.services import local_stt
-from app.services.checkpoints import JsonCheckpointStore
 from app.tools import dock as dock_tools
 from app.tools import reorg as reorg_tools
 
 router = APIRouter(prefix="/api", tags=["api"])
-_checkpoints = JsonCheckpointStore()
 
 
 def _ts_iso(ts: float) -> str:
@@ -442,14 +440,14 @@ def list_nudges(project_id: str):
 
 @router.post("/agent/resume")
 def agent_resume(body: AgentResumeRequest):
-    """POST /api/agent/resume — continue a interrupted graph or confirm a reorg approval.
+    """POST /api/agent/resume — confirm a pending **reorg** layout approval.
 
     Body: ``AgentResumeRequest`` (``thread_id``, ``approval_id``, ``action``,
-    ``context_json`` with project id). Resumes LangGraph via ``Command(resume=...)`` when
-    ``snap.next`` is set; otherwise falls back to ``resume_approval`` for reorg pending rows.
+    ``context_json`` with project id). Other approval types auto-commit on worker success;
+    use turn revert to undo.
 
     Returns:
-        Status and graph-write fields from graph output or reorg handler.
+        Status and graph-write fields from ``resume_approval``.
 
     Raises:
         HTTPException: 400 on validation errors; 410 when approval is not a reorg confirm path.
@@ -458,46 +456,14 @@ def agent_resume(body: AgentResumeRequest):
     project_id = body.context_json.get("active_project_id") or body.context_json.get("project_id")
     if not project_id:
         raise HTTPException(400, "active_project_id required")
+    pending = store.list_pending(project_id, body.thread_id)
+    match = next((i for i in pending if str(i.id) == str(body.approval_id)), None)
+    if not match or match.approval_type != "reorg":
+        raise HTTPException(
+            410,
+            "Only reorg layout changes are confirmed here; other writes auto-commit—revert the turn to undo.",
+        )
     try:
-        graph = get_compiled_graph()
-        config = {"configurable": {"thread_id": body.thread_id}}
-        snap = graph.get_state(config)
-        if snap.next:
-            from langgraph.types import Command
-
-            result = graph.invoke(
-                Command(
-                    resume={
-                        "action": body.action,
-                        "approval_id": body.approval_id,
-                    }
-                ),
-                config=config,
-            )
-            out = (result or {}).get("output") or {}
-            payload = {
-                "status": out.get("status", "resumed"),
-                "graph_write": out.get("graph_write", False),
-            }
-            for key in (
-                "concept_ids",
-                "edges",
-                "approval_id",
-                "root_id",
-                "reply",
-                "approval_type",
-                "scope_committed",
-            ):
-                if key in out:
-                    payload[key] = out[key]
-            return payload
-        pending = store.list_pending(project_id, body.thread_id)
-        match = next((i for i in pending if str(i.id) == str(body.approval_id)), None)
-        if not match or match.approval_type != "reorg":
-            raise HTTPException(
-                410,
-                "Only reorg layout changes are confirmed here; other writes auto-commit—revert the turn to undo.",
-            )
         return resume_approval(
             store=store,
             project_id=project_id,
