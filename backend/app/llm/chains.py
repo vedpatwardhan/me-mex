@@ -96,6 +96,12 @@ def _concepts_from_consolidated(
 # --- Live chains (prompt | LangChain Runnable → vLLM) ---
 
 
+def _prompt_json_block(obj: Any) -> str:
+    """Serialize JSON for embedding in a ``ChatPromptTemplate`` system string."""
+    raw = json.dumps(obj, ensure_ascii=False, indent=2)
+    return raw.replace("{", "{{").replace("}", "}}")
+
+
 def _supervisor_system_prompt(inp: dict) -> str:
     """Assemble Supervisor system text from prompts, contract, and routing hints."""
     scope = inp.get("project_scope") or ""
@@ -143,22 +149,19 @@ def _supervisor_system_prompt(inp: dict) -> str:
     if example:
         core += (
             "\n\n**Required dispatch_tasks shape for source + hub (copy field names/urls; "
-            "keep defer and after_affinity_keys):**\n"
-            + json.dumps(example, ensure_ascii=False, indent=2)
+            "keep defer and after_affinity_keys):**\n" + _prompt_json_block(example)
         )
     three = contract.get("example_three_paper_dispatch_tasks")
     if three:
         core += (
             "\n\n**Three attached URLs — emit exactly these three dispatch_tasks rows "
-            "(gist/gist/intradoc on paper1/paper2/paper3):**\n"
-            + json.dumps(three, ensure_ascii=False, indent=2)
+            "(gist/gist/intradoc on paper1/paper2/paper3):**\n" + _prompt_json_block(three)
         )
     staging = contract.get("intradoc_staging_protocol")
     if staging:
         core += (
             "\n\n**Staging deep read:** `custom_fields` include `raw_text` + `root_id`. "
-            "Route intradoc without URL `source_field` — follow:\n"
-            + json.dumps(staging, ensure_ascii=False, indent=2)
+            "Route intradoc without URL `source_field` — follow:\n" + _prompt_json_block(staging)
         )
     if contract.get("scope_onboarding_required"):
         core += (
@@ -175,7 +178,7 @@ def _supervisor_system_prompt(inp: dict) -> str:
     if retrieval:
         core += (
             "\n\n**Graph retrieval:** UI set `custom_fields.query_node_id` — route:\n"
-            + json.dumps(retrieval, ensure_ascii=False, indent=2)
+            + _prompt_json_block(retrieval)
         )
     hints = payload.get("routing_binding_hints") or {}
     pref_root = hints.get("preferred_link_root_id")
