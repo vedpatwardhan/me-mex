@@ -205,6 +205,7 @@ def materialize_dispatches_node(state: TurnState) -> dict[str, Any]:
                     (selected_roots[0] if len(selected_roots) == 1 else None)
                     or existing_source_root
                 ),
+                turn_id=turn_id,
             )
         jobs_snapshot = job_runtime.list_jobs(thread_id)
         jobs_merged = list(jobs_snapshot) + same_turn_jobs

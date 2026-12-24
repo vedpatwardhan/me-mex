@@ -18,6 +18,7 @@ class ResolvedRefs(TypedDict, total=False):
 
     node_ids: list[str]
     by_name: dict[str, str]
+    bindings_this_turn: dict[str, str]
     ui_selected: list[str]
     routing_hints: dict[str, Any]
     unresolved_names: list[str]
@@ -73,6 +74,7 @@ def empty_resolved_refs() -> ResolvedRefs:
     return {
         "node_ids": [],
         "by_name": {},
+        "bindings_this_turn": {},
         "ui_selected": [],
         "routing_hints": {},
         "unresolved_names": [],

@@ -84,9 +84,13 @@ def _transcript_turn_ids_in_window(transcript: list[dict[str, Any]]) -> set[str]
 def prune_ref_bindings(
     entries: list[dict[str, Any]],
     transcript: list[dict[str, Any]],
+    *,
+    allow_turn_ids: set[str] | frozenset[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Drop bindings whose turn_id no longer appears in the retained transcript."""
     allowed = _transcript_turn_ids_in_window(transcript)
+    if allow_turn_ids:
+        allowed = allowed | {str(t).strip() for t in allow_turn_ids if str(t).strip()}
     if not allowed:
         return entries[-settings.TRANSCRIPT_MAX_TURNS :]
     return [e for e in entries if str(e.get("turn_id") or "") in allowed]
@@ -127,6 +131,62 @@ def _latest_transcript_turn_id(transcript: list[dict[str, Any]]) -> str:
     return ""
 
 
+def _pending_turn_id(state: dict[str, Any]) -> str:
+    pending = state.get("pending_turn")
+    if not isinstance(pending, dict):
+        return ""
+    return str(pending.get("turn_id") or "").strip()
+
+
+def _upsert_ref_ledger_in_state(
+    state: dict[str, Any],
+    turn_id: str,
+    entries: list[dict[str, Any]],
+) -> None:
+    turn_id = str(turn_id or "").strip()
+    if not turn_id or not entries:
+        return
+    transcript = list(state.get("transcript") or [])
+    ledger = list(state.get("ref_bindings") or [])
+    for raw in entries:
+        name = str(raw.get("name") or "").strip()
+        node_id = str(raw.get("node_id") or "").strip()
+        origin = str(raw.get("origin") or "").strip()
+        if not name and not node_id:
+            continue
+        if name:
+            ledger = [e for e in ledger if str(e.get("name") or "").strip() != name]
+        if node_id and origin in {"graph_write", "ui_pin", "dispatch_source"}:
+            ledger = [e for e in ledger if str(e.get("node_id") or "").strip() != node_id]
+        row: dict[str, Any] = {"turn_id": turn_id, "origin": origin or "resolved"}
+        if name:
+            row["name"] = name
+        if node_id:
+            row["node_id"] = node_id
+        for key in ("source_url", "worker", "node_kind"):
+            val = raw.get(key)
+            if val is not None and str(val).strip():
+                row[key] = str(val).strip()[:180]
+        ledger.append(row)
+    state["ref_bindings"] = prune_ref_bindings(
+        ledger,
+        transcript,
+        allow_turn_ids=frozenset({turn_id}),
+    )
+
+
+def upsert_ref_ledger_entries(
+    thread_id: str,
+    turn_id: str,
+    entries: list[dict[str, Any]],
+) -> None:
+    """Single writer for ``ref_bindings`` rows (pruned to transcript window)."""
+    if not thread_id or not str(turn_id or "").strip() or not entries:
+        return
+    with _update_checkpoint(thread_id) as state:
+        _upsert_ref_ledger_in_state(state, str(turn_id).strip(), entries)
+
+
 def record_ref_node_entries(
     thread_id: str,
     *,
@@ -134,19 +194,20 @@ def record_ref_node_entries(
     nodes: list[dict[str, str]],
 ) -> None:
     """Register graph nodes in the session ref ledger (title as name when present)."""
-    if not thread_id or not turn_id or not nodes:
-        return
-    with _update_checkpoint(thread_id) as state:
-        transcript = list(state.get("transcript") or [])
-        entries = list(state.get("ref_bindings") or [])
-        for node in nodes:
-            node_id = str(node.get("id") or "").strip()
-            if not node_id:
-                continue
-            name = str(node.get("title") or "").strip()
-            entries = [e for e in entries if str(e.get("node_id") or "") != node_id]
-            entries.append({"turn_id": turn_id, "node_id": node_id, "name": name})
-        state["ref_bindings"] = prune_ref_bindings(entries, transcript)
+    upsert_ref_ledger_entries(
+        thread_id,
+        turn_id,
+        [
+            {
+                "node_id": str(node.get("id") or "").strip(),
+                "name": str(node.get("title") or "").strip(),
+                "node_kind": str(node.get("node_kind") or "").strip(),
+                "origin": "graph_write",
+            }
+            for node in nodes
+            if str(node.get("id") or "").strip()
+        ],
+    )
 
 
 def record_ref_bindings(
@@ -155,20 +216,54 @@ def record_ref_bindings(
     turn_id: str,
     by_name: dict[str, str],
 ) -> None:
-    """Persist name bindings from this resolve pass; prune to transcript window."""
-    if not turn_id or not by_name:
+    """Persist name bindings from a resolve pass (tests / legacy callers)."""
+    upsert_ref_ledger_entries(
+        thread_id,
+        turn_id,
+        [
+            {"name": str(name).strip(), "node_id": str(node_id).strip(), "origin": "resolved"}
+            for name, node_id in by_name.items()
+            if str(name).strip() and str(node_id).strip()
+        ],
+    )
+
+
+def flush_turn_ref_ledger(
+    thread_id: str,
+    turn_id: str,
+    resolved_refs: dict[str, Any],
+    *,
+    store=None,
+    project_id: str | None = None,
+) -> None:
+    """Persist this turn's UI pins and fresh resolve bindings at turn finalize."""
+    turn_id = str(turn_id or "").strip()
+    if not thread_id or not turn_id or not resolved_refs:
         return
-    with _update_checkpoint(thread_id) as state:
-        transcript = list(state.get("transcript") or [])
-        entries = list(state.get("ref_bindings") or [])
-        for name, node_id in by_name.items():
-            name = str(name).strip()
-            node_id = str(node_id).strip()
-            if not name or not node_id:
+    entries: list[dict[str, Any]] = []
+    seen_nodes: set[str] = set()
+    ui = [str(x).strip() for x in (resolved_refs.get("ui_selected") or []) if str(x).strip()]
+    for nid in ui:
+        name = ""
+        node_kind = ""
+        if store and project_id:
+            try:
+                node = store.get_node(nid)
+            except NotFoundError:
                 continue
-            entries = [e for e in entries if str(e.get("name") or "") != name]
-            entries.append({"turn_id": turn_id, "name": name, "node_id": node_id})
-        state["ref_bindings"] = prune_ref_bindings(entries, transcript)
+            if node.project_id != project_id:
+                continue
+            name = node.title[:180]
+            node_kind = node.node_kind.value
+        entries.append({"node_id": nid, "name": name, "node_kind": node_kind, "origin": "ui_pin"})
+        seen_nodes.add(nid)
+    for name, nid in (resolved_refs.get("bindings_this_turn") or {}).items():
+        n = str(name).strip()
+        i = str(nid).strip()
+        if n and i:
+            entries.append({"name": n, "node_id": i, "origin": "resolved"})
+            seen_nodes.add(i)
+    upsert_ref_ledger_entries(thread_id, turn_id, entries)
 
 
 def merge_persisted_custom_fields(
@@ -247,28 +342,51 @@ def record_routing_source(
     source_url: str | None,
     title: str | None = None,
     root_id: str | None = None,
+    turn_id: str | None = None,
 ) -> None:
     """Remember the source currently being processed, including whether it has a ROOT."""
+    url = source_url or ""
+    title_s = (title or "")[:180]
+    root_s = root_id or ""
     with _update_checkpoint(thread_id) as state:
         state["current_source"] = {
             "worker": worker,
-            "source_url": source_url or "",
-            "title": (title or "")[:180],
-            "root_id": root_id or "",
+            "source_url": url,
+            "title": title_s,
+            "root_id": root_s,
         }
+        effective_turn = (
+            str(turn_id or "").strip()
+            or _pending_turn_id(state)
+            or _latest_transcript_turn_id(list(state.get("transcript") or []))
+        )
+        if effective_turn and (url or title_s or root_s):
+            _upsert_ref_ledger_in_state(
+                state,
+                effective_turn,
+                [
+                    {
+                        "name": title_s or url[:180],
+                        "node_id": root_s,
+                        "source_url": url,
+                        "worker": worker,
+                        "origin": "dispatch_source",
+                    }
+                ],
+            )
 
 
 def _bind_current_source_root_from_commit(
     state: dict[str, Any],
     nodes: list[dict[str, str]],
-) -> None:
+) -> str:
     """Set ``current_source.root_id`` when an in-flight source URL gains a committed ROOT."""
     current = state.get("current_source")
     if not isinstance(current, dict) or current.get("root_id"):
-        return
+        return ""
     source_url = str(current.get("source_url") or "").strip()
     if not source_url:
-        return
+        return ""
     for node in nodes:
         if node.get("node_kind") != "ROOT":
             continue
@@ -276,7 +394,16 @@ def _bind_current_source_root_from_commit(
         node_id = str(node.get("id") or "").strip()
         if node_id and node_uri and node_uri == source_url:
             state["current_source"] = {**current, "root_id": node_id}
-            return
+            bindings = list(state.get("ref_bindings") or [])
+            for entry in bindings:
+                if str(entry.get("origin") or "") != "dispatch_source":
+                    continue
+                if str(entry.get("source_url") or "").strip() != source_url:
+                    continue
+                entry["node_id"] = node_id
+            state["ref_bindings"] = bindings
+            return node_id
+    return ""
 
 
 def record_recent_graph_change(
@@ -333,20 +460,27 @@ def record_recent_graph_change(
         changes = list(state.get("recent_graph_changes") or [])
         changes.append({"operation": operation, "nodes": nodes})
         state["recent_graph_changes"] = changes[-4:]
-        effective_turn = (turn_id or "").strip() or _latest_transcript_turn_id(
-            list(state.get("transcript") or [])
+        effective_turn = (
+            (turn_id or "").strip()
+            or _pending_turn_id(state)
+            or _latest_transcript_turn_id(list(state.get("transcript") or []))
         )
         if effective_turn and nodes:
-            transcript = list(state.get("transcript") or [])
-            entries = list(state.get("ref_bindings") or [])
-            for node in nodes:
-                node_id = str(node.get("id") or "").strip()
-                if not node_id:
-                    continue
-                name = str(node.get("title") or "").strip()
-                entries = [e for e in entries if str(e.get("node_id") or "") != node_id]
-                entries.append({"turn_id": effective_turn, "node_id": node_id, "name": name})
-            state["ref_bindings"] = prune_ref_bindings(entries, transcript)
+            _upsert_ref_ledger_in_state(
+                state,
+                effective_turn,
+                [
+                    {
+                        "node_id": str(node.get("id") or "").strip(),
+                        "name": str(node.get("title") or "").strip(),
+                        "node_kind": str(node.get("node_kind") or "").strip(),
+                        "source_url": str(node.get("source_uri") or "").strip(),
+                        "origin": "graph_write",
+                    }
+                    for node in nodes
+                    if str(node.get("id") or "").strip()
+                ],
+            )
 
 
 def resolve_job_records(

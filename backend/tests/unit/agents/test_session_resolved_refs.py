@@ -33,13 +33,16 @@ def test_session_resolved_refs_persist_within_transcript_window(
     store.upsert_node(paper)
     gist.create_or_update_root_gist(ctx, title="Genesis", gist="g")
 
-    resolve_graph_references(
+    refs_a = resolve_graph_references(
         store=store,
         project_id=project.id,
         routing_context={"routing_hints": {}, "custom_fields": {}},
         extra_names=["UniquePaperTitleXYZ"],
         thread_id=thread_id,
         turn_id=turn_a,
+    )
+    session_plane.flush_turn_ref_ledger(
+        thread_id, turn_a, refs_a, store=store, project_id=project.id
     )
 
     with session_plane._update_checkpoint(thread_id) as state:
@@ -83,13 +86,16 @@ def test_session_resolved_refs_merge_across_turns_in_window(
     store.upsert_node(paper)
     gist.create_or_update_root_gist(ctx, title="Genesis", gist="g")
 
-    resolve_graph_references(
+    refs_a = resolve_graph_references(
         store=store,
         project_id=project.id,
         routing_context={"routing_hints": {}, "custom_fields": {}},
         extra_names=["PaperAlphaSession"],
         thread_id=thread_id,
         turn_id=turn_a,
+    )
+    session_plane.flush_turn_ref_ledger(
+        thread_id, turn_a, refs_a, store=store, project_id=project.id
     )
 
     with session_plane._update_checkpoint(thread_id) as state:

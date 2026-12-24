@@ -99,7 +99,11 @@ def apply_resolved_refs_to_context(
     store: Store,
     project_id: str,
 ) -> dict[str, Any]:
-    """Merge ``resolved_refs`` into routing_context for Supervisor and workers."""
+    """Merge ``resolved_refs`` into routing_context for Supervisor and workers.
+
+    Does not re-resolve names; only attaches ids from ``resolve_graph_references``
+    to ``selected_node_ids`` and ``graph_candidates``.
+    """
     ctx = dict(routing_context)
     ctx["resolved_refs"] = resolved_refs
     node_ids = list(resolved_refs.get("node_ids") or [])

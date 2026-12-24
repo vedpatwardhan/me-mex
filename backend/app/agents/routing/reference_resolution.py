@@ -41,11 +41,23 @@ def collect_authoritative_ids(
     *,
     store: Store,
     project_id: str,
-    routing_context: dict[str, Any],
+    selected_node_ids: list[str],
     thread_id: str,
 ) -> tuple[list[str], dict[str, str]]:
-    """UI pins ∪ ledger node ids; genesis handled separately as symbol."""
-    ui = [str(x) for x in (routing_context.get("selected_node_ids") or []) if x]
+    """Seed ids for the proxy menu: UI pins ∪ transcript-window ref ledger.
+
+    Does **not** add ``focus_root``, ``current_source.root_id``, or dock field ids —
+    those influence menu **tags** via ``routing_hints`` only. Genesis is a ``symbols``
+    entry on ``resolved_refs``, not an authoritative seed unless pinned or in ledger.
+
+    Args:
+        selected_node_ids: Canvas / dock pins for this turn (already normalized).
+        thread_id: Dock conversation id; loads ref ledger from that thread's checkpoint.
+
+    Returns:
+        ``(ordered_node_ids, ledger_by_name)`` for menu build + structurer context.
+    """
+    ui = [str(x) for x in selected_node_ids if x]
     session_ids = load_ref_node_ids(thread_id) if thread_id else []
     ids: list[str] = []
     seen: set[str] = set()
@@ -94,12 +106,22 @@ def build_resolution_menu(
     *,
     genesis_id: str | None = None,
 ) -> list[ResolutionMenuRow]:
-    """Proxy menu from authoritative ids; tag rows from routing hints."""
+    """Build closed candidate list for the structurer LLM (proxies 1..N).
+
+    Each row is an authoritative node id with title/kind; ``tags`` (genesis, focus,
+    current_source) come from ``routing_hints`` so the model can pick deixis targets
+    without expanding the id set beyond ``authoritative_ids`` (+ genesis when missing).
+
+    Does **not** write the session ledger; read-only store lookups for display fields.
+    """
     cap = settings.RESOLUTION_MENU_CAP
+    # Stable order, no duplicate ids (pins first, then ledger ids from collect_authoritative_ids).
     ordered_ids = list(dict.fromkeys(authoritative_ids))
+    # Genesis is a project symbol; ensure it appears on the menu even if not pinned / in ledger.
     if genesis_id and genesis_id not in ordered_ids:
         ordered_ids.append(genesis_id)
 
+    # Hints label rows for deixis; they do not add new node ids to ordered_ids.
     hints = routing_hints or {}
     current = hints.get("current_source") or {}
     focus = hints.get("focus_root") or {}
@@ -115,6 +137,7 @@ def build_resolution_menu(
             continue
         if node.project_id != project_id:
             continue
+        # Shown to the structurer in ``_menu_payload``; not used for binding by themselves.
         tags: list[str] = []
         if genesis_id and nid == genesis_id:
             tags.append("genesis")
@@ -122,6 +145,7 @@ def build_resolution_menu(
             tags.append("focus")
         if current_root and nid == current_root or current_url and node.source_uri == current_url:
             tags.append("current_source")
+        # ``proxy`` is 1-based index in this list; structurer outputs that integer (or -1).
         menu.append(
             ResolutionMenuRow(
                 proxy=len(menu) + 1,
@@ -364,6 +388,7 @@ def invoke_structure_references(
     routing_hints: dict[str, Any],
     ledger_by_name: dict[str, str],
 ) -> ReferenceResolutionResult:
+    """Entry point for tests; dispatches to LLM, heuristic, or override."""
     if _reference_structure_override is not None:
         return _reference_structure_override
     return structure_references(

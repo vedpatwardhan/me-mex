@@ -13,7 +13,7 @@ from app.agents.routing.graph_reference_resolver import (
     resolve_graph_references,
 )
 from app.agents.routing.turn_dispatch import resolve_turn_route
-from app.agents.session.session_plane import write_dock_turn_projection
+from app.agents.session.session_plane import flush_turn_ref_ledger, write_dock_turn_projection
 from app.agents.turn.context import apply_resolved_refs_to_context, build_turn_context
 from app.agents.turn.execute import dispatch_jobs_node, materialize_dispatches_node
 from app.agents.turn.journal import append_turn_effect
@@ -48,7 +48,11 @@ def build_turn_context_node(state: TurnState) -> dict[str, Any]:
 
 
 def resolve_references_node(state: TurnState) -> dict[str, Any]:
-    """Reference resolution (UI, ledger, utterance structurer, BGE rerank)."""
+    """LangGraph node: utterance + pins → ``resolved_refs``, then enrich routing context.
+
+    Calls ``resolve_graph_references`` then ``apply_resolved_refs_to_context`` so the
+    Supervisor sees merged ``graph_candidates`` and ``resolved_refs`` in one pass.
+    """
     store = get_store()
     routing_context = dict(state.get("routing_context") or {})
     resolved = resolve_graph_references(
@@ -125,6 +129,17 @@ def finalize_turn_node(state: TurnState) -> dict[str, Any]:
     updated = dict(state)
     if not updated.get("turn_outcome"):
         updated["turn_outcome"] = "routed"
+    thread_id = state.get("thread_id") or ""
+    turn_id = state.get("turn_id") or ""
+    resolved = state.get("resolved_refs") or {}
+    if thread_id and turn_id and resolved:
+        flush_turn_ref_ledger(
+            thread_id,
+            turn_id,
+            resolved,
+            store=get_store(),
+            project_id=state.get("project_id"),
+        )
     write_dock_turn_projection(state["thread_id"], state=updated)
     return updated
 
