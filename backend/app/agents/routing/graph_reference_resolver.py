@@ -80,7 +80,6 @@ def resolve_graph_references(
     project_id: str,
     routing_context: dict[str, Any],
     utterance: str = "",
-    extra_names: list[str] | None = None,
     thread_id: str = "",
     turn_id: str = "",
 ) -> ResolvedRefs:
@@ -91,7 +90,6 @@ def resolve_graph_references(
         project_id: Active project.
         routing_context: Output of ``build_turn_context`` (hints, selected nodes, fields).
         utterance: User message text (``TurnState.text``).
-        extra_names: Legacy hook for explicit names; normal dock turns use ``utterance`` only.
         thread_id / turn_id: Session checkpoint keys for ref ledger read/write.
 
     Returns:
@@ -164,20 +162,6 @@ def resolve_graph_references(
                 pass_by_name=pass_by_name,
                 unresolved=unresolved,
             )
-
-    for name in [n.strip() for n in (extra_names or []) if (n or "").strip()]:
-        if name in pass_by_name or name in unresolved:
-            continue
-        _resolve_name_outside_menu(
-            store,
-            project_id,
-            name,
-            ledger_by_name=ledger_by_name,
-            seed_node_ids=node_ids,
-            genesis_id=genesis_id,
-            pass_by_name=pass_by_name,
-            unresolved=unresolved,
-        )
 
     # Merge prior transcript-window bindings with what we bound this pass.
     session_by_name = load_ref_bindings_by_name(thread_id) if thread_id else {}
