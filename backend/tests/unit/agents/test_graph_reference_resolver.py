@@ -1,10 +1,15 @@
 import pytest
+from app.agents.routing import graph_reference_resolver
 from app.agents.routing.graph_reference_resolver import resolve_graph_references
 from app.agents.session import session_plane
 from app.db import ToolContext
 from app.models import Node, NodeKind, new_id
 from app.services.checkpoints import JsonCheckpointStore
 from app.tools import gist
+from tests.support.ref_resolve_doubles import (
+    rerank_bind_title_to_id,
+    structure_with_title_bind_minus_one,
+)
 
 
 def test_resolve_ui_selected_and_session_ledger(store, project, tmpdir_checkpoint, monkeypatch):
@@ -46,8 +51,12 @@ def test_resolve_ui_selected_and_session_ledger(store, project, tmpdir_checkpoin
     assert refs["ui_selected"] == [child.id]
 
 
-def test_resolve_utterance_title_heuristic(store, project):
-    ctx = ToolContext(project_id=project.id, thread_id="t", store=store)
+@pytest.mark.dock_turn_plane
+@pytest.mark.xdist_group(name="ref_resolve_unit")
+def test_resolve_utterance_rerank_bind(store, project, tmpdir_checkpoint, monkeypatch):
+    monkeypatch.setattr(session_plane, "_checkpoint", JsonCheckpointStore(str(tmpdir_checkpoint)))
+    thread_id = "resolver-rerank-bind"
+    ctx = ToolContext(project_id=project.id, thread_id=thread_id, store=store)
     gist.create_or_update_root_gist(ctx, title="Genesis", gist="g")
     paper = Node(
         _id=new_id("root"),
@@ -57,20 +66,29 @@ def test_resolve_utterance_title_heuristic(store, project):
         project_id=project.id,
     )
     store.upsert_node(paper)
-    session_plane.record_ref_node_entries(
-        "t",
-        turn_id="turn0",
-        nodes=[{"id": paper.id, "title": paper.title}],
+    title = paper.title
+
+    monkeypatch.setattr(
+        graph_reference_resolver,
+        "structure_references",
+        structure_with_title_bind_minus_one(title),
     )
+    monkeypatch.setattr(
+        graph_reference_resolver,
+        "rerank_bind_name",
+        rerank_bind_title_to_id(title, paper.id),
+    )
+
     refs = resolve_graph_references(
         store=store,
         project_id=project.id,
         routing_context={"routing_hints": {}, "custom_fields": {}},
-        utterance="please summarize UniquePaperTitleXYZ",
-        thread_id="t",
+        utterance=f"please summarize {title}",
+        thread_id=thread_id,
         turn_id="turn1",
     )
-    assert refs["by_name"].get("UniquePaperTitleXYZ") == paper.id or paper.id in refs["node_ids"]
+    assert refs["bindings_this_turn"].get(title) == paper.id
+    assert refs["by_name"].get(title) == paper.id
 
 
 @pytest.mark.dock_turn_plane

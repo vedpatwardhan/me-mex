@@ -22,7 +22,6 @@ from typing import Any
 from app.agents.routing.context_preprocessor import project_scope_complete
 from app.agents.routing.reference_resolution import (
     NO_MATCH_PROXY,
-    bind_unique_title_match,
     build_resolution_menu,
     collect_authoritative_ids,
     proxy_to_node_id,
@@ -52,15 +51,15 @@ def _resolve_name_outside_menu(
 ) -> None:
     """Bind a free-text name when the structurer returned proxy ``-1`` (no menu match).
 
-    Order: session **ref_bindings** ledger → exact project title → BGE rerank on a
-    small neighbor frontier seeded from ids we already trust this turn.
+    Order: session **ref_bindings** ledger → BGE rerank on a small neighbor frontier
+    seeded from ids we already trust this turn.
     """
     if name in ledger_by_name:
         nid = ledger_by_name[name]
         pass_by_name[name] = nid
         _track_node(seed_node_ids, nid)
         return
-    bound = bind_unique_title_match(store, project_id, name) or rerank_bind_name(
+    bound = rerank_bind_name(
         store,
         project_id,
         name,

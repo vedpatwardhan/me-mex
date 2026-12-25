@@ -272,20 +272,6 @@ def build_rerank_frontier(
     return frontier
 
 
-def bind_unique_title_match(store: Store, project_id: str, name: str) -> str | None:
-    """Return node id when exactly one project node title matches ``name`` (case-insensitive)."""
-    needle = (name or "").strip().lower()
-    if not needle:
-        return None
-    hits: list[str] = []
-    for node in store.list_nodes(project_id):
-        if (node.title or "").strip().lower() == needle:
-            hits.append(node.id)
-            if len(hits) > 1:
-                return None
-    return hits[0] if len(hits) == 1 else None
-
-
 def rerank_bind_name(
     store: Store,
     project_id: str,

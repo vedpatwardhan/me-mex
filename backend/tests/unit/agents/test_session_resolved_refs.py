@@ -1,36 +1,19 @@
 import pytest
 from app.agents.routing import graph_reference_resolver
 from app.agents.routing.graph_reference_resolver import resolve_graph_references
-from app.agents.routing.reference_resolution import (
-    structure_references as real_structure_references,
-)
 from app.agents.session import session_plane
 from app.db import ToolContext
-from app.llm.schemas import ReferenceMention, ReferenceResolutionResult
 from app.models import Node, NodeKind, new_id
 from app.services.checkpoints import JsonCheckpointStore
 from app.tools import gist
-
-
-def _structure_with_title_bind_minus_one(title: str):
-    def _fake(utterance, menu, *, routing_hints, ledger_by_name):
-        if title in (utterance or ""):
-            return ReferenceResolutionResult(
-                references=[
-                    ReferenceMention(mention=title, proxy=-1, kind="name"),
-                ]
-            )
-        return real_structure_references(
-            utterance,
-            menu,
-            routing_hints=routing_hints,
-            ledger_by_name=ledger_by_name,
-        )
-
-    return _fake
+from tests.support.ref_resolve_doubles import (
+    rerank_bind_title_to_id,
+    structure_with_title_bind_minus_one,
+)
 
 
 @pytest.mark.dock_turn_plane
+@pytest.mark.xdist_group(name="ref_resolve_unit")
 def test_session_resolved_refs_persist_within_transcript_window(
     store, project, tmpdir_checkpoint, monkeypatch
 ):
@@ -60,7 +43,12 @@ def test_session_resolved_refs_persist_within_transcript_window(
     monkeypatch.setattr(
         graph_reference_resolver,
         "structure_references",
-        _structure_with_title_bind_minus_one(title),
+        structure_with_title_bind_minus_one(title),
+    )
+    monkeypatch.setattr(
+        graph_reference_resolver,
+        "rerank_bind_name",
+        rerank_bind_title_to_id(title, paper.id),
     )
     refs_a = resolve_graph_references(
         store=store,
@@ -93,6 +81,7 @@ def test_session_resolved_refs_persist_within_transcript_window(
 
 
 @pytest.mark.dock_turn_plane
+@pytest.mark.xdist_group(name="ref_resolve_unit")
 def test_session_resolved_refs_merge_across_turns_in_window(
     store, project, tmpdir_checkpoint, monkeypatch
 ):
@@ -119,7 +108,12 @@ def test_session_resolved_refs_merge_across_turns_in_window(
     monkeypatch.setattr(
         graph_reference_resolver,
         "structure_references",
-        _structure_with_title_bind_minus_one(title),
+        structure_with_title_bind_minus_one(title),
+    )
+    monkeypatch.setattr(
+        graph_reference_resolver,
+        "rerank_bind_name",
+        rerank_bind_title_to_id(title, paper.id),
     )
     refs_a = resolve_graph_references(
         store=store,
