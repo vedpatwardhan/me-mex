@@ -2,10 +2,10 @@ from app.agents.routing.reference_resolution import (
     NO_MATCH_PROXY,
     ResolutionMenuRow,
     proxy_to_node_id,
-    structure_references_heuristic,
 )
 from app.db import ToolContext
 from app.tools import gist
+from tests.support.llm_doubles import structure_references_heuristic
 
 
 def test_proxy_to_node_id_and_no_match():

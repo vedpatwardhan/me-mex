@@ -25,9 +25,9 @@ from app.agents.routing.reference_resolution import (
     bind_unique_title_match,
     build_resolution_menu,
     collect_authoritative_ids,
-    invoke_structure_references,
     proxy_to_node_id,
     rerank_bind_name,
+    structure_references,
 )
 from app.agents.session.session_plane import load_ref_bindings_by_name
 from app.agents.turn.state import ResolvedRefs, empty_resolved_refs
@@ -137,9 +137,8 @@ def resolve_graph_references(
     pass_by_name: dict[str, str] = {}
     unresolved: list[str] = []
 
-    # **invoke_structure_references**: LLM (or offline heuristic) maps utterance phrases
-    # to menu proxies + ``-1``; uses routing_hints + ledger name list as context only.
-    structured = invoke_structure_references(
+    # **structure_references**: LLM maps utterance phrases to menu proxies + ``-1``.
+    structured = structure_references(
         utterance,
         menu,
         routing_hints=hints,

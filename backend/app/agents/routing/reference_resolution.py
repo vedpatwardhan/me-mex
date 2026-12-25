@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-import re
+import logging
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -20,11 +20,9 @@ from app.llm.schemas import ReferenceMention, ReferenceResolutionResult
 from app.prompts import load_prompt
 from app.services.decision_scorer import ScorerNode, get_decision_scorer
 
+_log = logging.getLogger("memex.v2.reference_resolution")
+
 NO_MATCH_PROXY = -1
-_DEIXIS_RE = re.compile(
-    r"\b(it|this|that|the one we approved|the paper|this paper|that paper)\b",
-    re.IGNORECASE,
-)
 
 
 @dataclass
@@ -121,7 +119,10 @@ def build_resolution_menu(
     if genesis_id and genesis_id not in ordered_ids:
         ordered_ids.append(genesis_id)
 
-    # Hints label rows for deixis; they do not add new node ids to ordered_ids.
+    # Tags mark a few *session routing roles* on menu slots that already came from
+    # pins/ledger (current in-flight source, latest ROOT in graph history, Genesis).
+    # They are not general "what this node means in the conversation" labels; that
+    # context lives in routing_hints (recent_turns, ledger names, graph changes).
     hints = routing_hints or {}
     current = hints.get("current_source") or {}
     focus = hints.get("focus_root") or {}
@@ -137,7 +138,7 @@ def build_resolution_menu(
             continue
         if node.project_id != project_id:
             continue
-        # Shown to the structurer in ``_menu_payload``; not used for binding by themselves.
+        # Optional role tags on this proxy only; most menu slots have no tag (title/kind only).
         tags: list[str] = []
         if genesis_id and nid == genesis_id:
             tags.append("genesis")
@@ -190,48 +191,6 @@ def _hints_payload(hints: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def structure_references_heuristic(
-    utterance: str,
-    menu: list[ResolutionMenuRow],
-    *,
-    ledger_by_name: dict[str, str],
-    routing_hints: dict[str, Any],
-) -> ReferenceResolutionResult:
-    """Deterministic structurer for stub/offline tests."""
-    text = (utterance or "").strip()
-    lower = text.lower()
-    refs: list[ReferenceMention] = []
-    used_proxies: set[int] = set()
-
-    for name, node_id in ledger_by_name.items():
-        if name.lower() in lower:
-            proxy = next((r.proxy for r in menu if r.node_id == node_id), NO_MATCH_PROXY)
-            if proxy not in used_proxies and proxy != NO_MATCH_PROXY:
-                refs.append(ReferenceMention(mention=name, proxy=proxy, kind="name"))
-                used_proxies.add(proxy)
-
-    for row in menu:
-        if row.title and row.title.lower() in lower and row.proxy not in used_proxies:
-            refs.append(ReferenceMention(mention=row.title, proxy=row.proxy, kind="name"))
-            used_proxies.add(row.proxy)
-
-    if re.search(r"\bgenesis\b", lower, re.IGNORECASE):
-        row = next((r for r in menu if "genesis" in r.tags), None)
-        if row and row.proxy not in used_proxies:
-            refs.append(ReferenceMention(mention="Genesis", proxy=row.proxy, kind="symbol"))
-            used_proxies.add(row.proxy)
-
-    if _DEIXIS_RE.search(text):
-        current_rows = [r for r in menu if "current_source" in r.tags]
-        if len(current_rows) == 1 and current_rows[0].proxy not in used_proxies:
-            refs.append(ReferenceMention(mention="it", proxy=current_rows[0].proxy, kind="deixis"))
-            used_proxies.add(current_rows[0].proxy)
-        else:
-            refs.append(ReferenceMention(mention="it", proxy=NO_MATCH_PROXY, kind="deixis"))
-
-    return ReferenceResolutionResult(references=refs)
-
-
 def structure_references(
     utterance: str,
     menu: list[ResolutionMenuRow],
@@ -239,17 +198,9 @@ def structure_references(
     routing_hints: dict[str, Any],
     ledger_by_name: dict[str, str],
 ) -> ReferenceResolutionResult:
-    """LLM structurer when live; heuristic otherwise."""
+    """Map utterance phrases to menu proxies via the reference_structure LLM."""
     if not (utterance or "").strip() or not menu:
         return ReferenceResolutionResult(references=[])
-
-    if settings.CHAT_LLM_MODE != "live" or not settings.colab_inference_configured:
-        return structure_references_heuristic(
-            utterance,
-            menu,
-            ledger_by_name=ledger_by_name,
-            routing_hints=routing_hints,
-        )
 
     system = load_prompt("reference_structure.md")
     user = json.dumps(
@@ -271,12 +222,11 @@ def structure_references(
     try:
         result = chain.invoke({"payload": user})
     except RuntimeError:
-        return structure_references_heuristic(
-            utterance,
-            menu,
-            ledger_by_name=ledger_by_name,
-            routing_hints=routing_hints,
+        _log.warning(
+            "reference_structure failed; returning empty references (fail closed)",
+            exc_info=True,
         )
+        return ReferenceResolutionResult(references=[])
     max_proxy = len(menu)
     cleaned: list[ReferenceMention] = []
     for ref in result.references or []:
@@ -371,29 +321,3 @@ def rerank_bind_name(
     if name.lower() in (store.get_node(best_id).title or "").lower():
         return best_id
     return best_id if best_score >= max(settings.RESOLUTION_BIND_MIN_SCORE, 0.35) else None
-
-
-_reference_structure_override: ReferenceResolutionResult | None = None
-
-
-def set_reference_structure_override(result: ReferenceResolutionResult | None) -> None:
-    global _reference_structure_override
-    _reference_structure_override = result
-
-
-def invoke_structure_references(
-    utterance: str,
-    menu: list[ResolutionMenuRow],
-    *,
-    routing_hints: dict[str, Any],
-    ledger_by_name: dict[str, str],
-) -> ReferenceResolutionResult:
-    """Entry point for tests; dispatches to LLM, heuristic, or override."""
-    if _reference_structure_override is not None:
-        return _reference_structure_override
-    return structure_references(
-        utterance,
-        menu,
-        routing_hints=routing_hints,
-        ledger_by_name=ledger_by_name,
-    )

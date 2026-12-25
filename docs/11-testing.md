@@ -232,9 +232,9 @@ When porting a v1 test, **rewrite** against [06](./06-workflows.md) and [04 §6]
 When `backend/.env.test` sets `CHAT_LLM_MODE=live` (default in [`.env.test.example`](../backend/.env.test.example)):
 
 - Agent tests must call the real stack: `resolve_turn_route_async` → `route_intent` → `get_chains()` → Colab.
-- **Forbidden:** `monkeypatch` on `resolve_turn_route_async`, `astream_conversation_utterance`, `set_chains_override(non-None)`, fake supervisor `RunnableLambda`, or skipping workers on dock turns that claim to validate routing.
+- **Forbidden:** `monkeypatch` on `resolve_turn_route_async`, `astream_conversation_utterance`, `get_chains` (on `@pytest.mark.llm` tests), importing `tests.support.llm_doubles` in live-marked modules, fake supervisor `RunnableLambda`, or skipping workers on dock turns that claim to validate routing.
 - **Allowed:** fetch/trafilatura mocks at the tool boundary; pure unit tests on materializers, `job_chain_resolve`, and protocol helpers (`reconcile_supervisor_source_fields` only).
-- **Enforcement:** `backend/tests/pytest_llm_bypass_guard.py` (collection + runtime) and `backend/scripts/check_test_llm_bypass.py` (CI). The same script requires `llm` / `scorer` markers on any test that posts to agent turn endpoints, calls `route_intent` / `get_chains()`, or runs the live retrieval worker (`scan_colab_markers` in `llm_bypass_scan.py`). Offline dev may copy `.env.test` to stub mode: `CHAT_LLM_MODE=stub` (built-in stub chains only—still no per-test routing fakes).
+- **Enforcement:** `backend/tests/pytest_llm_bypass_guard.py` (collection + runtime) and `backend/scripts/check_test_llm_bypass.py` (CI). The same script requires `llm` / `scorer` markers on any test that posts to agent turn endpoints, calls `route_intent` / `get_chains()`, or runs the live retrieval worker (`scan_colab_markers` in `llm_bypass_scan.py`). Deterministic LLM doubles live in `backend/tests/support/llm_doubles.py` (opt-in fixtures such as `stub_chains`); `app/` always calls live gateway/scorer.
 
 ### Coverage migration (job chain)
 

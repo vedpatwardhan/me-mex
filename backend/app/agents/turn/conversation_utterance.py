@@ -10,8 +10,6 @@ from typing import Any
 
 from app.agents.routing.source_reference import resolve_source_reference
 from app.config import settings
-from app.llm import get_chains
-from app.llm.chains import is_chains_overridden
 from app.prompts import load_prompt
 from app.services.llm_gateway import llm_gateway
 
@@ -113,18 +111,6 @@ def _ensure_scope_onboarding_question_suffix(reply: str) -> str:
 
 async def astream_dock_conversation_reply(inp: dict[str, Any]) -> AsyncIterator[str]:
     """Stream conversation tokens to the dock SSE text stream."""
-    if settings.CHAT_LLM_MODE != "live" or is_chains_overridden():
-        chains = get_chains()
-        reply = chains.conversation.invoke(inp)
-        if not isinstance(reply, str):
-            reply = str(reply)
-        if _scope_onboarding_turn(inp):
-            reply = _ensure_scope_onboarding_question_suffix(reply)
-        step = max(1, min(32, len(reply) // 4 or 1))
-        for i in range(0, len(reply), step):
-            yield reply[i : i + step]
-        return
-
     messages = _conversation_openai_messages(inp)
     pieces: list[str] = []
     async for piece in llm_gateway.stream_chat_completion(
@@ -379,11 +365,6 @@ def invoke_conversation_utterance(
     max_tokens: int | None = None,
 ) -> str:
     """Synchronous Conversation invoke for observer / graph approval paths."""
-    if settings.CHAT_LLM_MODE != "live" or is_chains_overridden():
-        chains = get_chains()
-        reply = chains.conversation.invoke(inp)
-        return str(reply or "").strip()
-
     messages = _conversation_openai_messages(inp)
     budget = max_tokens or settings.DOCK_STREAM_MAX_TOKENS
     reply = llm_gateway.generate_chat_completion(

@@ -24,10 +24,9 @@ import pytest
 
 pytest_plugins = ["tests.pytest_llm_bypass_guard", "tests.pytest_timing_telemetry"]
 from app.db.store import Store
-from app.llm.chains import set_chains_override, set_recorded_intradoc
-from app.services.decision_scorer import set_decision_scorer_override
 from fastapi.testclient import TestClient
 from main import app
+from tests.support.llm_doubles import set_recorded_intradoc_for_tests, stub_agent_chains
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
@@ -91,14 +90,17 @@ def reset_job_runtime():
 
 
 @pytest.fixture(autouse=True)
-def reset_llm_overrides():
-    set_chains_override(None)
-    set_recorded_intradoc(None)
-    set_decision_scorer_override(None)
+def reset_test_llm_doubles():
+    set_recorded_intradoc_for_tests(None)
     yield
-    set_chains_override(None)
-    set_recorded_intradoc(None)
-    set_decision_scorer_override(None)
+    set_recorded_intradoc_for_tests(None)
+
+
+@pytest.fixture
+def stub_chains(monkeypatch):
+    """Opt-in deterministic ``get_chains`` for unit tests (not for ``@pytest.mark.llm``)."""
+    monkeypatch.setattr("app.llm.chains.get_chains", stub_agent_chains)
+    yield
 
 
 @pytest.fixture

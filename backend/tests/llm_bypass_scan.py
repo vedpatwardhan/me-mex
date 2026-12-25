@@ -101,7 +101,6 @@ class _ModuleScan(ast.NodeVisitor):
         self.has_llm_marker = False
         self.has_dock_turn_plane_marker = False
         self.violations: list[tuple[int, str]] = []
-        self._set_chains_override_non_none = False
         self._surface_strings: list[str] = []
 
     def visit_Module(self, node: ast.Module) -> None:
@@ -131,13 +130,6 @@ class _ModuleScan(ast.NodeVisitor):
         if isinstance(func, ast.Name) and func.id in SURFACE_CALL_NAMES:
             self.llm_agent_surface = True
 
-        if isinstance(func, ast.Attribute) and func.attr == "set_chains_override":
-            if node.args:
-                arg0 = node.args[0]
-                if not (isinstance(arg0, ast.Constant) and arg0.value is None):
-                    self._set_chains_override_non_none = True
-                    self.llm_agent_surface = True
-
         if isinstance(func, ast.Attribute) and func.attr == "setattr":
             if len(node.args) >= 2:
                 attr = _str_const(node.args[1]) or _attr_tail(node.args[1])
@@ -155,6 +147,13 @@ class _ModuleScan(ast.NodeVisitor):
                 if attr in WORKER_PATCH_DENY and self._file_has_dock_or_route():
                     self.violations.append(
                         (node.lineno, f"monkeypatch.setattr on worker `{attr}` on agent surface")
+                    )
+                if attr == "get_chains" and self.has_llm_marker:
+                    self.violations.append(
+                        (
+                            node.lineno,
+                            "monkeypatch.setattr on `get_chains` forbidden on @pytest.mark.llm",
+                        )
                     )
 
         if isinstance(func, ast.Name) and func.id in BYPASS_NAME_HINTS:
@@ -182,21 +181,6 @@ class _ModuleScan(ast.NodeVisitor):
             self.violations.append((node.lineno, f"fake conversation stream `{node.name}`"))
         self.generic_visit(node)
 
-    def visit_Assign(self, node: ast.Assign) -> None:
-        if isinstance(node.value, ast.Call):
-            func = node.value.func
-            if isinstance(func, ast.Attribute) and func.attr == "RunnableLambda":
-                if _chains_override_context(node):
-                    self._set_chains_override_non_none = True
-                    self.llm_agent_surface = True
-        self.generic_visit(node)
-
-
-def _chains_override_context(assign: ast.Assign) -> bool:
-    """Heuristic: RunnableLambda assigned inside set_chains_override(replace(...)) tree."""
-    _ = assign
-    return True
-
 
 def _read_source_markers(source: str, scanner: _ModuleScan) -> None:
     if "@pytest.mark.llm" in source or "pytest.mark.llm" in source:
@@ -207,17 +191,10 @@ def _read_source_markers(source: str, scanner: _ModuleScan) -> None:
         scanner.llm_agent_surface = True
     if "conversation/turn/stream" in source:
         scanner.llm_agent_surface = True
-    if "set_chains_override(" in source and "set_chains_override(None)" not in source.replace(
-        "set_chains_override(None)", ""
+    if scanner.has_llm_marker and (
+        "tests.support.llm_doubles" in source or "llm_doubles" in source
     ):
-        if "set_chains_override(None)" in source:
-            # file has both None reset and override — still surface
-            scanner.llm_agent_surface = True
-        else:
-            scanner.llm_agent_surface = True
-    if "RunnableLambda" in source and "set_chains_override" in source:
-        scanner.llm_agent_surface = True
-        scanner._set_chains_override_non_none = True
+        scanner.violations.append((1, "llm-marked tests must not import tests.support.llm_doubles"))
     for hint in BYPASS_NAME_HINTS:
         if hint in source:
             pass  # function defs caught by visitor
@@ -247,20 +224,8 @@ def scan_test_file(path: Path) -> list[BypassViolation]:
     _read_source_markers(source, scanner)
     scanner.visit(tree)
 
-    if scanner._set_chains_override_non_none:
-        scanner.violations.append(
-            (1, "set_chains_override with non-None chains (forbidden LLM stub)")
-        )
-
-    if scanner.has_llm_marker:
-        for line, msg in list(scanner.violations):
-            if "set_chains_override" in msg:
-                continue
-        if scanner._set_chains_override_non_none:
-            scanner.violations.append((1, "llm-marked module must not stub chains"))
-
     out: list[BypassViolation] = []
-    enforce = scanner.llm_agent_surface or scanner._set_chains_override_non_none
+    enforce = scanner.llm_agent_surface
     if not enforce:
         return out
 
@@ -294,16 +259,6 @@ def scan_test_file(path: Path) -> list[BypassViolation]:
 def _scan_conftest(path: Path) -> list[BypassViolation]:
     source = path.read_text(encoding="utf-8")
     violations: list[BypassViolation] = []
-    if "set_chains_override(" in source:
-        for line_no, line in enumerate(source.splitlines(), start=1):
-            if "set_chains_override(" in line and "set_chains_override(None)" not in line:
-                violations.append(
-                    BypassViolation(
-                        path=path,
-                        line=line_no,
-                        message="conftest may only call set_chains_override(None)",
-                    )
-                )
     for line_no, line in enumerate(source.splitlines(), start=1):
         for attr in ROUTING_ATTR_DENY:
             if f'"{attr}"' in line or f"'{attr}'" in line:

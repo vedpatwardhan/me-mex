@@ -110,22 +110,6 @@ class TracingDecisionScorer:
         return probs
 
 
-_scorer_override: DecisionScorerProtocol | None = None
-
-
-def set_decision_scorer_override(scorer: DecisionScorerProtocol | None) -> None:
-    """Replace the process-wide scorer (tests); pass None to clear."""
-    global _scorer_override
-    _scorer_override = scorer
-
-
 def get_decision_scorer() -> DecisionScorerProtocol:
-    """Return live HTTP, mock, or overridden scorer wrapped in tracing."""
-    if _scorer_override is not None:
-        return _scorer_override
-    inner: DecisionScorerProtocol
-    if settings.DECISION_SCORER_MODE == "live":
-        inner = HttpDecisionScorer()
-    else:
-        inner = MockDecisionScorer()
-    return TracingDecisionScorer(inner)
+    """Return live HTTP scorer wrapped in tracing."""
+    return TracingDecisionScorer(HttpDecisionScorer())

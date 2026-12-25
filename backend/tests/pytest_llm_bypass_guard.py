@@ -85,18 +85,4 @@ def _guard_live_llm_monkeypatch(monkeypatch, request):
 
     monkeypatch.setattr(monkeypatch, "setattr", guarded_setattr)
 
-    import app.llm.chains as chains_mod
-
-    original_override = chains_mod.set_chains_override
-
-    def guarded_chains_override(chains):
-        if chains is not None:
-            pytest.fail(
-                "Runtime guard: set_chains_override(non-None) forbidden when CHAT_LLM_MODE=live "
-                f"(test: {request.node.nodeid})"
-            )
-        return original_override(chains)
-
-    monkeypatch.setattr(chains_mod, "set_chains_override", guarded_chains_override)
-
     yield
