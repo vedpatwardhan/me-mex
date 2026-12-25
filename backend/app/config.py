@@ -150,7 +150,12 @@ class Settings:
         "SUPERVISOR_GRAPH_CANDIDATES_PAYLOAD", 12, minimum=1
     )
     RESOLUTION_MENU_CAP: int = _env_int("RESOLUTION_MENU_CAP", 32, minimum=4)
-    RESOLUTION_RERANK_CAP: int = _env_int("RESOLUTION_RERANK_CAP", 40, minimum=4)
+    # Reference bind (−1 mentions): scorer BFS from seeds — O(depth × frontier) HTTP hops, not LLM
+    RESOLUTION_BIND_MAX_DEPTH: int = _env_int("RESOLUTION_BIND_MAX_DEPTH", 5, minimum=0)
+    RESOLUTION_BIND_TOP_K: int = _env_int("RESOLUTION_BIND_TOP_K", 3, minimum=1)
+    RESOLUTION_BIND_MAX_NODES_SCORED: int = _env_int(
+        "RESOLUTION_BIND_MAX_NODES_SCORED", 200, minimum=4
+    )
     RESOLUTION_BIND_MIN_SCORE: float = float(os.getenv("RESOLUTION_BIND_MIN_SCORE", "0.25"))
     INTRADOC_BG_SLEEP_S: float = float(os.getenv("INTRADOC_BG_SLEEP_S", "0"))
 

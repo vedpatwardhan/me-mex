@@ -43,7 +43,6 @@ def _resolve_name_outside_menu(
     project_id: str,
     name: str,
     *,
-    ledger_by_name: dict[str, str],
     seed_node_ids: list[str],
     genesis_id: str | None,
     pass_by_name: dict[str, str],
@@ -51,21 +50,10 @@ def _resolve_name_outside_menu(
 ) -> None:
     """Bind a free-text name when the structurer returned proxy ``-1`` (no menu match).
 
-    Order: session **ref_bindings** ledger → BGE rerank on a small neighbor frontier
-    seeded from ids we already trust this turn.
+    Uses mention-query DecisionScorer BFS from turn seeds (score seeds, expand top-K neighbors per hop).
+    Prior ``ref_bindings`` names are structurer hints only—not exact-match binds here.
     """
-    if name in ledger_by_name:
-        nid = ledger_by_name[name]
-        pass_by_name[name] = nid
-        _track_node(seed_node_ids, nid)
-        return
-    bound = rerank_bind_name(
-        store,
-        project_id,
-        name,
-        seed_node_ids,
-        genesis_id=genesis_id,
-    )
+    bound = rerank_bind_name(store, project_id, name, seed_node_ids, genesis_id=genesis_id)
     if bound:
         pass_by_name[name] = bound
         _track_node(seed_node_ids, bound)
@@ -155,7 +143,6 @@ def resolve_graph_references(
                 store,
                 project_id,
                 mention,
-                ledger_by_name=ledger_by_name,
                 seed_node_ids=node_ids,
                 genesis_id=genesis_id,
                 pass_by_name=pass_by_name,

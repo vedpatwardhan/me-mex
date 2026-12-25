@@ -1,4 +1,4 @@
-"""Reference resolution v2: menu, LLM structurer, BGE rerank bind."""
+"""Reference resolution v2: menu, LLM structurer, mention-query scorer BFS bind."""
 
 from __future__ import annotations
 
@@ -237,41 +237,6 @@ def structure_references(
     return ReferenceResolutionResult(references=cleaned)
 
 
-def build_rerank_frontier(
-    store: Store,
-    project_id: str,
-    seed_ids: list[str],
-    *,
-    genesis_id: str | None,
-) -> list[str]:
-    """Bounded neighbor expansion for BGE rerank (mechanical, no LLM)."""
-    cap = settings.RESOLUTION_RERANK_CAP
-    seeds: list[str] = []
-    if genesis_id:
-        seeds.append(genesis_id)
-    for sid in seed_ids:
-        s = str(sid or "").strip()
-        if s and s not in seeds:
-            seeds.append(s)
-    frontier: list[str] = []
-    seen = set(seeds)
-    for seed in seeds:
-        for nid in store.neighbors(seed):
-            if nid in seen:
-                continue
-            seen.add(nid)
-            try:
-                node = store.get_node(nid)
-            except NotFoundError:
-                continue
-            if node.project_id != project_id:
-                continue
-            frontier.append(nid)
-            if len(frontier) >= cap:
-                return frontier
-    return frontier
-
-
 def rerank_bind_name(
     store: Store,
     project_id: str,
@@ -280,14 +245,38 @@ def rerank_bind_name(
     *,
     genesis_id: str | None,
 ) -> str | None:
-    """BGE reranker bind for one name string; None if ambiguous."""
+    """Bind a mention via mention-query BGE BFS (seeds, then neighbor waves); None if ambiguous."""
     name = (name or "").strip()
     if not name:
         return None
-    frontier_ids = build_rerank_frontier(store, project_id, seed_ids, genesis_id=genesis_id)
-    if not frontier_ids:
+
+    max_depth = settings.RESOLUTION_BIND_MAX_DEPTH
+    top_k = max(1, settings.RESOLUTION_BIND_TOP_K)
+    max_nodes = settings.RESOLUTION_BIND_MAX_NODES_SCORED
+    min_score = settings.RESOLUTION_BIND_MIN_SCORE
+
+    seeds: list[str] = []
+
+    def _project_node_id(nid: str) -> str | None:
+        try:
+            node = store.get_node(nid)
+        except NotFoundError:
+            return None
+        if node.project_id != project_id:
+            return None
+        return node.id
+
+    if genesis_id:
+        gid = _project_node_id(str(genesis_id).strip())
+        if gid:
+            seeds.append(gid)
+    for raw in seed_ids:
+        sid = _project_node_id(str(raw or "").strip())
+        if sid and sid not in seeds:
+            seeds.append(sid)
+    if not seeds:
         return None
-    front = [_scorer_node(store, nid) for nid in frontier_ids]
+
     query = ScorerNode(
         id="__ref_query__",
         title=name,
@@ -295,15 +284,70 @@ def rerank_bind_name(
         gist=name,
         description=name,
     )
-    probs = get_decision_scorer().score(query, front)
-    ranked = sorted(probs.items(), key=lambda item: item[1], reverse=True)
-    if not ranked:
-        return None
-    best_id, best_score = ranked[0]
-    if best_score < settings.RESOLUTION_BIND_MIN_SCORE:
-        return None
-    if len(ranked) > 1 and ranked[1][1] >= best_score * 0.92:
-        return None
-    if name.lower() in (store.get_node(best_id).title or "").lower():
-        return best_id
-    return best_id if best_score >= max(settings.RESOLUTION_BIND_MIN_SCORE, 0.35) else None
+    scorer = get_decision_scorer()
+    visited: set[str] = set()
+    all_probs: dict[str, float] = {}
+    nodes_scored = 0
+    frontier: list[str] = list(seeds)
+    depth = 0
+
+    def _accept_from_accumulated() -> str | None:
+        ranked = sorted(all_probs.items(), key=lambda item: item[1], reverse=True)
+        if not ranked:
+            return None
+        best_id, best_score = ranked[0]
+        if best_score < min_score:
+            return None
+        if len(ranked) > 1 and ranked[1][1] >= best_score * 0.92:
+            return None
+        if name.lower() in (store.get_node(best_id).title or "").lower():
+            return best_id
+        return best_id if best_score >= max(min_score, 0.35) else None
+
+    while frontier:
+        batch: list[str] = []
+        for nid in frontier:
+            if nid in visited:
+                continue
+            if _project_node_id(nid) is None:
+                continue
+            batch.append(nid)
+        if not batch:
+            break
+        remaining = max_nodes - nodes_scored
+        if remaining <= 0:
+            break
+        if len(batch) > remaining:
+            batch = batch[:remaining]
+
+        visited.update(batch)
+        nodes_scored += len(batch)
+        front = [_scorer_node(store, nid) for nid in batch]
+        probs = scorer.score(query, front)
+        all_probs.update(probs)
+
+        bound = _accept_from_accumulated()
+        if bound:
+            return bound
+
+        if depth >= max_depth:
+            break
+
+        hop_ranked = sorted(probs.items(), key=lambda item: item[1], reverse=True)
+        expand_from = [nid for nid, _ in hop_ranked[:top_k]]
+
+        next_frontier: list[str] = []
+        seen_next: set[str] = set()
+        for eid in expand_from:
+            for nid in store.neighbors(eid):
+                if nid in visited or nid in seen_next:
+                    continue
+                if _project_node_id(nid) is None:
+                    continue
+                seen_next.add(nid)
+                next_frontier.append(nid)
+
+        frontier = next_frontier
+        depth += 1
+
+    return None
