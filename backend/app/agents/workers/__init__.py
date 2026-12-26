@@ -10,7 +10,6 @@ from typing import Any
 
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
-from app.agents.routing.context_preprocessor import apply_custom_fields_to_text
 from app.agents.routing.dispatch_materializer import ordered_field_references
 from app.agents.routing.routing_payload import build_structure_session_context
 from app.agents.routing.source_reference import resolve_source_reference
@@ -357,7 +356,7 @@ def conversation_worker(
     Args:
         ctx: Project/thread store handle.
         text: User utterance.
-        context: Optional turn context for custom-field text augmentation.
+        context: Optional turn context (``custom_fields`` already merged into ``text``).
         gist_draft: When set, return this text directly (supervisor-supplied gist preview).
 
     Returns:
@@ -366,9 +365,8 @@ def conversation_worker(
     if gist_draft:
         return {"reply": gist_draft, "graph_write": False}
     proj = ctx.store.get_project(ctx.project_id)
-    effective = apply_custom_fields_to_text(text, context)
     reply = get_chains().conversation.invoke(
-        {"text": effective, "project_scope": proj.introduction or ""}
+        {"text": text, "project_scope": proj.introduction or ""}
     )
     return {"reply": reply, "graph_write": False}
 

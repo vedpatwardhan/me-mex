@@ -282,28 +282,26 @@ def resolve_turn_route(
 ) -> tuple[WorkerRoute, str, bool]:
     """Run Supervisor routing for one dock turn (sync; may invoke LLM/HTTP).
 
-    Merges custom fields into text, uses ``context_json`` graph candidates when set,
-    calls ``route_intent``, normalizes link routes, and applies P1 scope gating.
+    Expects ``text`` already merged with ``custom_fields`` (see ``invoke_turn_graph``).
+    Uses ``context_json`` graph candidates when set, calls ``route_intent``, normalizes
+    link routes, and applies P1 scope gating.
 
     Args:
         store: Project graph store.
         project_id: Project identifier.
         thread_id: Session thread (passed through context; used by callers).
-        text: Raw user message.
+        text: Turn utterance after custom-field merge.
         context_json: Full routing context for the Supervisor (must include
             server-built ``graph_candidates``).
 
     Returns:
         Tuple of ``(WorkerRoute decision, effective_text, scope_blocked)``.
     """
-    from app.agents.routing.context_preprocessor import (
-        apply_custom_fields_to_text,
-        apply_project_scope_routing,
-    )
+    from app.agents.routing.context_preprocessor import apply_project_scope_routing
     from app.agents.workers import route_intent
 
     project = store.get_project(project_id)
-    effective = apply_custom_fields_to_text(text, context_json or {})
+    effective = text
     routing_context = dict(context_json or {})
     routing_context["scope_approval_pending"] = False
     decision = route_intent(effective, routing_context, project)

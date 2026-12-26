@@ -8,6 +8,7 @@ from typing import Any, Literal
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, StateGraph
 
+from app.agents.routing.context_preprocessor import apply_custom_fields_to_text
 from app.agents.routing.graph_reference_resolver import (
     introduction_complete_for_project,
     resolve_graph_references,
@@ -207,9 +208,12 @@ def invoke_turn_graph(
     turn_id: str,
 ) -> TurnState:
     """Run the full turn graph synchronously (plan + dispatch; no conversation LLM)."""
+    ctx = dict(context_json or {})
+    utterance = apply_custom_fields_to_text(text, ctx)
     initial: TurnState = {
-        "text": text,
-        "context_json": dict(context_json or {}),
+        "text": utterance,
+        "effective_text": utterance,
+        "context_json": ctx,
         "project_id": project_id,
         "thread_id": thread_id,
         "turn_id": turn_id,

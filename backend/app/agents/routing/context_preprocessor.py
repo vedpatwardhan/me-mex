@@ -1,4 +1,9 @@
-"""Deterministic turn prep helpers (custom_fields, P1 scope gate)—used by supervisor graph node and voice dispatch."""
+"""Deterministic turn prep helpers (custom_fields, P1 scope gate).
+
+``apply_custom_fields_to_text`` runs once per dock turn in ``invoke_turn_graph`` (before
+reference resolve, Supervisor, and workers). Callers of ``resolve_turn_route`` in isolation
+must pass already-merged ``text`` or merge with the same helper first.
+"""
 
 from __future__ import annotations
 

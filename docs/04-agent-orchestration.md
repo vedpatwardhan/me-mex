@@ -126,7 +126,7 @@ Every turn (voice or REST):
 
 **Supervisor graph node** (entry; deterministic prep + routing LLM):
 
-- Applies **`context_preprocessor`** helpers: **`custom_fields` authoritative** over conflicting STT in `text` → `effective_text`.
+- **`custom_fields` → utterance merge** happens once at **`invoke_turn_graph`** entry (`apply_custom_fields_to_text`); downstream Supervisor, resolve, and workers use that text.
 - **`route_intent`** calls the Supervisor chain ([§8](#8-supervisor-routing-intent--agent)) to pick the worker kind; P1 **scope_blocked** forces `conversation` until introduction is set (see §7).
 - Project introduction is injected into worker/supervisor prompts at invoke time—not inside this node.
 
