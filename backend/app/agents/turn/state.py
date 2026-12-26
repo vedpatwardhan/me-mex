@@ -47,6 +47,7 @@ class TurnState(TypedDict, total=False):
     dispatched_worker: str | None
     jobs: Annotated[list[dict[str, Any]], operator.add]
     turn_outcome: str
+    session_briefing: dict[str, Any]
 
 
 def empty_resolved_refs() -> ResolvedRefs:

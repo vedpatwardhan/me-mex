@@ -2,7 +2,7 @@
 
 from unittest.mock import patch
 
-from app.agents.turn.graph import invoke_turn_graph
+from app.agents.turn.graph import dispatch_tasks, invoke_turn_graph
 from app.llm.schemas import RouteTask, SupervisorPlan
 
 
@@ -41,6 +41,12 @@ def test_invoke_dock_gist_link_creates_pending_link_sse_path(
                 source_reference=paper,
                 target_ids=[genesis_id],
             ),
+            RouteTask(
+                worker="conversation",
+                intent="conversation",
+                dispatch=False,
+                reply="Starting gist and will link to Genesis when ready.",
+            ),
         ],
     )
     mock_route.return_value = (decision, f"summary\npaper={paper}", False)
@@ -70,7 +76,7 @@ def test_invoke_dock_gist_link_creates_pending_link_sse_path(
     mock_dispatch.side_effect = _dispatch
     mock_pending.side_effect = _pending
 
-    final = invoke_turn_graph(
+    planned = invoke_turn_graph(
         text="summary and genesis",
         context_json={
             "active_project_id": project_id,
@@ -80,6 +86,8 @@ def test_invoke_dock_gist_link_creates_pending_link_sse_path(
         thread_id=thread_id,
         turn_id="turn-gist-link",
     )
+    assert planned.get("dispatch_pending") is True
+    final = dispatch_tasks(planned)
 
     assert final.get("dispatch_pending") is True
     assert mock_dispatch.called

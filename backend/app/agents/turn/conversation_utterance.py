@@ -176,6 +176,7 @@ class UtteranceIntent(StrEnum):
     PROACTIVE_REVIEW = "proactive_review"
     GIST_FOLLOWUP = "gist_followup"
     APPROVAL_ACK = "approval_ack"
+    SUPERVISOR_BRIEF = "supervisor_brief"
 
 
 def strip_source_fields_for_intent(
@@ -187,6 +188,7 @@ def strip_source_fields_for_intent(
         UtteranceIntent.DISPATCH_INTERIM,
         UtteranceIntent.MULTI_DISPATCH_INTERIM,
         UtteranceIntent.CLARIFICATION,
+        UtteranceIntent.SUPERVISOR_BRIEF,
     }:
         return {}
     return user_fields or {}

@@ -229,6 +229,16 @@ export function applyStreamEvent(
   // assistant transcript content for the latest conversational turn.
   if (type === 'proactive_reply') return state;
   if (type === 'assistant_followup' && typeof ev.text === 'string') {
+    const streaming = Boolean((ev as { stream?: boolean }).stream);
+    if (streaming) {
+      const prev = state.latestReply || '';
+      const next = prev + ev.text;
+      return {
+        ...state,
+        latestReply: next,
+        turns: replaceLastAssistantTurn(state.turns, next),
+      };
+    }
     return {
       ...state,
       latestReply: ev.text,

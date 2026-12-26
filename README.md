@@ -180,7 +180,7 @@ flowchart TB
 
 All agent and graph endpoints live under **`/api/*`** (`/api/projects`, `/api/conversation/turn/stream`, `/api/agent/resume`, …). Details: [docs/04-agent-orchestration.md](./docs/04-agent-orchestration.md).
 
-**Dock routing:** `POST /api/conversation/turn/stream` runs the full dock **LangGraph** (scope → context → resolve refs → capped Supervisor → materialize `dispatch_tasks` → enqueue jobs). **Conversation** streams only after the graph returns, from `speak_plan` / clarify state.
+**Dock routing:** `POST /api/conversation/turn/stream` runs the conversation-turn **LangGraph** (scope → context → resolve refs → capped Supervisor → materialize `dispatch_tasks`). **Conversation** streams from the Supervisor `conversation` task brief after materialize; specialist jobs enqueue via `dispatch_tasks` (full `work_queue`) without waiting on worker terminal. Job completion triggers a second Supervisor turn → proactive session SSE tokens.
 
 ---
 

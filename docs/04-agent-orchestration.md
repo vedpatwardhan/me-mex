@@ -276,7 +276,7 @@ The **Supervisor LLM** is the sole **planner** for every turn. It emits `Supervi
 | [`supervisor_prep.prepare_supervisor_fields`](../backend/app/agents/routing/supervisor_prep.py) | Scope status + slim `planning_contract` on `turn_context` |
 | [`supervisor_invoke.invoke_supervisor_route`](../backend/app/agents/routing/supervisor_invoke.py) | One `supervisor.invoke` → `WorkerRoute` JSON |
 | [`workers.route_intent`](../backend/app/agents/workers/route.py) | Prep + one Supervisor LLM call → `SupervisorPlan` (no post-LLM task rewrites) |
-| [`dispatch_materializer.materialize_dispatches`](../backend/app/agents/dispatch_materializer.py) | Validate tasks, fan out routes (`chain_plan_incomplete`, `multi_source_plan_required` → clarify); **no** auto `defer` / `after_affinity_keys` wiring |
+| [`dispatch_materializer.materialize_dispatches`](../backend/app/agents/routing/dispatch_materializer.py) | Validate tasks (incl. mandatory `conversation` row), fan out routes (`chain_plan_incomplete`, `multi_source_plan_required` → clarify); **no** auto `defer` / `after_affinity_keys` wiring |
 | [`job_chain_resolve`](../backend/app/agents/job_chain_resolve.py) + [`job_chain`](../backend/app/agents/job_chain.py) | Execute declared blockers; materialize successor context when deferred jobs run |
 
 **Forbidden:** post-LLM code that invents, prepends, or expands `tasks`; rewrites worker/intent on the Supervisor plan; link `target_ids` / `root_id` backfill after routing; utterance-regex reroutes; auto `_wire_same_turn_dispatch_chain`; swap-root link repair; guessing routes from malformed Supervisor JSON.
@@ -288,6 +288,18 @@ The **Supervisor LLM** is the sole **planner** for every turn. It emits `Supervi
 Single Supervisor system prompt ([`worker_route.md`](../backend/app/prompts/worker_route.md)); per-turn facts live in the human JSON (sliced from `turn_context`). No `force_gist_commit` / `force_scope_commit` routing flags.
 
 Live tests that assert chaining call **`invoke_supervisor_route`** or **`route_intent`**—see [11-testing.md](./11-testing.md) §10.
+
+### 8.2 Conversation task + assistant reply (normative)
+
+Every non-clarify `SupervisorPlan` with `tasks` must include **exactly one** `conversation` row with `dispatch=false`. The **reply brief** for the user-visible assistant message lives on that row (`reply` / `content`), not on plan-level `reply` when any specialist row has `dispatch=true`. [`dispatch_materializer.materialize_dispatches`](../backend/app/agents/routing/dispatch_materializer.py) fails closed with `conversation_task_required` when the row is missing or duplicated; Python does **not** backfill tasks.
+
+| Turn kind | Planner | User-visible text | Job enqueue |
+|-----------|---------|-------------------|-------------|
+| **User** (`POST /api/conversation/turn/stream`) | One Supervisor call | Conversation LLM streams from the `conversation` task brief (+ planned workers / `job_ids` when available) **without waiting** for specialist workers to **finish** | [`dispatch_tasks`](../backend/app/agents/turn/graph.py) overlaps Conversation streaming (enqueue starts in parallel, not after worker terminal) |
+| **Job create / running / pending** | None | Dock `job_update` / cards only | — |
+| **Job terminal** (`done`, `error`, `cancelled`, `awaiting_approval`) | **Completion** Supervisor (`turn_kind: worker_completion`) | Same Conversation utterance chain; tokens on session SSE as `completion_token` / `completion_turn_end` | No specialist re-dispatch unless Supervisor plans new work on a later **user** turn |
+
+**Forbidden on dispatch user turns:** `speak_plan` / `DISPATCH_INTERIM` templates, Observer gist/completion Conversation shortcuts, or a completion Supervisor turn at job **create**. Proactive status copy is **only** from the completion turn path ([`completion_turn.schedule_completion_turn`](../backend/app/agents/turn/completion_turn.py)), triggered from [`observer_ingest_job`](../backend/app/agents/session/session_plane.py) when `should_schedule_completion_turn` is true—not from `create_pending_job` or non-terminal `job_update` publishes.
 
 | User intent (examples) | Agent | Graph write? | Voice foreground (plane 1) |
 |------------------------|-------|--------------|----------------------------|
@@ -544,7 +556,7 @@ Barge-in → cancel foreground TTS/stream only; debounce proactive TTS per job_i
 
 | Rule | Detail |
 |------|--------|
-| Trigger | Job `done` or `awaiting_approval` after Observer ingests worker output |
+| Trigger | Job terminal status after Observer ingests worker output → **completion Supervisor turn** → Conversation SSE (`completion_token`) |
 | Dock | WorkflowAgent creates/updates recommendation row **always** |
 | Voice | Unsolicited status/proactive lines only when unmuted; requested completed Gist answers are delivered to the dock and may be spoken even while the mic is muted |
 | Style | 1–3 concise sentences; source-result follow-ups paraphrase only worker-provided evidence, without long quotations or unsupported facts |
@@ -568,6 +580,6 @@ Honest gap table — engineering backlog after this spec:
 | Voice spoken reply always Conversation-first | Yes | Partial — dispatch/clarification/proactive via Conversation LLM on voice stream; worker dock `reply` not spoken on hot path |
 | Background jobs for heavy intents | All routed kinds async | Partial — intradoc + `INTRADOC_BG` flag only |
 | Streamed tokens to TTS from Conversation | Yes | Voice stream streams Conversation; REST harness may still sync workers |
-| Proactive job-complete TTS | Always (§12.12) | Partial — Observer generates proactive/gist follow-up via Conversation |
+| Proactive job-complete TTS | Always (§12.12) | Partial — completion Supervisor + Conversation SSE; Observer no longer calls Conversation for gist/completion templates |
 | `session_briefing` on Conversation | Yes | Partial — embedded in voice stream prompts |
 | `context_json.dock_turn` | Removed | Conversation stream always may foreground-dispatch workers |

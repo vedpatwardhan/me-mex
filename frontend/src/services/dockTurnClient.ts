@@ -170,6 +170,20 @@ export function subscribeSessionEvents(
             onEvent(raw);
             return;
           }
+          if (type === 'completion_token' && typeof raw.content === 'string') {
+            onEvent({
+              type: 'assistant_followup',
+              text: raw.content,
+              job_id: raw.job_id,
+              stream: true,
+              turn_id: raw.turn_id,
+            });
+            return;
+          }
+          if (type === 'completion_turn_end') {
+            onEvent({ type: 'completion_turn_end', turn_id: raw.turn_id, job_id: raw.job_id });
+            return;
+          }
           if (type === 'job_update' || type === 'job_delete' || type === 'recommendation') {
             onEvent(raw);
           }

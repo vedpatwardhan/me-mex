@@ -715,30 +715,6 @@ def observer_ingest_job(
     jid = job.get("job_id")
     snippet = (worker_output.get("reply") or "")[:400]
     wa = run_workflow_agent(job=job, worker_output=worker_output)
-    assistant_followup: str | None = None
-    worker_name = str(job.get("worker") or job.get("kind") or "")
-    if (
-        worker_name == "gist"
-        and job.get("status") in {"done", "awaiting_approval"}
-        and (
-            worker_output.get("source_summary")
-            or worker_output.get("source_error")
-            or worker_output.get("error")
-        )
-    ):
-        assistant_followup = _gist_followup_utterance(
-            project_id=project_id,
-            thread_id=thread_id,
-            job=job,
-            worker_output=worker_output,
-        )
-    elif _should_worker_completion_followup(job, worker_output):
-        assistant_followup = _worker_completion_followup_utterance(
-            project_id=project_id,
-            thread_id=thread_id,
-            job=job,
-            worker_output=worker_output,
-        )
     with _update_checkpoint(thread_id) as state:
         jobs: list[dict[str, Any]] = list(state.get("jobs") or [])
         jobs = [j for j in jobs if j.get("job_id") != jid]
@@ -750,8 +726,6 @@ def observer_ingest_job(
             state["last_worker_result_snippet"] = snippet
         state["recommendation_cards"] = wa.get("recommendation_cards") or []
         state["proactive_script"] = wa.get("proactive_script") or ""
-        if assistant_followup:
-            state["last_worker_result_snippet"] = assistant_followup[:400]
 
     if job.get("status") == "done" and worker_output.get("graph_write"):
         record_recent_graph_change(
@@ -768,44 +742,15 @@ def observer_ingest_job(
         thread_id,
         {"type": "job_update", "job": job, "source": "observer"},
     )
-    if assistant_followup:
-        append_transcript_turn(thread_id, role="assistant", text=assistant_followup)
-        publish_session_event(
-            thread_id,
-            {
-                "type": "assistant_followup",
-                "job_id": jid,
-                "worker": worker_name,
-                "text": assistant_followup,
-            },
-        )
-    proactive_meta = wa.get("proactive_meta")
-    should_proactive = bool(proactive_meta) and (
-        (
-            job.get("status") == "awaiting_approval"
-            and (worker_output.get("approval_id") or job.get("approval_id"))
-            and not assistant_followup
-        )
-        or (job.get("status") == "done" and not assistant_followup)
+    from app.agents.turn.completion_turn import schedule_completion_turn
+
+    schedule_completion_turn(
+        project_id=project_id,
+        thread_id=thread_id,
+        job=job,
+        worker_output=worker_output,
     )
-    if should_proactive:
-        proactive = _proactive_utterance(
-            project_id=project_id,
-            thread_id=thread_id,
-            meta=proactive_meta or {},
-        )
-        state_proactive = proactive or ""
-        with _update_checkpoint(thread_id) as state:
-            state["proactive_script"] = state_proactive[:512]
-        publish_session_event(
-            thread_id,
-            {
-                "type": "proactive",
-                "job_id": jid,
-                "text": proactive,
-                "recommendation_cards": wa.get("recommendation_cards"),
-            },
-        )
+    if wa.get("recommendation_cards"):
         publish_session_event(
             thread_id,
             {

@@ -27,6 +27,7 @@ class TurnContext(TypedDict, total=False):
     project_scope_status: str
     planning_contract: dict[str, Any]
     link_target_rows: list[dict[str, str]]
+    session_briefing: dict[str, Any]
 
 
 def build_turn_context(
@@ -45,7 +46,7 @@ def build_turn_context(
         ctx_json: Raw dock HTTP ``context_json`` (client seed only; not stored on graph state).
 
     Returns:
-        ``(turn_context, briefing)`` — graph state holds ``turn_context``; speak rebuilds briefing.
+        ``(turn_context, briefing)`` — full briefing also on ``turn_context.session_briefing`` for Conversation.
     """
     # Session snapshot (jobs, scope phase, reorg approvals): full shape for Convo/dock;
     # only a trimmed subset is copied into turn_context.session_state for Supervisor.
@@ -83,6 +84,7 @@ def build_turn_context(
             "recent_jobs": briefing.get("recent_jobs") or [],
             "pending_jobs": briefing.get("pending_jobs") or [],
         },
+        "session_briefing": briefing,
     }
 
     return turn, briefing

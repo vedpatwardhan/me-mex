@@ -38,6 +38,7 @@ def test_invoke_turn_graph_resolve_before_supervisor(mock_route, store, project_
                     worker="conversation",
                     intent="conversation",
                     dispatch=False,
+                    reply="Happy to help with linking Genesis.",
                 ),
             ],
         ),

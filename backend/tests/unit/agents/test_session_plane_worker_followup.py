@@ -2,11 +2,16 @@ from app.agents.session import session_plane
 from app.services.checkpoints import JsonCheckpointStore
 
 
-def test_project_scope_done_emits_assistant_followup(project, tmpdir_checkpoint, monkeypatch):
+def test_project_scope_done_schedules_completion_turn(project, tmpdir_checkpoint, monkeypatch):
     monkeypatch.setattr(
         session_plane,
         "_checkpoint",
         JsonCheckpointStore(str(tmpdir_checkpoint)),
+    )
+    scheduled: list[dict] = []
+    monkeypatch.setattr(
+        "app.agents.turn.completion_turn.schedule_completion_turn",
+        lambda **kwargs: scheduled.append(kwargs),
     )
     events: list[dict] = []
     monkeypatch.setattr(
@@ -36,18 +41,21 @@ def test_project_scope_done_emits_assistant_followup(project, tmpdir_checkpoint,
         },
     )
 
-    followup = next(event for event in events if event.get("type") == "assistant_followup")
-    assert followup["worker"] == "project_scope"
-    assert "scope" in followup["text"].lower()
-    assert "link" in followup["text"].lower() or "source" in followup["text"].lower()
-    assert not any(event.get("type") == "proactive" for event in events)
+    assert len(scheduled) == 1
+    assert scheduled[0]["worker_output"].get("scope_committed") is True
+    assert not any(event.get("type") == "assistant_followup" for event in events)
 
 
-def test_link_done_emits_assistant_followup(project, tmpdir_checkpoint, monkeypatch):
+def test_link_done_schedules_completion_turn(project, tmpdir_checkpoint, monkeypatch):
     monkeypatch.setattr(
         session_plane,
         "_checkpoint",
         JsonCheckpointStore(str(tmpdir_checkpoint)),
+    )
+    scheduled: list[dict] = []
+    monkeypatch.setattr(
+        "app.agents.turn.completion_turn.schedule_completion_turn",
+        lambda **kwargs: scheduled.append(kwargs),
     )
     events: list[dict] = []
     monkeypatch.setattr(
@@ -72,6 +80,5 @@ def test_link_done_emits_assistant_followup(project, tmpdir_checkpoint, monkeypa
         worker_output={"reply": "Linked.", "graph_write": True},
     )
 
-    followup = next(event for event in events if event.get("type") == "assistant_followup")
-    assert followup["worker"] == "link"
-    assert "graph" in followup["text"].lower()
+    assert len(scheduled) == 1
+    assert scheduled[0]["job"]["worker"] == "link"

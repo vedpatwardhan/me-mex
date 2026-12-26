@@ -108,17 +108,20 @@ INTENTS_BY_WORKER: dict[str, tuple[str, ...]] = {
 INTENT_DESCRIPTIONS: dict[str, dict[str, str]] = {
     "conversation": {
         "conversation": (
-            "Short Q&A, comparisons, and planning dialogue with no graph writes. "
-            "Use when the user is not requesting ingest, links, scope save, job control, "
-            "or mutable/immutable node edits."
+            "**Required on every plan:** exactly one row with ``dispatch=false``. "
+            "Delegates user-visible assistant text to the Conversation layer via ``reply`` "
+            "/ ``content`` (brief: acknowledge queued jobs, answer questions, completion status). "
+            "No graph writes. Pair with specialist tasks when needed; do not omit this row."
         ),
     },
     "gist": {
         "create_gist": (
             "Create or commit a gist-only ROOT: summarize a supplied source (URL, field, or "
-            "raw_text) **or** commit gist title/body the user already provided. Only when the "
-            "ROOT has **no** CONCEPT_I children. Do not dispatch when project scope is unset. "
-            "Set ``source_field`` / ``source_reference`` only from user-supplied ``custom_fields``."
+            "raw_text) **or** commit gist title/body the user already provided. Use "
+            "``dispatch=true`` when this row should run. Only when the ROOT has **no** CONCEPT_I "
+            "children. Do not dispatch when project scope is unset. Set ``source_field`` / "
+            "``source_reference`` only from user-supplied ``custom_fields``; for title/body-only "
+            "commits, set ``title`` / ``content`` from ``custom_fields``."
         ),
         "update_gist": (
             "Revise title or gist body on a gist-only ROOT (no CONCEPT_I neighbors). If the "
@@ -177,8 +180,9 @@ INTENT_DESCRIPTIONS: dict[str, dict[str, str]] = {
     },
     "retrieval": {
         "query_related": (
-            "Traverse from a seed node, highlight related subgraph, summarize in chat; "
-            "no graph writes."
+            "Required for user questions about what **relates to** a topic or phrase in the "
+            "graph. ``dispatch=true``; set ``content`` to the query phrase. Do not substitute "
+            "a conversation-only plan. No graph writes."
         ),
     },
     "project_scope": {
@@ -263,6 +267,18 @@ def format_worker_route_intent_guide() -> str:
         (
             "- **Scope unset** — no graph-write tasks; use `save_scope` or `conversation` "
             "(see `planning_contract.scope_gate_active`)."
+        ),
+        (
+            "- **`dispatch`** — `conversation` row always `dispatch=false`; every worker "
+            "action row that should run must have `dispatch=true` (see system prompt table)."
+        ),
+        (
+            "- **Retrieval questions** — “what relates to X” → `query_related` with "
+            "`dispatch=true`, not conversation-only."
+        ),
+        (
+            "- **Gist commit** — user-supplied title/body in `custom_fields` → `create_gist` "
+            "with `dispatch=true`."
         ),
         "",
         (

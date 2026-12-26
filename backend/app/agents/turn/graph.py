@@ -1,4 +1,4 @@
-"""LangGraph turn: project scope → context → resolve → supervisor → materialize → dispatch."""
+"""LangGraph turn: scope → resolve → supervisor → materialize → finalize (plan only)."""
 
 from __future__ import annotations
 
@@ -104,20 +104,13 @@ def supervisor_route_node(state: TurnState) -> dict[str, Any]:
 
 
 def materialize_dispatches_node(state: TurnState) -> dict[str, Any]:
-    """LangGraph node: Supervisor plan → work_queue, speak_plan, sync job_control/reorg."""
+    """LangGraph node: Supervisor plan → work_queue, conversation brief, sync job_control/reorg."""
     return materialize_turn_dispatches(state)
 
 
-def dispatch_jobs_node(state: TurnState) -> dict[str, Any]:
-    """LangGraph node: enqueue jobs from ``work_queue``."""
-    return dispatch_turn_jobs(state)
-
-
-def _after_materialize(state: TurnState) -> Literal["dispatch_jobs", "finalize_turn"]:
-    """Skip job enqueue when the graph already chose clarify."""
-    if state.get("clarify"):
-        return "finalize_turn"
-    return "dispatch_jobs"
+def _after_materialize(state: TurnState) -> Literal["finalize_turn"]:
+    """Materialize always ends at finalize; enqueue is outside this compiled graph."""
+    return "finalize_turn"
 
 
 def finalize_turn_node(state: TurnState) -> dict[str, Any]:
@@ -142,7 +135,10 @@ def finalize_turn_node(state: TurnState) -> dict[str, Any]:
 
 
 def build_turn_graph():
-    """Wire and compile the turn LangGraph (planning through optional job enqueue)."""
+    """Compile the planning subgraph (through materialize + checkpoint projection).
+
+    Populates ``work_queue`` on state; see ``dispatch_tasks`` in ``conversation_turn.py``.
+    """
     graph = StateGraph(TurnState)
 
     # Project scope: introduction text present? (no research writes until scope is saved.)
@@ -152,30 +148,20 @@ def build_turn_graph():
     graph.add_node("resolve_references", resolve_references_node)
     # Single sync Supervisor call per visit; journals full ``tasks`` on the turn effect.
     graph.add_node("supervisor_route", supervisor_route_node)
-    # Expand WorkerRoute into work_queue / speak_plan / clarify; may do sync scratch writes here.
+    # Expand WorkerRoute into work_queue / conversation brief / clarify (no worker execution).
     graph.add_node("materialize_dispatches", materialize_dispatches_node)
-    # Enqueue foreground/background jobs from work_queue (no conversation LLM in this graph).
-    graph.add_node("dispatch_jobs", dispatch_jobs_node)
     # Default turn_outcome, persist dock_turn_projection for checkpoint/debug, then END.
     graph.add_node("finalize_turn", finalize_turn_node)
 
-    # Linear preamble: scope → resolve → supervisor → materialize (+ optional dispatch).
     graph.set_entry_point("project_scope_gate")
     graph.add_edge("project_scope_gate", "resolve_references")
     graph.add_edge("resolve_references", "supervisor_route")
     graph.add_edge("supervisor_route", "materialize_dispatches")
-    # materialize may set clarify (no executable work); skip enqueue and go straight to finalize
-    # so conversation_turn can speak the clarify payload without creating jobs.
     graph.add_conditional_edges(
         "materialize_dispatches",
         _after_materialize,
-        {
-            "dispatch_jobs": "dispatch_jobs",
-            "finalize_turn": "finalize_turn",
-        },
+        {"finalize_turn": "finalize_turn"},
     )
-    # Successful dispatch still ends at finalize so projection always reflects final job_ids/outcome.
-    graph.add_edge("dispatch_jobs", "finalize_turn")
     graph.add_edge("finalize_turn", END)
     # Checkpointer: per-invoke thread_id in invoke_turn_graph config, not this compile-time singleton.
     return graph.compile(checkpointer=_turn_checkpointer)
@@ -192,6 +178,18 @@ def get_compiled_turn_graph():
     return _compiled_turn_graph
 
 
+def dispatch_tasks(state: TurnState) -> TurnState:
+    """Run ``work_queue`` via ``dispatch_turn_jobs``; refresh checkpoint projection.
+
+    Called from ``astream_conversation_turn`` (overlapped with token streaming), not from
+    ``invoke_turn_graph``.
+    """
+    if state.get("clarify"):
+        return state
+    updated = dispatch_turn_jobs(state)
+    return finalize_turn_node(updated)
+
+
 def invoke_turn_graph(
     *,
     text: str,
@@ -200,26 +198,27 @@ def invoke_turn_graph(
     thread_id: str,
     turn_id: str,
 ) -> TurnState:
-    """Run the full turn graph synchronously (plan + dispatch; no conversation LLM).
+    """Run the planning graph synchronously (Supervisor + materialize only).
 
-    HTTP passes raw ``text`` + ``context_json`` here once. We never store ``context_json`` on
-    ``TurnState`` — only the server-built ``turn_context`` packet that survives the graph:
+    Returns ``turn_state`` with ``supervisor_decision``, ``work_queue``, and ``session_briefing``.
+    Conversation streaming and ``dispatch_tasks`` run in ``astream_conversation_turn`` afterward.
 
-    1. Merge authoritative ``custom_fields`` into the utterance (STT may be wrong on ids/URLs).
-    2. ``build_turn_context`` assembles briefing-backed session snapshot, graph menu, hints.
-    3. LangGraph nodes mutate that same ``turn_context`` (resolve refs, Supervisor prep fields).
-    4. Workers/jobs receive ephemeral ``dispatch_snapshot`` copies, not a second state blob.
+    HTTP passes raw ``text`` + ``context_json`` once; only ``turn_context`` is kept on ``TurnState``.
     """
     ctx = dict(context_json or {})
     utterance = apply_custom_fields_to_text(text, ctx)
     store = get_store()
+    # One session briefing per turn; Supervisor sees ``session_state`` slice only.
     turn_context, _briefing = build_turn_context(
         store=store,
         project_id=project_id,
         thread_id=thread_id,
         ctx_json=ctx,
     )
-    # Briefing is rebuilt later in conversation_turn for speak; not stored on TurnState.
+    wc = ctx.get("worker_completion")
+    if isinstance(wc, dict) and wc:
+        turn_context.setdefault("planning_contract", {})
+        turn_context["planning_contract"]["worker_completion"] = dict(wc)
     initial: TurnState = {
         "text": utterance,
         "effective_text": utterance,
@@ -229,8 +228,12 @@ def invoke_turn_graph(
         "turn_id": turn_id,
         "supervisor_pass": 0,
     }
-    config = {"configurable": {"thread_id": f"dock-turn:{thread_id}:{turn_id}"}}
+    config = {"configurable": {"thread_id": f"conversation-turn:{thread_id}:{turn_id}"}}
     final = get_compiled_turn_graph().invoke(initial, config=config)
+    # Hoist briefing for Conversation stream (lives on ``turn_context`` through the graph).
+    tc = final.get("turn_context") or {}
+    if tc.get("session_briefing") is not None:
+        final["session_briefing"] = tc["session_briefing"]
     _log.info(
         "turn_graph_complete thread_id=%s passes=%s outcome=%s jobs=%s",
         thread_id,

@@ -15,8 +15,24 @@ def _gist_route() -> WorkerRoute:
     )
 
 
+def _conversation_brief(reply: str = "Acknowledged.") -> RouteTask:
+    return RouteTask(
+        worker="conversation",
+        intent="conversation",
+        dispatch=False,
+        reply=reply,
+    )
+
+
+def _specialist_routes(result) -> list:
+    return [d for d in result.decisions if d.worker != "conversation"]
+
+
 def _plan(*tasks: RouteTask, reply: str | None = None) -> SupervisorPlan:
-    return SupervisorPlan(reply=reply, tasks=list(tasks))
+    rows = list(tasks)
+    if rows and not any(t.worker == "conversation" for t in rows):
+        rows.append(_conversation_brief())
+    return SupervisorPlan(reply=reply, tasks=rows)
 
 
 def test_single_reference_unchanged():
@@ -28,7 +44,7 @@ def test_single_reference_unchanged():
         session_jobs={},
         dispatch_allowed=True,
     )
-    assert len(r.decisions) == 1
+    assert len(_specialist_routes(r)) == 1
     assert r.clarification is None
 
 
@@ -69,8 +85,8 @@ def test_fan_out_same_worker_homogeneous():
         dispatch_allowed=True,
     )
     assert r.clarification is None
-    assert len(r.decisions) == 3
-    assert {d.source_field for d in r.decisions} == {"paper1", "paper2", "paper3"}
+    assert len(_specialist_routes(r)) == 3
+    assert {d.source_field for d in _specialist_routes(r)} == {"paper1", "paper2", "paper3"}
 
 
 def test_tasks_link_then_reorg_chains():
@@ -99,9 +115,10 @@ def test_tasks_link_then_reorg_chains():
         dispatch_allowed=True,
     )
     assert r.clarification is None
-    assert len(r.decisions) == 2
-    assert r.decisions[1].defer is True
-    assert r.decisions[1].after_affinity_keys == ["link"]
+    assert len(_specialist_routes(r)) == 2
+    specialists = _specialist_routes(r)
+    assert specialists[1].defer is True
+    assert specialists[1].after_affinity_keys == ["link"]
 
 
 def test_tasks_sequential_chain_requires_explicit_blockers():
@@ -130,9 +147,10 @@ def test_tasks_sequential_chain_requires_explicit_blockers():
         dispatch_allowed=True,
     )
     assert r.clarification is None
-    assert len(r.decisions) == 2
-    assert r.decisions[1].defer is True
-    assert r.decisions[1].after_affinity_keys == ["gist"]
+    assert len(_specialist_routes(r)) == 2
+    specialists = _specialist_routes(r)
+    assert specialists[1].defer is True
+    assert specialists[1].after_affinity_keys == ["gist"]
 
 
 def test_tasks_chain_plan_incomplete_without_blockers():
@@ -178,6 +196,28 @@ def test_supervisor_invoke_failed_source_error_clarifies():
     assert r.decisions == []
     assert r.clarification is not None
     assert r.clarification.code == "supervisor_invoke_failed"
+
+
+def test_missing_conversation_task_clarifies():
+    decision = _plan(
+        RouteTask(
+            worker="gist",
+            intent="create_gist",
+            dispatch=True,
+            source_field="paper",
+            source_reference="https://arxiv.org/pdf/2601.00001",
+        ),
+    )
+    decision.tasks = [t for t in decision.tasks if t.worker != "conversation"]
+    r = materialize_dispatches(
+        decision,
+        effective_text="gist",
+        custom_fields={"paper": "https://arxiv.org/pdf/2601.00001"},
+        session_jobs={},
+        dispatch_allowed=True,
+    )
+    assert r.clarification is not None
+    assert r.clarification.code == "conversation_task_required"
 
 
 def test_build_turn_clarify_uses_code_as_route_and_renames_supervisor_message():
@@ -230,8 +270,8 @@ def test_tasks_mixed_workers():
         dispatch_allowed=True,
     )
     assert r.clarification is None
-    assert len(r.decisions) == 3
-    workers = {d.worker for d in r.decisions}
+    assert len(_specialist_routes(r)) == 3
+    workers = {d.worker for d in _specialist_routes(r)}
     assert workers == {"gist", "intradoc"}
 
 
@@ -258,14 +298,17 @@ def test_multi_action_gate_single_pinned_field_clarifies():
         "paper1": "https://arxiv.org/pdf/2601.00001",
         "paper2": "https://arxiv.org/pdf/2601.00002",
     }
-    pinned = _plan(
-        RouteTask(
-            worker="gist",
-            intent="create_gist",
-            dispatch=True,
-            source_field="paper1",
-            source_reference="https://arxiv.org/pdf/2601.00001",
-        ),
+    pinned = SupervisorPlan(
+        reply=None,
+        tasks=[
+            RouteTask(
+                worker="gist",
+                intent="create_gist",
+                dispatch=True,
+                source_field="paper1",
+                source_reference="https://arxiv.org/pdf/2601.00001",
+            ),
+        ],
     )
     r = materialize_dispatches(
         pinned,
@@ -329,5 +372,5 @@ def test_job_control_tasks_materialize():
         dispatch_allowed=True,
     )
     assert r.clarification is None
-    assert len(r.decisions) == 2
-    assert {d.intent for d in r.decisions} == {"resume_job", "delete_job"}
+    assert len(_specialist_routes(r)) == 2
+    assert {d.intent for d in _specialist_routes(r)} == {"resume_job", "delete_job"}

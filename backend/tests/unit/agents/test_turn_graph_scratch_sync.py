@@ -1,6 +1,6 @@
 from unittest.mock import patch
 
-from app.agents.turn.graph import invoke_turn_graph
+from app.agents.turn.graph import dispatch_tasks, invoke_turn_graph
 from app.llm.schemas import RouteTask, SupervisorPlan
 
 
@@ -18,12 +18,18 @@ def test_invoke_dock_runs_reorg_mutable_sync(mock_route, store, project_scoped):
                     title="Quick note",
                     content="Remember to compare methods.",
                 ),
+                RouteTask(
+                    worker="conversation",
+                    intent="conversation",
+                    dispatch=False,
+                    reply="Adding that note to the graph.",
+                ),
             ],
         ),
         "add a note",
         False,
     )
-    state = invoke_turn_graph(
+    planned = invoke_turn_graph(
         text="add a note",
         context_json={
             "project_id": pid,
@@ -34,5 +40,7 @@ def test_invoke_dock_runs_reorg_mutable_sync(mock_route, store, project_scoped):
         thread_id="reorg-sync",
         turn_id="turn_reorg_sync",
     )
+    assert planned.get("work_queue")
+    state = dispatch_tasks(planned)
     assert state.get("sync_graph_write") is True
     assert state.get("reorg_sync_results")

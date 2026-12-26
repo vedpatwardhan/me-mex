@@ -1,4 +1,4 @@
-"""Dock turn stream: journal + LangGraph plan/dispatch, then conversation SSE."""
+"""Conversation turn stream: journal + LangGraph plan, reply, dispatch, SSE."""
 
 from __future__ import annotations
 
@@ -8,12 +8,8 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 from app.agents.jobs import job_runtime
-from app.agents.routing.supervisor_prep import plan_status_intent
-from app.agents.session.session_plane import (
-    build_session_briefing,
-    persisted_custom_fields_for_checkpoint,
-)
-from app.agents.turn.graph import invoke_turn_graph
+from app.agents.session.session_plane import persisted_custom_fields_for_checkpoint
+from app.agents.turn.graph import dispatch_tasks, invoke_turn_graph
 from app.agents.turn.journal import (
     begin_turn_journal,
     commit_turn_journal,
@@ -22,10 +18,11 @@ from app.agents.turn.journal import (
     rollback_pending_turn,
     set_pending_user_text,
 )
-from app.agents.turn.speak import astream_post_graph_reply
+from app.agents.turn.speak import astream_conversation_reply
+from app.agents.turn.state import TurnState
+from app.agents.turn.turn_routing_meta import turn_end_route_label
 from app.config import settings
 from app.db import get_store
-from app.llm.schemas import SupervisorPlan
 
 _log = logging.getLogger("memex.v2.conversation_turn")
 
@@ -37,11 +34,21 @@ async def astream_conversation_turn(
     text: str,
     context_json: dict[str, Any] | None = None,
 ) -> AsyncIterator[dict[str, Any]]:
-    """Run dock LangGraph (plan + dispatch), then stream one conversation reply."""
+    """Yield SSE-shaped dicts for one user message on ``POST /conversation/turn/stream``.
+
+    Order (supervisor-centric orchestration):
+    1. Journal + planning graph (Supervisor + materialize + checkpoint projection).
+    2. **Overlap:** ``astream_conversation_reply`` (reads ``turn_state`` / conversation task)
+       **while** ``dispatch_tasks`` enqueues **all** ``work_queue`` specialist rows.
+    3. Emit per-job ``custom`` cards, commit journal, ``turn_end`` metadata for the dock.
+    """
     ctx_json = dict(context_json or {})
     turn_id = str(ctx_json.get("turn_id") or new_turn_id())
+
+    # Turn journal: baseline checkpoint so revert/abort can undo partial work this turn.
     begin_turn_journal(thread_id, turn_id)
     set_pending_user_text(thread_id, turn_id, text)
+    project = get_store().get_project(project_id)
     yield {"type": "turn_meta", "turn_id": turn_id, "text": (text or "")[:8000]}
     _log.info(
         "conversation_stream thread_id=%s project_id=%s text_len=%d",
@@ -49,7 +56,10 @@ async def astream_conversation_turn(
         project_id,
         len(text or ""),
     )
-    project = get_store().get_project(project_id)
+
+    # --- Phase 1: planning graph (no Conversation LLM, no worker execution) ---
+    # Scope → resolve refs → Supervisor → materialize (``work_queue`` + conversation task on
+    # ``supervisor_decision``) → finalize projection. ``session_briefing`` frozen at turn start.
     turn_state = await asyncio.to_thread(
         invoke_turn_graph,
         text=text,
@@ -58,31 +68,28 @@ async def astream_conversation_turn(
         thread_id=thread_id,
         turn_id=turn_id,
     )
+
     turn_context = turn_state.get("turn_context") or {}
-    decision = SupervisorPlan.model_validate(turn_state.get("supervisor_decision") or {})
     effective_text = str(turn_state.get("effective_text") or text)
     merged_fields = turn_context.get("custom_fields") or {}
-    worker_kind = decision.tasks[0].worker if decision.tasks else "conversation"
     scope = project.introduction or ""
-    briefing = build_session_briefing(
-        project_id=project_id,
-        thread_id=thread_id,
-        include_worker_result=plan_status_intent(decision),
+    briefing = dict(
+        turn_state.get("session_briefing") or turn_context.get("session_briefing") or {}
     )
-
-    for row in turn_state.get("dispatched_jobs") or []:
-        if is_aborted(turn_id):
-            break
-        job = row.get("job")
-        if job:
-            yield {
-                "type": "custom",
-                "job": job,
-                "source": row.get("source") or "dispatch",
-            }
-
     tokens: list[str] = []
-    async for ev in astream_post_graph_reply(
+
+    # --- Phase 2: assistant reply + dispatch (overlapped) ---
+    # Conversation prose from the Supervisor ``conversation`` task brief on ``turn_state``
+    # (see ``astream_conversation_reply`` / ``conversation_task.py``)—not from worker job output.
+    # ``dispatch_tasks`` runs the full ``work_queue`` in a thread parallel to token streaming;
+    # we do not wait for gist/link **completion**, only for enqueue bookkeeping before ``turn_end``.
+    enqueue_task: asyncio.Task[TurnState] | None = None
+    if not turn_state.get("clarify") and not is_aborted(turn_id):
+        enqueue_task = asyncio.create_task(
+            asyncio.to_thread(dispatch_tasks, turn_state),
+        )
+
+    async for ev in astream_conversation_reply(
         turn_state=turn_state,
         text=text,
         briefing=briefing,
@@ -94,7 +101,23 @@ async def astream_conversation_turn(
     ):
         if is_aborted(turn_id):
             break
-        yield ev
+        yield ev  # typically ``token`` chunks; clarify uses the same stream helper
+
+    if enqueue_task is not None:
+        turn_state = await enqueue_task
+
+    # --- Phase 3: dock hooks + persistence ---
+    # ``custom`` job cards for rows created in phase 2 (not proactive completion copy).
+    for row in turn_state.get("dispatched_jobs") or []:
+        if is_aborted(turn_id):
+            break
+        job = row.get("job")
+        if job:
+            yield {
+                "type": "custom",
+                "job": job,
+                "source": row.get("source") or "dispatch",
+            }
 
     reply = "".join(tokens)
     if is_aborted(turn_id):
@@ -105,6 +128,8 @@ async def astream_conversation_turn(
     job_ids = [str(j) for j in (turn_state.get("job_ids") or [])]
     dispatched_worker = turn_state.get("dispatched_worker")
     last_job_control = dict(turn_state.get("last_job_control") or {})
+
+    # Persist transcript + custom_fields; clears pending journal baseline on success.
     commit_turn_journal(
         thread_id,
         turn_id,
@@ -112,6 +137,7 @@ async def astream_conversation_turn(
         assistant_text=reply,
         persisted_custom_fields=persisted_custom_fields_for_checkpoint(merged_fields),
     )
+
     jobs = job_runtime.list_open_jobs(thread_id)
     approval_id = None
     for j in jobs:
@@ -123,7 +149,7 @@ async def astream_conversation_turn(
             break
     details = {
         "worker": "conversation_turn",
-        "route": worker_kind,
+        "route": turn_end_route_label(turn_state),
         "max_tokens_policy": settings.DOCK_STREAM_MAX_TOKENS,
         "turn_id": turn_id,
         "turn_graph_outcome": turn_state.get("turn_outcome"),
@@ -138,6 +164,8 @@ async def astream_conversation_turn(
     if clarify:
         details["route"] = clarify.get("route")
 
+    # Terminal SSE for this HTTP stream; proactive job-complete copy is a separate
+    # completion Supervisor turn on session SSE—not duplicated here.
     yield {
         "type": "turn_end",
         "reply": reply,

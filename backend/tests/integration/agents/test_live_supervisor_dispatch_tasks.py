@@ -49,12 +49,16 @@ def test_live_supervisor_three_paper_mixed_dispatch_tasks(store):
     }
     decision = route_intent(THREE_PAPER_TEXT, ctx, project, store=store)
     assert not plan_incomplete(decision, ctx), decision.model_dump()
-    assert len(decision.tasks) == 3, decision.model_dump()
-    workers = {t.worker for t in decision.tasks}
+    conv = [t for t in decision.tasks if t.worker == "conversation"]
+    assert len(conv) == 1 and conv[0].dispatch is False and (conv[0].reply or conv[0].content)
+    specialists = [t for t in decision.tasks if t.worker != "conversation"]
+    assert len(specialists) == 3, decision.model_dump()
+    assert all(t.dispatch for t in specialists), decision.model_dump()
+    workers = {t.worker for t in specialists}
     assert workers == {"gist", "intradoc"}
-    gist_count = sum(1 for t in decision.tasks if t.worker == "gist")
+    gist_count = sum(1 for t in specialists if t.worker == "gist")
     assert gist_count == 2
-    fields = {t.source_field for t in decision.tasks}
+    fields = {t.source_field for t in specialists}
     assert fields == {"paper1", "paper2", "paper3"}
 
 
@@ -95,4 +99,4 @@ def test_live_supervisor_multi_job_control_dispatch_tasks(store):
         assert "resume_job" in intents
         assert "cancel_job" in intents
     else:
-        assert decision.worker == "job_control" or not plan_incomplete(decision, ctx)
+        assert not plan_incomplete(decision, ctx), decision.model_dump()

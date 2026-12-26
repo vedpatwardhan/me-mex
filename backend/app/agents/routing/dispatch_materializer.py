@@ -40,6 +40,12 @@ CLARIFICATION_CODES = {
     "supervisor_plan_incomplete": (
         "The routing plan looked incomplete for this turn. Please try again or split the request."
     ),
+    "conversation_task_required": (
+        "Every plan must include exactly one non-dispatch conversation task with a reply brief."
+    ),
+    "completion_turn_no_dispatch": (
+        "Worker-completion turns may only plan conversation unless the user sent a new message."
+    ),
 }
 
 # Legacy code keys map to new messages where tests still assert old codes.
@@ -245,6 +251,24 @@ def _plan_to_route(task: RouteTask) -> WorkerRoute:
     return WorkerRoute.model_validate(task.model_dump())
 
 
+def _validate_conversation_task(tasks: list[RouteTask]) -> ClarificationDetail | None:
+    """Require exactly one ``conversation`` row with ``dispatch=false``."""
+    conv = [
+        t
+        for t in tasks
+        if t.worker == "conversation" and t.intent == "conversation" and not t.dispatch
+    ]
+    if len(conv) != 1:
+        return ClarificationDetail(code="conversation_task_required")
+    brief = (conv[0].reply or conv[0].content or "").strip()
+    if not brief:
+        return ClarificationDetail(
+            code="conversation_task_required",
+            detail={"reason": "missing_reply_brief"},
+        )
+    return None
+
+
 def materialize_dispatches(
     decision: SupervisorPlan | dict[str, Any] | Any,
     *,
@@ -257,7 +281,7 @@ def materialize_dispatches(
     routing_context: dict[str, Any] | None = None,
 ) -> MultiDispatchResult:
     """Validate Supervisor plan and emit one ``WorkerRoute`` per ``tasks`` row."""
-    _ = dispatch_allowed, project_id, introduction, routing_context
+    _ = dispatch_allowed, project_id, introduction
     plan = (
         decision
         if isinstance(decision, SupervisorPlan)
@@ -299,6 +323,19 @@ def materialize_dispatches(
             decisions=[],
             clarification=ClarificationDetail(code="multi_source_plan_required"),
         )
+
+    conv_err = _validate_conversation_task(tasks)
+    if conv_err:
+        return MultiDispatchResult(decisions=[], clarification=conv_err)
+
+    planning = (routing_context or {}).get("planning_contract") or {}
+    if planning.get("worker_completion"):
+        specialists = [t for t in tasks if t.dispatch and t.worker != "conversation"]
+        if specialists:
+            return MultiDispatchResult(
+                decisions=[],
+                clarification=ClarificationDetail(code="completion_turn_no_dispatch"),
+            )
 
     chain_err = _validate_tasks_chain(tasks)
     if chain_err:

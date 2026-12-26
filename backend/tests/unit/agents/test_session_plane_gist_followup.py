@@ -1,20 +1,17 @@
 from app.agents.session import session_plane
-from app.agents.turn.conversation_utterance import UtteranceIntent
 from app.services.checkpoints import JsonCheckpointStore
 
 
-def test_completed_gist_publishes_brief_approval_status(project, tmpdir_checkpoint, monkeypatch):
-    monkeypatch.setattr(
-        session_plane,
-        "invoke_conversation_utterance",
-        lambda inp, intent=UtteranceIntent.GIST_FOLLOWUP: (
-            "The gist is ready in the dock for review. Approve it there to add it to the graph."
-        ),
-    )
+def test_terminal_gist_schedules_completion_turn(project, tmpdir_checkpoint, monkeypatch):
     monkeypatch.setattr(
         session_plane,
         "_checkpoint",
         JsonCheckpointStore(str(tmpdir_checkpoint)),
+    )
+    scheduled: list[dict] = []
+    monkeypatch.setattr(
+        "app.agents.turn.completion_turn.schedule_completion_turn",
+        lambda **kwargs: scheduled.append(kwargs),
     )
     events = []
     monkeypatch.setattr(
@@ -47,13 +44,7 @@ def test_completed_gist_publishes_brief_approval_status(project, tmpdir_checkpoi
         },
     )
 
-    followup = next(event for event in events if event.get("type") == "assistant_followup")
-    assert followup["text"] == (
-        "The gist is ready in the dock for review. Approve it there to add it to the graph."
-    )
-    assert len(followup["text"].split()) < 25
-    assert not any(event.get("type") == "proactive" for event in events)
-    transcript = JsonCheckpointStore(str(tmpdir_checkpoint)).load("gist-followup-test")[
-        "transcript"
-    ]
-    assert transcript[-1] == {"role": "assistant", "text": followup["text"]}
+    assert len(scheduled) == 1
+    assert scheduled[0]["job"]["job_id"] == "job-gist-followup"
+    assert any(event.get("type") == "job_update" for event in events)
+    assert not any(event.get("type") == "assistant_followup" for event in events)

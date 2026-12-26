@@ -22,12 +22,15 @@ from app.agents.routing.supervisor_prep import plan_incomplete, plan_needs_foreg
 from app.agents.routing.turn_dispatch import needs_foreground_dispatch
 from app.agents.session.session_plane import record_routing_source
 from app.agents.turn.context import dispatch_snapshot
-from app.agents.turn.conversation_utterance import UtteranceIntent
 from app.agents.turn.journal import append_turn_effect
 from app.agents.turn.state import TurnState
-from app.agents.workers import job_control_worker
 from app.db import ToolContext, get_store
-from app.llm.schemas import SupervisorPlan, WorkerRoute
+from app.llm.schemas import (
+    JOB_CONTROL_MUTATE_INTENTS,
+    REORG_SYNC_INTENTS,
+    SupervisorPlan,
+    WorkerRoute,
+)
 
 
 def _clarify_turn_state(
@@ -37,13 +40,17 @@ def _clarify_turn_state(
     return {**state, "turn_outcome": "clarify", "clarify": build_turn_clarify(clar)}
 
 
-def materialize_turn_dispatches(state: TurnState) -> dict[str, Any]:
-    """Turn graph node body: Supervisor JSON → executable plan on turn state.
+def _sync_dispatch_route(sub: WorkerRoute) -> bool:
+    """Job control mutations and sync reorg run in ``dispatch_tasks``, not materialize."""
+    if sub.worker == "job_control" and sub.intent in JOB_CONTROL_MUTATE_INTENTS:
+        return True
+    return bool(sub.worker == "reorg" and sub.intent in REORG_SYNC_INTENTS and sub.dispatch)
 
-    Runs after ``supervisor_route`` and before ``dispatch_turn_jobs``. Does not enqueue
-    long-running workers itself except inline job_control / sync reorg; gist/link/etc.
-    become ``work_queue`` entries for the next node. Sets ``clarify`` or ``speak_plan``
-    when the conversation layer should speak without dispatch.
+
+def materialize_turn_dispatches(state: TurnState) -> dict[str, Any]:
+    """Turn graph node: validate Supervisor plan and build ``work_queue`` only.
+
+    No worker handlers run here — every dispatched task is executed in ``dispatch_tasks``.
     """
     store = get_store()
     project_id = state["project_id"]
@@ -54,7 +61,6 @@ def materialize_turn_dispatches(state: TurnState) -> dict[str, Any]:
     effective_text = state.get("effective_text") or state["text"]
     project = store.get_project(project_id)
 
-    # One WorkerRoute per dispatch_tasks row (defer, affinity hints, source fields).
     dispatch = plan_needs_foreground_dispatch(decision)
     fields = turn_context.get("custom_fields") or {}
     session_jobs = turn_context.get("session_state") or {}
@@ -73,57 +79,10 @@ def materialize_turn_dispatches(state: TurnState) -> dict[str, Any]:
 
     dispatch_decisions: list[WorkerRoute] = list(expanded.decisions)
 
-    ctx = ToolContext(project_id=project_id, thread_id=thread_id, store=store)
-    job_control_results: list[dict[str, Any]] = []
-    last_job_control: dict[str, Any] = {}
-    reorg_sync_results: list[dict[str, Any]] = []
-    sync_graph_write = False
-    sync_dispatched_worker: str | None = None
-    from app.llm.schemas import JOB_CONTROL_MUTATE_INTENTS, REORG_SYNC_INTENTS
-
-    # Inline foreground handlers: mutate job rows or apply sync reorg without a background job.
-    for sub in dispatch_decisions:
-        if sub.worker != "job_control" or sub.intent not in JOB_CONTROL_MUTATE_INTENTS:
-            continue
-        result = job_control_worker(
-            ctx,
-            effective_text,
-            dispatch_snapshot(turn_context, supervisor_decision=sub.model_dump()),
-        )
-        job_control_results.append(result)
-        if result.get("job_action"):
-            last_job_control = result
-
-    for sub in dispatch_decisions:
-        if sub.worker != "reorg" or sub.intent not in REORG_SYNC_INTENTS or not sub.dispatch:
-            continue
-        from app.agents.workers.reorg import reorg_worker
-
-        result = reorg_worker(
-            ctx,
-            effective_text,
-            dispatch_snapshot(turn_context, supervisor_decision=sub.model_dump(), turn_id=turn_id),
-        )
-        reorg_sync_results.append(result)
-        if result.get("graph_write"):
-            sync_graph_write = True
-            sync_dispatched_worker = "reorg"
-        if turn_id and thread_id:
-            append_turn_effect(
-                thread_id,
-                turn_id=turn_id,
-                kind="reorg_sync",
-                forward={"worker": "reorg", "intent": sub.intent},
-                inverse={},
-            )
-
-    # Remaining tasks that need the job runtime (gist, link, deferred chain, etc.).
-    background_decisions = [
+    queued_decisions = [
         sub
         for sub in dispatch_decisions
-        if sub.worker != "job_control"
-        and not (sub.worker == "reorg" and sub.intent in REORG_SYNC_INTENTS)
-        and not (sub.worker == "conversation" and sub.intent == "conversation")
+        if not (sub.worker == "conversation" and sub.intent == "conversation")
         and needs_foreground_dispatch(sub)
     ]
     conversation_only = (
@@ -131,7 +90,7 @@ def materialize_turn_dispatches(state: TurnState) -> dict[str, Any]:
             sub.worker == "conversation" and not needs_foreground_dispatch(sub)
             for sub in dispatch_decisions
         )
-        and not background_decisions
+        and not queued_decisions
     )
 
     work_queue: list[dict[str, Any]] = []
@@ -139,11 +98,9 @@ def materialize_turn_dispatches(state: TurnState) -> dict[str, Any]:
     dispatch_pending = False
     already_running = False
 
-    # Build work_queue for ``dispatch_turn_jobs``: pending (blocked) vs immediate dispatch.
-    for sub in background_decisions:
+    for sub in queued_decisions:
         sub_kind = sub.worker
         sub_dispatch = needs_foreground_dispatch(sub)
-        # Update routing_memory.current_source before gist/intradoc jobs start.
         if sub_dispatch and sub_kind in {"gist", "intradoc"}:
             from app.agents.routing.referenced_nodes import referenced_node_row_map
 
@@ -181,7 +138,6 @@ def materialize_turn_dispatches(state: TurnState) -> dict[str, Any]:
                 turn_id=turn_id,
             )
         jobs_snapshot = job_runtime.list_jobs(thread_id)
-        # same_turn_jobs: rows queued earlier this loop count for chain blockers.
         jobs_merged = list(jobs_snapshot) + same_turn_jobs
         plan = resolve_job_dispatch(
             store=store,
@@ -207,7 +163,6 @@ def materialize_turn_dispatches(state: TurnState) -> dict[str, Any]:
             fallback_job_id=fallback_blocker,
         )
         sub_dump = sub.model_dump()
-        # defer + blockers → pending_job; otherwise background worker or skip (already_running).
         if sub_dispatch and should_create_pending_job(sub, blocked_by):
             work_queue.append(
                 {
@@ -233,153 +188,72 @@ def materialize_turn_dispatches(state: TurnState) -> dict[str, Any]:
             dispatch_pending = True
         elif fn_name:
             dispatch_pending = True
-            work_queue.append(
-                {
-                    "kind": "dispatch",
-                    "decision": sub_dump,
-                    "plan": {
-                        "action": plan.action,
-                        "job_id": plan.job_id,
-                        "approval_id": plan.approval_id,
-                        "affinity_key": plan.affinity_key,
-                        "reason": plan.reason,
-                    },
-                    "worker_kind": sub_kind,
-                }
-            )
+            entry: dict[str, Any] = {
+                "kind": "dispatch",
+                "decision": sub_dump,
+                "plan": {
+                    "action": plan.action,
+                    "job_id": plan.job_id,
+                    "approval_id": plan.approval_id,
+                    "affinity_key": plan.affinity_key,
+                    "reason": plan.reason,
+                },
+                "worker_kind": sub_kind,
+            }
+            if _sync_dispatch_route(sub):
+                entry["execution"] = "sync"
+            work_queue.append(entry)
 
-    had_sync_reorg = bool(reorg_sync_results)
-    # Conversation-only reply but plan missing required tasks → clarify, not silent no-op.
-    if (
-        not dispatch_pending
-        and not job_control_results
-        and not had_sync_reorg
-        and conversation_only
-        and plan_incomplete(decision, turn_context)
-    ):
+    if not dispatch_pending and conversation_only and plan_incomplete(decision, turn_context):
         return _clarify_turn_state(
             state,
             ClarificationDetail(code="supervisor_plan_incomplete"),
         )
 
-    # Facts for conversation_turn utterance (interim dispatch, job_control result, etc.).
-    multi_count = len(background_decisions) if background_decisions else len(dispatch_decisions)
-    had_executable = dispatch_pending or bool(job_control_results) or had_sync_reorg
-    primary_worker = decision.tasks[0].worker if decision.tasks else "conversation"
-    speak_plan = _build_speak_plan(
-        decision=decision,
-        worker_kind=primary_worker,
-        job_control_results=job_control_results,
-        dispatch_pending=dispatch_pending,
-        background_decisions=background_decisions,
-        multi_count=multi_count,
-        already_running=already_running,
-        briefing_pending_approvals=int(
-            (turn_context.get("session_state") or {}).get("pending_approval_count") or 0
-        ),
-        conversation_only=conversation_only,
-        had_executable=had_executable,
-    )
-
     return {
         **state,
         "materialized_decisions": [d.model_dump() for d in dispatch_decisions],
         "work_queue": work_queue,
-        "job_control_results": job_control_results,
-        "last_job_control": last_job_control,
-        "reorg_sync_results": reorg_sync_results,
-        "sync_graph_write": sync_graph_write,
+        "job_control_results": [],
+        "last_job_control": {},
+        "reorg_sync_results": [],
+        "sync_graph_write": False,
         "dispatch_pending": dispatch_pending,
         "already_running": already_running,
         "conversation_only": conversation_only,
-        "speak_plan": speak_plan,
-        "dispatched_worker": sync_dispatched_worker or state.get("dispatched_worker"),
-        "turn_outcome": "dispatched" if (dispatch_pending or had_sync_reorg) else "routed",
+        "dispatched_worker": state.get("dispatched_worker"),
+        "turn_outcome": "dispatched" if dispatch_pending else "routed",
     }
 
 
-def _build_speak_plan(
+def _run_sync_dispatch(
     *,
-    decision: SupervisorPlan,
-    worker_kind: str,
-    job_control_results: list[dict[str, Any]],
-    dispatch_pending: bool,
-    background_decisions: list[WorkerRoute],
-    multi_count: int,
-    already_running: bool,
-    briefing_pending_approvals: int,
-    conversation_only: bool,
-    had_executable: bool,
+    ctx: ToolContext,
+    effective_text: str,
+    turn_context: dict[str, Any],
+    turn_id: str,
+    sub: WorkerRoute,
+    sub_dump: dict[str, Any],
 ) -> dict[str, Any]:
-    segments: list[dict[str, Any]] = []
-    for jc in job_control_results:
-        if jc.get("error"):
-            continue
-        segments.append(
-            {
-                "intent": UtteranceIntent.JOB_CONTROL_RESULT.value,
-                "facts": {
-                    "job_action": jc.get("job_action"),
-                    "worker": jc.get("worker"),
-                    "job_id": jc.get("job_id"),
-                    "job_status": jc.get("job_status"),
-                },
-            }
+    if sub.worker == "job_control":
+        from app.agents.workers import job_control_worker
+
+        return job_control_worker(
+            ctx,
+            effective_text,
+            dispatch_snapshot(turn_context, supervisor_decision=sub_dump),
         )
-    if dispatch_pending:
-        primary_worker = background_decisions[0].worker if background_decisions else worker_kind
-        dispatched_workers = [d.worker for d in background_decisions]
-        if multi_count > 1:
-            segments.append(
-                {
-                    "intent": UtteranceIntent.MULTI_DISPATCH_INTERIM.value,
-                    "facts": {
-                        "job_count": multi_count,
-                        "workers": dispatched_workers,
-                        "pending_approval_count": briefing_pending_approvals,
-                        "require_reorg_confirm": briefing_pending_approvals > 0
-                        or "reorg" in dispatched_workers,
-                    },
-                }
-            )
-        else:
-            segments.append(
-                {
-                    "intent": UtteranceIntent.DISPATCH_INTERIM.value,
-                    "facts": {
-                        "worker_kind": primary_worker,
-                        "already_running": already_running,
-                        "pending_approval_count": briefing_pending_approvals,
-                        "require_reorg_confirm": briefing_pending_approvals > 0
-                        or primary_worker == "reorg",
-                    },
-                }
-            )
-    mode = "segments"
-    if had_executable and segments:
-        mode = "segments"
-    elif not had_executable:
-        from app.agents.routing.supervisor_prep import plan_status_intent
+    from app.agents.workers.reorg import reorg_worker
 
-        if plan_status_intent(decision):
-            mode = "job_status"
-        elif decision.reply and conversation_only:
-            mode = "supervisor_reply"
-        else:
-            mode = "normal_turn"
-    elif had_executable:
-        mode = "supervisor_supplement" if segments else "normal_turn"
-
-    return {
-        "mode": mode,
-        "segments": segments,
-        "had_executable": had_executable,
-        "conversation_only": conversation_only,
-    }
+    return reorg_worker(
+        ctx,
+        effective_text,
+        dispatch_snapshot(turn_context, supervisor_decision=sub_dump, turn_id=turn_id),
+    )
 
 
 def dispatch_turn_jobs(state: TurnState) -> dict[str, Any]:
-    """Enqueue pending and background jobs from ``work_queue``."""
+    """Execute every ``work_queue`` row (sync handlers or background jobs)."""
     if state.get("clarify"):
         return state
 
@@ -401,11 +275,42 @@ def dispatch_turn_jobs(state: TurnState) -> dict[str, Any]:
     dispatched_worker: str | None = None
     dispatched_jobs: list[dict[str, Any]] = []
     same_turn_jobs: list[dict[str, Any]] = []
+    job_control_results: list[dict[str, Any]] = list(state.get("job_control_results") or [])
+    last_job_control: dict[str, Any] = dict(state.get("last_job_control") or {})
+    reorg_sync_results: list[dict[str, Any]] = list(state.get("reorg_sync_results") or [])
+    sync_graph_write = bool(state.get("sync_graph_write"))
 
     for entry in work_queue:
         kind = entry.get("kind")
         sub_dump = entry.get("decision") or {}
         sub = WorkerRoute.model_validate(sub_dump)
+        if kind == "dispatch" and entry.get("execution") == "sync":
+            result = _run_sync_dispatch(
+                ctx=ctx,
+                effective_text=effective_text,
+                turn_context=turn_context,
+                turn_id=turn_id,
+                sub=sub,
+                sub_dump=sub_dump,
+            )
+            if sub.worker == "job_control":
+                job_control_results.append(result)
+                if result.get("job_action"):
+                    last_job_control = result
+            else:
+                reorg_sync_results.append(result)
+                if result.get("graph_write"):
+                    sync_graph_write = True
+                    dispatched_worker = "reorg"
+                if turn_id and thread_id:
+                    append_turn_effect(
+                        thread_id,
+                        turn_id=turn_id,
+                        kind="reorg_sync",
+                        forward={"worker": "reorg", "intent": sub.intent},
+                        inverse={},
+                    )
+            continue
         if kind == "pending":
             blocked_by = list(entry.get("blocked_by") or [])
             plan_info = entry.get("plan") or {}
@@ -514,5 +419,11 @@ def dispatch_turn_jobs(state: TurnState) -> dict[str, Any]:
         "job_ids": job_ids,
         "dispatched_worker": dispatched_worker,
         "dispatched_jobs": dispatched_jobs,
-        "turn_outcome": "dispatched" if job_ids else state.get("turn_outcome", "routed"),
+        "job_control_results": job_control_results,
+        "last_job_control": last_job_control,
+        "reorg_sync_results": reorg_sync_results,
+        "sync_graph_write": sync_graph_write,
+        "turn_outcome": "dispatched"
+        if job_ids or job_control_results or reorg_sync_results
+        else state.get("turn_outcome", "routed"),
     }
