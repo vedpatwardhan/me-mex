@@ -285,25 +285,24 @@ def _validate_conversation_task(tasks: list[RouteTask]) -> ClarificationDetail |
 
 
 def materialize_dispatches(
-    decision: SupervisorPlan | dict[str, Any] | Any,
+    plan: SupervisorPlan,
     *,
     effective_text: str,
     custom_fields: dict[str, Any] | None,
     session_jobs: dict[str, Any] | None,
-    dispatch_allowed: bool,
-    project_id: str = "",
-    introduction: str = "",
     routing_context: dict[str, Any] | None = None,
 ) -> MultiDispatchResult:
-    """Validate Supervisor plan and emit one ``WorkerRoute`` per ``tasks`` row."""
-    _ = dispatch_allowed, project_id, introduction
-    plan = (
-        decision
-        if isinstance(decision, SupervisorPlan)
-        else SupervisorPlan.model_validate(decision)
-    )
+    """Validate Supervisor plan and emit one ``WorkerRoute`` per ``tasks`` row.
+
+    Does not enqueue jobs or call workers. On failure returns ``clarification`` with a
+    ``CLARIFICATION_CODES`` key (see ``build_turn_clarify``). On success ``decisions`` mirrors
+    ``plan.tasks`` order (conversation row included for speak / utterance_facts).
+    """
     fields = custom_fields or {}
 
+    # --- Plan-level source_error (Python invoke or coded failures) ---
+    # When ``source_error`` matches a clarification code (e.g. ``supervisor_invoke_failed``),
+    # fail immediately. Optional top-level ``reply`` is passed as detail for Conversation.
     if plan.source_error and plan.source_error in CLARIFICATION_CODES:
         detail: dict[str, Any] = {}
         if (plan.reply or "").strip():
@@ -317,6 +316,11 @@ def materialize_dispatches(
         )
 
     tasks = list(plan.tasks)
+
+    # --- Empty ``tasks`` ---
+    # Legit: conversation-only via top-level ``reply`` and no workers → empty decisions, no clarify.
+    # Clarify: multiple URL fields but Supervisor did not emit one task per source.
+    # Clarify: non-coded ``source_error`` string with no tasks → ``supervisor_source_error``.
     if not tasks:
         if _multi_source_gate_violation(plan, fields):
             return MultiDispatchResult(
@@ -333,17 +337,20 @@ def materialize_dispatches(
             )
         return MultiDispatchResult(decisions=[])
 
+    # --- Non-empty ``tasks``: plan-shape gates (before per-row validation) ---
     if _multi_source_gate_violation(plan, fields):
         return MultiDispatchResult(
             decisions=[],
             clarification=ClarificationDetail(code="multi_source_plan_required"),
         )
 
+    # Exactly one ``conversation`` / ``conversation`` row, ``dispatch=false``, non-empty brief.
     conv_err = _validate_conversation_task(tasks)
     if conv_err:
         return MultiDispatchResult(decisions=[], clarification=conv_err)
 
     planning = (routing_context or {}).get("planning_contract") or {}
+    # Proactive job-completion turns: Supervisor may only plan the conversation brief.
     if planning.get("worker_completion"):
         specialists = [t for t in tasks if t.dispatch and t.worker != "conversation"]
         if specialists:
@@ -352,13 +359,16 @@ def materialize_dispatches(
                 clarification=ClarificationDetail(code="completion_turn_no_dispatch"),
             )
 
+    # Sequential chains: successor rows need defer / after_job_ids / after_affinity_keys.
     chain_err = _validate_tasks_chain(tasks)
     if chain_err:
         return MultiDispatchResult(decisions=[], clarification=chain_err)
 
+    # --- Per-row: RouteTask → WorkerRoute, validate, resolve ingest sources ---
     routes: list[WorkerRoute] = []
     for task in tasks:
         route = _plan_to_route(task)
+        # Sources, job_control ids, link targets, gist title/body-without-url, etc.
         error = _validate_task(
             route,
             effective_text=effective_text,
@@ -367,6 +377,7 @@ def materialize_dispatches(
         )
         if error:
             return MultiDispatchResult(decisions=[], clarification=error)
+        # Fill normalized URL / fields on ingest rows when validation passed.
         route = _apply_source_resolution(
             route,
             effective_text=effective_text,

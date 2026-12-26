@@ -80,7 +80,7 @@ me-mex/
 |-------|--------|
 | **Supervisor** | Routes P1, W2, W3, W4, W5, W11 utterances to correct worker (table [04 §8](./04-agent-orchestration.md#8-supervisor-routing-intent--agent)) |
 | **Conversation** | Summary/gist talk **no** ROOT without explicit persist |
-| **GistWorker** | Direct explicit gist commit → ROOT; summary request → `gist_root` approval; approve → ROOT + optional source URI |
+| **GistWorker** | Direct explicit gist commit → ROOT; summary request → `gist` approval; approve → ROOT + optional source URI |
 | Source gist | Short summary request with URL in any custom-field value → fetch exact source, brief completion acknowledgement, reviewable approval; no ROOT before approval |
 | Voice routing resilience | Committed-scope prompt contract (`test_route_intent_heuristics`); live supervisor routing (`test_live_source_reference_routing`, `test_supervisor_routing`); supervisor invoke failure → conversation (`supervisor_route_on_invoke_failure` unit) |
 | Job controls | Pause/resume/cancel/remove work through both job API and Supervisor-selected `job_control` |

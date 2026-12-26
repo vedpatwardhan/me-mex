@@ -60,7 +60,7 @@ def link_place_worker(ctx: ToolContext, context: dict) -> dict:
                 append_turn_effect(
                     ctx.thread_id,
                     turn_id=str(turn_id),
-                    kind="placement_edges",
+                    kind="link_edges",
                     forward={"edge_ids": []},
                     inverse={"edge_ids": [str(edge_id)]},
                 )

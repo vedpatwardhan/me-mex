@@ -14,12 +14,12 @@ export function formatApprovalReview(
         '';
       return intro.trim() || '_Empty scope proposal._';
     }
-    case 'gist_root': {
+    case 'gist': {
       const title = String(payload.title || 'Untitled');
       const gist = String(payload.gist || '');
       return `**${title}**\n\n${gist}`.trim();
     }
-    case 'placement': {
+    case 'link': {
       const root = String(payload.root_id || '');
       const candidates = (payload.candidates as unknown[]) || [];
       const lines = candidates.slice(0, 12).map((c, i) => {
@@ -35,7 +35,7 @@ export function formatApprovalReview(
       });
       return [`**Placement** for root \`${root}\``, '', ...lines].join('\n');
     }
-    case 'intra_doc_staging': {
+    case 'intradoc': {
       const concepts = (payload.concepts as unknown[]) || (payload.staging as unknown[]) || [];
       const header = [
         typeof payload.source_title === 'string' ? `# ${payload.source_title}` : '',

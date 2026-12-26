@@ -47,7 +47,7 @@ def test_url_only_deep_read_creates_root_and_commits_source_passages(store, proj
     )
     approval_id = dock.enqueue_pending_approval(
         ctx,
-        approval_type="intra_doc_staging",
+        approval_type="intradoc",
         title="Review intra-doc staging",
         payload=staged,
     )
@@ -104,7 +104,7 @@ def test_url_only_deep_read_reuses_existing_source_root(store, project):
     )
     approval_id = dock.enqueue_pending_approval(
         ctx,
-        approval_type="intra_doc_staging",
+        approval_type="intradoc",
         title="Review intra-doc staging",
         payload=staged,
     )

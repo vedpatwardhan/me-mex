@@ -45,7 +45,7 @@ def test_routing_hints_is_bounded_and_includes_committed_graph_nodes(
         store=store,
         project_id=project.id,
         thread_id=thread_id,
-        operation="gist_root",
+        operation="gist",
         payload={},
         result={"result": {"root_id": root.id}},
     )
@@ -56,7 +56,7 @@ def test_routing_hints_is_bounded_and_includes_committed_graph_nodes(
     assert all(len(turn["text"]) <= 500 for turn in hints["recent_turns"])
     assert hints["recent_graph_changes"] == [
         {
-            "operation": "gist_root",
+            "operation": "gist",
             "nodes": [
                 {
                     "id": root.id,

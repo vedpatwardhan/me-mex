@@ -27,7 +27,7 @@ This document is the **end-to-end user journey**—what you do in the UI, when v
 
 | Mode | Graph write? | Typical path |
 |------|--------------|--------------|
-| Inquiry / gist talk | No until approval | Conversation + background GistWorker; completed gist appears as a reviewable `gist_root` approval |
+| Inquiry / gist talk | No until approval | Conversation + background GistWorker; completed gist appears as a reviewable `gist` approval |
 | Scope onboarding | Yes (project fields only) | Conversation → `update_project_scope` when agent satisfied |
 | Gist ROOT commit | Yes | Recommendation or “create ROOT with gist …” |
 | Deep read | Yes (after approve) | Three entry paths → extract → review → commit |

@@ -118,17 +118,14 @@ def _approval_for_type(
 def resolve_job_dispatch(
     *,
     store: Store,
-    thread_id: str,
     project_id: str,
     worker_kind: str,
-    effective_text: str,
     context_json: dict[str, Any],
     jobs: list[dict[str, Any]],
     pending_approvals: list,
     introduction: str = "",
-    dispatch_allowed: bool = True,
 ) -> JobDispatchPlan:
-    if not dispatch_allowed or worker_kind in ("conversation", "job_control"):
+    if worker_kind in ("conversation", "job_control"):
         return JobDispatchPlan(action="skip", reason="dialogue_only")
 
     affinity_key = affinity_key_for_worker(
@@ -165,16 +162,8 @@ def resolve_job_dispatch(
             reason="open_job_match",
         )
 
-    approval_type_map = {
-        "project_scope": "project_scope",
-        "intradoc": "intra_doc_staging",
-        "link": "placement",
-        "reorg": "reorg",
-        "gist": "gist_root",
-    }
-    atype = approval_type_map.get(worker_kind)
-    if atype:
-        pending = _approval_for_type(pending_approvals, atype, affinity_key, project_id)
+    if worker_kind in ("project_scope", "intradoc", "link", "reorg", "gist"):
+        pending = _approval_for_type(pending_approvals, worker_kind, affinity_key, project_id)
         if pending:
             linked = _open_job_for_affinity(jobs, affinity_key)
             return JobDispatchPlan(

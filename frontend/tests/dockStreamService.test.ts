@@ -14,7 +14,7 @@ function mapApproval(item: { id: string; title: string; approval_type: string })
 
 describe('dockStreamService mapping', () => {
   it('maps approval rows', () => {
-    const row = mapApproval({ id: 'a1', title: 'Review', approval_type: 'placement' });
+    const row = mapApproval({ id: 'a1', title: 'Review', approval_type: 'link' });
     expect(row.className).toBe('approval');
     expect(row.id).toBe('a1');
   });

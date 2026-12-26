@@ -16,15 +16,12 @@ def test_scope_second_turn_updates_same_job(store):
     ]
     plan = resolve_job_dispatch(
         store=store,
-        thread_id="t",
         project_id=PID,
         worker_kind="project_scope",
-        effective_text="More detail on sim-to-real.",
         context_json={},
         jobs=jobs,
         pending_approvals=[],
         introduction="",
-        dispatch_allowed=True,
     )
     assert plan.action == "update"
     assert plan.job_id == "j1"
@@ -47,10 +44,8 @@ def test_repeated_source_request_does_not_restart_a_running_gist_job(store):
     )
     plan = resolve_job_dispatch(
         store=store,
-        thread_id="t",
         project_id=PID,
         worker_kind="gist",
-        effective_text="Give me a broad summary of the paper.",
         context_json=context,
         jobs=[
             {
@@ -63,7 +58,6 @@ def test_repeated_source_request_does_not_restart_a_running_gist_job(store):
         ],
         pending_approvals=[],
         introduction="Research paper project.",
-        dispatch_allowed=True,
     )
 
     assert plan.action == "skip"
@@ -134,25 +128,19 @@ def test_intradoc_affinity_distinguishes_url_only_sources_and_skips_only_duplica
 
     different_source = resolve_job_dispatch(
         store=store,
-        thread_id="t",
         project_id=PID,
         worker_kind="intradoc",
-        effective_text="Deep read this other paper",
         context_json=second_context,
         jobs=[running],
         pending_approvals=[],
-        dispatch_allowed=True,
     )
     duplicate = resolve_job_dispatch(
         store=store,
-        thread_id="t",
         project_id=PID,
         worker_kind="intradoc",
-        effective_text="Deep read the first paper again",
         context_json=first_context,
         jobs=[running],
         pending_approvals=[],
-        dispatch_allowed=True,
     )
 
     assert first_key != second_key
@@ -177,7 +165,7 @@ def test_pending_approval_for_different_source_does_not_capture_new_job(store):
         },
     }
     pending = SimpleNamespace(
-        approval_type="gist_root",
+        approval_type="gist",
         status="pending",
         id="approval-first",
         payload={
@@ -189,14 +177,11 @@ def test_pending_approval_for_different_source_does_not_capture_new_job(store):
 
     plan = resolve_job_dispatch(
         store=store,
-        thread_id="t",
         project_id=PID,
         worker_kind="gist",
-        effective_text="Summarize the second paper",
         context_json=second_context,
         jobs=[],
         pending_approvals=[pending],
-        dispatch_allowed=True,
     )
 
     assert plan.action == "create"
@@ -204,14 +189,11 @@ def test_pending_approval_for_different_source_does_not_capture_new_job(store):
 
     same_source = resolve_job_dispatch(
         store=store,
-        thread_id="t",
         project_id=PID,
         worker_kind="gist",
-        effective_text="Give another summary of the first paper",
         context_json=first_context,
         jobs=[],
         pending_approvals=[pending],
-        dispatch_allowed=True,
     )
     assert same_source.action == "update"
     assert same_source.approval_id == "approval-first"
@@ -228,10 +210,8 @@ def test_duplicate_job_with_pending_approval_does_not_restart_worker(store):
     affinity = affinity_key_for_worker("gist", store=store, project_id=PID, context_json=context)
     plan = resolve_job_dispatch(
         store=store,
-        thread_id="t",
         project_id=PID,
         worker_kind="gist",
-        effective_text="Summarize this paper again",
         context_json=context,
         jobs=[
             {
@@ -243,7 +223,6 @@ def test_duplicate_job_with_pending_approval_does_not_restart_worker(store):
             }
         ],
         pending_approvals=[],
-        dispatch_allowed=True,
     )
 
     assert plan.action == "skip"
@@ -254,14 +233,11 @@ def test_duplicate_job_with_pending_approval_does_not_restart_worker(store):
 def test_dialogue_skips_dispatch(store):
     plan = resolve_job_dispatch(
         store=store,
-        thread_id="t",
         project_id=PID,
         worker_kind="conversation",
-        effective_text="hi",
         context_json={},
         jobs=[],
         pending_approvals=[],
         introduction="",
-        dispatch_allowed=False,
     )
     assert plan.action == "skip"

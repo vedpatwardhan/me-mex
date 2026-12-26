@@ -80,7 +80,7 @@ def test_dock_turn_source_gist_holds_then_creates_reviewable_root_proposal(
         "/api/agent/approvals",
         params={"project_id": project_scoped.id, "thread_id": thread_id},
     ).json()["items"]
-    assert not any(item.get("approval_type") == "gist_root" for item in approvals)
+    assert not any(item.get("approval_type") == "gist" for item in approvals)
 
     gist_job = next(job for job in job_runtime.list_jobs(thread_id) if job["worker"] == "gist")
     assert gist_job["status"] == "done"

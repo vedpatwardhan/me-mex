@@ -42,7 +42,6 @@ def test_single_reference_unchanged():
         effective_text=text,
         custom_fields={},
         session_jobs={},
-        dispatch_allowed=True,
     )
     assert len(_specialist_routes(r)) == 1
     assert r.clarification is None
@@ -82,7 +81,6 @@ def test_fan_out_same_worker_homogeneous():
         effective_text="gist all attached papers",
         custom_fields=fields,
         session_jobs={},
-        dispatch_allowed=True,
     )
     assert r.clarification is None
     assert len(_specialist_routes(r)) == 3
@@ -112,7 +110,6 @@ def test_tasks_link_then_reorg_chains():
         effective_text="link then reorg",
         custom_fields={},
         session_jobs={},
-        dispatch_allowed=True,
     )
     assert r.clarification is None
     assert len(_specialist_routes(r)) == 2
@@ -144,7 +141,6 @@ def test_tasks_sequential_chain_requires_explicit_blockers():
         effective_text="gist https://arxiv.org/pdf/2601.00001 then link",
         custom_fields={"paper": "https://arxiv.org/pdf/2601.00001"},
         session_jobs={},
-        dispatch_allowed=True,
     )
     assert r.clarification is None
     assert len(_specialist_routes(r)) == 2
@@ -173,7 +169,6 @@ def test_tasks_chain_plan_incomplete_without_blockers():
         effective_text="gist and link",
         custom_fields={"paper": "https://arxiv.org/pdf/2601.00001"},
         session_jobs={},
-        dispatch_allowed=True,
     )
     assert r.decisions == []
     assert r.clarification is not None
@@ -191,7 +186,6 @@ def test_supervisor_invoke_failed_source_error_clarifies():
         effective_text="hello",
         custom_fields={},
         session_jobs={},
-        dispatch_allowed=True,
     )
     assert r.decisions == []
     assert r.clarification is not None
@@ -213,7 +207,6 @@ def test_create_gist_title_body_without_url_materializes():
         effective_text="Commit a ROOT titled ERA",
         custom_fields={"title": "ERA", "gist": "Embodied rollout"},
         session_jobs={},
-        dispatch_allowed=True,
     )
     assert r.clarification is None
     specialists = _specialist_routes(r)
@@ -238,7 +231,6 @@ def test_missing_conversation_task_clarifies():
         effective_text="gist",
         custom_fields={"paper": "https://arxiv.org/pdf/2601.00001"},
         session_jobs={},
-        dispatch_allowed=True,
     )
     assert r.clarification is not None
     assert r.clarification.code == "conversation_task_required"
@@ -291,7 +283,6 @@ def test_tasks_mixed_workers():
         effective_text="mixed summaries",
         custom_fields=fields,
         session_jobs={},
-        dispatch_allowed=True,
     )
     assert r.clarification is None
     assert len(_specialist_routes(r)) == 3
@@ -310,7 +301,6 @@ def test_conversation_clarify_with_multiple_urls_materializer_gate():
         effective_text="summarize both",
         custom_fields=fields,
         session_jobs={},
-        dispatch_allowed=True,
     )
     assert r.decisions == []
     assert r.clarification is not None
@@ -339,7 +329,6 @@ def test_multi_action_gate_single_pinned_field_clarifies():
         effective_text="gist both",
         custom_fields=fields,
         session_jobs={},
-        dispatch_allowed=True,
     )
     assert r.decisions == []
     assert r.clarification is not None
@@ -360,7 +349,6 @@ def test_job_control_requires_known_job_id():
         effective_text="pause that job",
         custom_fields={},
         session_jobs={"active_jobs": [{"job_id": "job_abc", "worker": "gist"}]},
-        dispatch_allowed=True,
     )
     assert r.decisions == []
     assert r.clarification is not None
@@ -393,7 +381,6 @@ def test_job_control_tasks_materialize():
         effective_text="resume one delete another",
         custom_fields={},
         session_jobs=session,
-        dispatch_allowed=True,
     )
     assert r.clarification is None
     assert len(_specialist_routes(r)) == 2

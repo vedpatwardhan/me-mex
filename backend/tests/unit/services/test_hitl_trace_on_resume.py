@@ -34,7 +34,7 @@ def test_placement_approve_appends_hitl_trace(store, project, monkeypatch, tmp_p
         _id="ap1",
         project_id=project.id,
         thread_id="voice-global",
-        approval_type="placement",
+        approval_type="link",
         title="Connect",
         payload={
             "root_id": root["root_id"],

@@ -325,7 +325,7 @@ def test_dock_turn_link_resolves_named_nodes_and_commits_the_requested_edge(
         store=store,
         project_id=project_scoped.id,
         thread_id=thread_id,
-        operation="gist_root",
+        operation="gist",
         payload={},
         result={"result": {"root_id": earlier["root_id"]}},
     )
@@ -333,7 +333,7 @@ def test_dock_turn_link_resolves_named_nodes_and_commits_the_requested_edge(
         store=store,
         project_id=project_scoped.id,
         thread_id=thread_id,
-        operation="gist_root",
+        operation="gist",
         payload={},
         result={"result": {"root_id": dawn["root_id"]}},
     )

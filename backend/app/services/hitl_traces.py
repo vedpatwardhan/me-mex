@@ -53,7 +53,7 @@ def append_hitl_label_trace(
     payload = item.payload or {}
     approval_type = item.approval_type
 
-    if approval_type == "placement":
+    if approval_type == "link":
         candidates = payload.get("candidates") or []
         frontier_ids = [c[0] if isinstance(c, (list, tuple)) else str(c) for c in candidates]
         if not frontier_ids:

@@ -155,7 +155,7 @@ def enqueue_staging_approval(ctx: ToolContext, staging_key: str) -> str:
 
     return enqueue_pending_approval(
         ctx,
-        approval_type="intra_doc_staging",
+        approval_type="intradoc",
         title="Review intra-doc staging",
         payload={"staging_key": staging_key},
     )

@@ -32,7 +32,7 @@ def apply_gist_root(
         append_turn_effect(
             thread_id,
             turn_id=str(turn_id),
-            kind="gist_root",
+            kind="gist",
             forward={"root_id": created["root_id"], "gist": payload.get("gist")},
             inverse={"root_id": created["root_id"]},
         )
@@ -67,7 +67,7 @@ def apply_placement(
         append_turn_effect(
             thread_id,
             turn_id=str(turn_id),
-            kind="placement_edges",
+            kind="link_edges",
             forward={"root_id": root_id, "edge_ids": eids},
             inverse={"edge_ids": eids},
         )
@@ -77,7 +77,7 @@ def apply_placement(
         store=ctx.store,
         project_id=ctx.project_id,
         thread_id=thread_id,
-        operation="placement",
+        operation="link",
         payload=payload,
         result={"edges": targets, **edge_result},
     )
@@ -149,7 +149,7 @@ def apply_intra_doc_staging(
         store=store,
         project_id=project_id,
         thread_id=thread_id,
-        operation="intra_doc_staging",
+        operation="intradoc",
         payload=payload,
         result=result,
     )

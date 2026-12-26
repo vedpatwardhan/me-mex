@@ -18,7 +18,7 @@ def apply_effect_inverse(
     inverse = effect.get("inverse") or {}
     ctx = ToolContext(project_id=project_id, thread_id=thread_id, store=store)
 
-    if kind == "placement_edges":
+    if kind == "link_edges":
         edge_ids = inverse.get("edge_ids") or []
         for eid in edge_ids:
             try:
@@ -35,7 +35,7 @@ def apply_effect_inverse(
             project_tools.update_project_scope(ctx, introduction=str(prev))
         return True, None
 
-    if kind == "gist_root":
+    if kind == "gist":
         root_id = inverse.get("root_id")
         if root_id:
             try:

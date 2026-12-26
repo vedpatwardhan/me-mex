@@ -430,7 +430,7 @@ def record_recent_graph_change(
     """Persist exact graph node references from an approved graph change."""
     payload = payload or {}
     node_ids: list[str] = []
-    if operation == "placement":
+    if operation == "link":
         node_ids.extend([payload.get("root_id"), *(result.get("edges") or [])])
     else:
         created = result.get("result") or result

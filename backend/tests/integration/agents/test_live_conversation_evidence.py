@@ -207,7 +207,7 @@ def test_live_supervisor_resolves_recent_node_pronoun_for_link(store, project_sc
             },
             "recent_graph_changes": [
                 {
-                    "operation": "gist_root",
+                    "operation": "gist",
                     "nodes": [
                         {
                             "id": "root_dawn",

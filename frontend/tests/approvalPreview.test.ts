@@ -11,7 +11,7 @@ describe('formatApprovalReview', () => {
   });
 
   it('shows the proposed gist and source in an approval review', () => {
-    const md = formatApprovalReview('gist_root', {
+    const md = formatApprovalReview('gist', {
       title: 'Paper title',
       gist: 'A concise source-grounded gist.',
       source_uri: 'https://arxiv.org/pdf/2605.11550',
@@ -21,7 +21,7 @@ describe('formatApprovalReview', () => {
   });
 
   it('formats placement candidates', () => {
-    const md = formatApprovalReview('placement', {
+    const md = formatApprovalReview('link', {
       root_id: 'n_root',
       candidates: [{ id: 'n_a', title: 'Anchor' }, ['n_b', 0.9]],
     });
@@ -31,7 +31,7 @@ describe('formatApprovalReview', () => {
   });
 
   it('shows the source and consolidated concept evidence for an intra-doc review', () => {
-    const md = formatApprovalReview('intra_doc_staging', {
+    const md = formatApprovalReview('intradoc', {
       source_title: 'Paper title',
       source_url: 'https://example.test/paper.pdf',
       doc_description: 'Whole-document description.',

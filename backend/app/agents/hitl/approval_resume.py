@@ -82,7 +82,7 @@ def resume_approval(
 
     payload = item.payload
     turn_id = (context_json or {}).get("turn_id")
-    if item.approval_type == "placement":
+    if item.approval_type == "link":
         targets = [c[0] for c in payload.get("candidates", [])[:2]]
         append_hitl_label_trace(ctx, item, chosen_ids=targets)
         result = artifact_commit.apply_placement(
@@ -92,7 +92,7 @@ def resume_approval(
             turn_id=turn_id,
         )
         return _resolved(result)
-    if item.approval_type == "intra_doc_staging":
+    if item.approval_type == "intradoc":
         result = artifact_commit.apply_intra_doc_staging(
             ctx,
             payload=payload,
@@ -104,7 +104,7 @@ def resume_approval(
     if item.approval_type == "reorg":
         append_hitl_label_trace(ctx, item)
         return _resolved(reorg.apply_reorg_plan(ctx, proposal_id=payload["proposal_id"]))
-    if item.approval_type == "gist_root":
+    if item.approval_type == "gist":
         return _resolved(
             artifact_commit.apply_gist_root(
                 ctx,

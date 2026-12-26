@@ -68,11 +68,6 @@ def should_append_supervisor_reply(plan: SupervisorPlan, *, had_executable_tasks
     return bool(plan.tasks)
 
 
-def plan_needs_foreground_dispatch(plan: SupervisorPlan) -> bool:
-    """True when any task requests a non-conversation foreground worker."""
-    return any(task.dispatch and task.worker != "conversation" for task in plan.tasks)
-
-
 def plan_status_intent(plan: SupervisorPlan) -> bool:
     return any(task.worker == "job_control" and task.intent == "job_status" for task in plan.tasks)
 

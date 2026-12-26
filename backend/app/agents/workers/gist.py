@@ -83,7 +83,7 @@ def gist_worker(ctx: ToolContext, text: str, context: dict) -> dict:
             append_turn_effect(
                 ctx.thread_id,
                 turn_id=str(turn_id),
-                kind="gist_root",
+                kind="gist",
                 forward={"root_id": None},
                 inverse={"root_id": str(root_id)},
             )
