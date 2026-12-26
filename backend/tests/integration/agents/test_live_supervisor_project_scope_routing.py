@@ -1,10 +1,8 @@
-"""Live Supervisor routes scope and retrieval without post-LLM utterance overrides."""
+"""Live Supervisor routes scope and retrieval without post-LLM plan rewrites."""
 
 import pytest
-from app.agents.routing.supervisor_invoke import invoke_supervisor_route
-from app.agents.routing.supervisor_prep import plan_incomplete, prepare_supervisor_fields
-from app.agents.turn.context import TurnContext
-from app.agents.workers import reconcile_supervisor_source_fields
+from app.agents.routing.supervisor_prep import plan_incomplete
+from app.agents.workers import route_intent
 from app.config import settings
 from app.models import Project
 
@@ -18,10 +16,10 @@ def _skip_unless_live():
         pytest.skip("COLAB_INFERENCE_BASE_URL is not set in backend/.env.test")
 
 
-def _route(utterance: str, *, introduction: str, store) -> dict:
+def _primary_task(utterance: str, *, introduction: str, store):
     _skip_unless_live()
     project = Project(_id="live-scope-route", name="n", introduction=introduction)
-    turn: TurnContext = {
+    ctx = {
         "custom_fields": {},
         "session_state": {
             "active_jobs": [],
@@ -29,41 +27,43 @@ def _route(utterance: str, *, introduction: str, store) -> dict:
             "pending_approval_count": 0,
         },
     }
-    prepare_supervisor_fields(turn, project)
-    decision = invoke_supervisor_route(utterance, turn, project=project)
-    decision = reconcile_supervisor_source_fields(decision, text=utterance, fields={})
-    assert not plan_incomplete(decision, turn), decision.model_dump()
-    return decision.model_dump()
+    plan = route_intent(utterance, ctx, project, store=store)
+    assert not plan_incomplete(plan, ctx), plan.model_dump()
+    assert plan.tasks, plan.model_dump()
+    return plan.tasks[0]
 
 
 @pytest.mark.llm
 def test_live_supervisor_scope_onboarding_when_intro_empty(store):
-    raw = _route(
+    task = _primary_task(
         "My project studies robotic manipulation and sim-to-real transfer for warehouse picking.",
         introduction="",
         store=store,
     )
-    assert raw.get("worker") == "project_scope"
-    assert raw.get("dispatch") is True
+    assert task.worker == "project_scope"
+    assert task.intent == "save_scope"
+    assert task.dispatch is True
 
 
 @pytest.mark.llm
 def test_live_supervisor_retrieval_when_scope_committed(store):
-    raw = _route(
+    task = _primary_task(
         "What in the knowledge graph relates to grasping and manipulation?",
         introduction="Robotics manipulation and sim-to-real research.",
         store=store,
     )
-    assert raw.get("worker") == "retrieval"
-    assert raw.get("dispatch") is True
+    assert task.worker == "retrieval"
+    assert task.intent == "query_related"
+    assert task.dispatch is True
 
 
 @pytest.mark.llm
 def test_live_supervisor_scope_revision_when_committed(store):
-    raw = _route(
+    task = _primary_task(
         "Start over — this project is computational biology, not robotics.",
         introduction="Robotics manipulation baseline scope.",
         store=store,
     )
-    assert raw.get("worker") == "project_scope"
-    assert raw.get("dispatch") is True
+    assert task.worker == "project_scope"
+    assert task.intent == "save_scope"
+    assert task.dispatch is True

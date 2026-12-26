@@ -15,7 +15,7 @@ from app.agents.jobs.job_runtime import worker_handler
 from app.agents.routing.dispatch_materializer import materialize_dispatches
 from app.agents.routing.source_reference import resolve_source_reference
 from app.agents.routing.supervisor_prep import plan_incomplete, plan_needs_foreground_dispatch
-from app.agents.routing.turn_dispatch import needs_foreground_dispatch, normalize_link_decision
+from app.agents.routing.turn_dispatch import needs_foreground_dispatch
 from app.agents.session.session_plane import record_routing_source
 from app.agents.turn.context import dispatch_snapshot
 from app.agents.turn.conversation_utterance import UtteranceIntent
@@ -36,7 +36,7 @@ def _clarify_payload(
 
 
 def materialize_dispatches_node(state: TurnState) -> dict[str, Any]:
-    """Expand ``dispatch_tasks``; normalize links; run job_control synchronously."""
+    """Expand ``dispatch_tasks``; run job_control / reorg sync; enqueue background workers."""
     store = get_store()
     project_id = state["project_id"]
     thread_id = state["thread_id"]
@@ -44,7 +44,6 @@ def materialize_dispatches_node(state: TurnState) -> dict[str, Any]:
     turn_context = state["turn_context"]
     decision = SupervisorPlan.model_validate(state.get("supervisor_decision") or {})
     effective_text = state.get("effective_text") or state["text"]
-    scope_blocked = bool(state.get("scope_blocked"))
     project = store.get_project(project_id)
 
     if decision.source_error in {"link_resolution", "supervisor_invoke_failed"}:
@@ -62,7 +61,7 @@ def materialize_dispatches_node(state: TurnState) -> dict[str, Any]:
             ),
         }
 
-    dispatch = plan_needs_foreground_dispatch(decision, scope_blocked=scope_blocked)
+    dispatch = plan_needs_foreground_dispatch(decision)
     fields = turn_context.get("custom_fields") or {}
     session_jobs = turn_context.get("session_state") or {}
     expanded = materialize_dispatches(
@@ -90,27 +89,7 @@ def materialize_dispatches_node(state: TurnState) -> dict[str, Any]:
             ),
         }
 
-    dispatch_decisions: list[WorkerRoute] = []
-    for sub in expanded.decisions:
-        if sub.worker == "link" and sub.intent == "create_link":
-            sub = normalize_link_decision(
-                sub,
-                turn_context,
-                store=store,
-                project_id=project_id,
-                utterance=effective_text,
-            )
-            if sub.source_error == "link_resolution":
-                return {
-                    **state,
-                    "turn_outcome": "clarify",
-                    "clarify": _clarify_payload(
-                        error_code="link_resolution",
-                        detail={"message": str(sub.content or "")},
-                        route="link_clarification",
-                    ),
-                }
-        dispatch_decisions.append(sub)
+    dispatch_decisions: list[WorkerRoute] = list(expanded.decisions)
 
     ctx = ToolContext(project_id=project_id, thread_id=thread_id, store=store)
     job_control_results: list[dict[str, Any]] = []
@@ -161,12 +140,11 @@ def materialize_dispatches_node(state: TurnState) -> dict[str, Any]:
         if sub.worker != "job_control"
         and not (sub.worker == "reorg" and sub.intent in REORG_SYNC_INTENTS)
         and not (sub.worker == "conversation" and sub.intent == "conversation")
-        and needs_foreground_dispatch(sub, scope_blocked=scope_blocked)
+        and needs_foreground_dispatch(sub)
     ]
     conversation_only = (
         all(
-            sub.worker == "conversation"
-            and not needs_foreground_dispatch(sub, scope_blocked=scope_blocked)
+            sub.worker == "conversation" and not needs_foreground_dispatch(sub)
             for sub in dispatch_decisions
         )
         and not background_decisions
@@ -179,7 +157,7 @@ def materialize_dispatches_node(state: TurnState) -> dict[str, Any]:
 
     for sub in background_decisions:
         sub_kind = sub.worker
-        sub_dispatch = needs_foreground_dispatch(sub, scope_blocked=scope_blocked)
+        sub_dispatch = needs_foreground_dispatch(sub)
         if sub_dispatch and sub_kind in {"gist", "intradoc"}:
             from app.agents.routing.referenced_nodes import referenced_node_row_map
 

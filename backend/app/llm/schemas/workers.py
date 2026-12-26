@@ -116,9 +116,9 @@ INTENT_DESCRIPTIONS: dict[str, dict[str, str]] = {
     "gist": {
         "create_gist": (
             "Create or commit a gist-only ROOT: summarize a supplied source (URL, field, or "
-            "raw_text) **or** commit gist title/body the user already provided. Same intent "
-            "whether text came from processing or from the user. Only when the ROOT has "
-            "**no** CONCEPT_I children (paper not intradoc-expanded yet)."
+            "raw_text) **or** commit gist title/body the user already provided. Only when the "
+            "ROOT has **no** CONCEPT_I children. Do not dispatch when project scope is unset. "
+            "Set ``source_field`` / ``source_reference`` only from user-supplied ``custom_fields``."
         ),
         "update_gist": (
             "Revise title or gist body on a gist-only ROOT (no CONCEPT_I neighbors). If the "
@@ -131,8 +131,10 @@ INTENT_DESCRIPTIONS: dict[str, dict[str, str]] = {
     },
     "intradoc": {
         "create_intradoc": (
-            "Deep-read a source and commit the immutable intradoc graph (CONCEPT_I nodes) "
-            "under a paper ROOT."
+            "Deep-read and commit immutable CONCEPT_I nodes under a paper ROOT. When "
+            "``planning_contract.intradoc_raw_text_anchor`` is present, set ``root_id`` to "
+            "that id and leave ``source_field`` / ``source_reference`` null (use pasted "
+            "``raw_text``). Do not dispatch when project scope is unset."
         ),
         "update_intradoc": (
             "Edit an immutable intradoc artifact: a CONCEPT_I node (``target_id``) **or** a "
@@ -146,8 +148,9 @@ INTENT_DESCRIPTIONS: dict[str, dict[str, str]] = {
     },
     "link": {
         "create_link": (
-            "Connect a ROOT to hub/insight targets (``root_id``, ``target_ids`` from turn "
-            "context). Does not change node descriptions or intradoc concepts."
+            "Connect a ROOT to hub/insight targets. Supervisor must emit ``root_id`` and "
+            "``target_ids`` from ``resolved_refs`` / ``link_target_rows`` — no empty link "
+            "rows. Does not change node bodies. Do not dispatch when project scope is unset."
         ),
         "delete_link": ("Remove a graph edge (``target_id`` or edge id / ROOT+target pair)."),
         "update_link": ("Change an edge note or lightweight link metadata between existing nodes."),
@@ -181,7 +184,8 @@ INTENT_DESCRIPTIONS: dict[str, dict[str, str]] = {
     "project_scope": {
         "save_scope": (
             "Draft or update the project introduction and auto-commit scope (only intent on "
-            "this worker; no separate draft intent)."
+            "this worker). Required when scope is unset and the user describes project goals "
+            "or ``force_project_scope`` is set; also for explicit scope revisions."
         ),
     },
     "job_control": {
@@ -256,6 +260,10 @@ def format_worker_route_intent_guide() -> str:
             "`create_mutable` / `update_mutable` / `delete_mutable`."
         ),
         "- **Hub split** — `propose_reorg` then `approve_reorg` (`target_id` = `approval_id`).",
+        (
+            "- **Scope unset** — no graph-write tasks; use `save_scope` or `conversation` "
+            "(see `planning_contract.scope_gate_active`)."
+        ),
         "",
         (
             "Never use **link** for concept/ROOT body edits. Never use **gist** on ROOTs that "

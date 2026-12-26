@@ -14,7 +14,7 @@ Production code lives in subpackages only (`app/agents/<pkg>/`). Import canonica
 | [`session/`](../backend/app/agents/session/) | Checkpoint, `build_session_briefing`, session SSE pub/sub |
 | [`jobs/`](../backend/app/agents/jobs/) | Job executor, DAG/affinity, graph commits after workers |
 | [`routing/`](../backend/app/agents/routing/) | Supervisor routing policy, materializer, reference/source resolution |
-| [`workers/`](../backend/app/agents/workers/) | `route.py` (`route_intent`, source reconcile) + one module per worker handler; `__init__.py` re-exports for `job_runtime` |
+| [`workers/`](../backend/app/agents/workers/) | `route.py` (`route_intent` → Supervisor only) + one module per worker handler; `__init__.py` re-exports for `job_runtime` |
 | [`hitl/`](../backend/app/agents/hitl/) | Scope proposals, reorg resume, workflow recommendation cards |
 
 ## HTTP → modules

@@ -128,7 +128,7 @@ Every turn (voice or REST):
 
 - **`custom_fields` → utterance merge** happens once at **`invoke_turn_graph`** entry (`apply_custom_fields_to_text`).
 - **`TurnState.turn_context`** is the single stored routing packet; reference resolve mutates it in place (`resolved_refs`, `link_target_rows`); **`prepare_supervisor_fields`** adds scope/planning keys; Supervisor human JSON slices that packet; jobs get an ephemeral **`dispatch_snapshot`** only.
-- **`route_intent`** → **`invoke_supervisor_route`** ([§8](#8-supervisor-routing-intent--agent)); P1 **scope_blocked** until introduction is set (see §7).
+- **`route_intent`** → **`prepare_supervisor_fields`** + **`invoke_supervisor_route`** ([§8](#8-supervisor-routing-intent--agent)); no post-LLM plan rewrites.
 - Project introduction is injected into worker/supervisor prompts at invoke time—not inside this node.
 
 The module [`context_preprocessor.py`](../backend/app/agents/context_preprocessor.py) is shared with the voice path (`resolve_turn_route`). See [02-user-experience.md](./02-user-experience.md).
@@ -275,16 +275,15 @@ The **Supervisor LLM** is the sole **planner** for every turn. It emits `Supervi
 |-------|------|
 | [`supervisor_prep.prepare_supervisor_fields`](../backend/app/agents/routing/supervisor_prep.py) | Scope status + slim `planning_contract` on `turn_context` |
 | [`supervisor_invoke.invoke_supervisor_route`](../backend/app/agents/routing/supervisor_invoke.py) | One `supervisor.invoke` → `WorkerRoute` JSON |
-| [`workers.route_intent`](../backend/app/agents/workers/__init__.py) | Always Supervisor (no routing shortcuts); staging + source reconcile |
+| [`workers.route_intent`](../backend/app/agents/workers/route.py) | Prep + one Supervisor LLM call → `SupervisorPlan` (no post-LLM task rewrites) |
 | [`dispatch_materializer.materialize_dispatches`](../backend/app/agents/dispatch_materializer.py) | Validate tasks, fan out routes (`chain_plan_incomplete`, `multi_source_plan_required` → clarify); **no** auto `defer` / `after_affinity_keys` wiring |
-| [`turn_dispatch.normalize_link_decision`](../backend/app/agents/turn_dispatch.py) | Validate link `root_id` / `target_ids` against referenced nodes (`resolved_refs` + store rows); clarify on failure (no swap-root repair) |
 | [`job_chain_resolve`](../backend/app/agents/job_chain_resolve.py) + [`job_chain`](../backend/app/agents/job_chain.py) | Execute declared blockers; materialize successor context when deferred jobs run |
 
-**Forbidden:** post-LLM code that invents, prepends, or expands `dispatch_tasks`; link `target_ids` backfill; utterance-regex scope/retrieval reroutes in `apply_project_scope_routing`; auto `_wire_same_turn_dispatch_chain`; swap-root link repair; guessing routes from malformed Supervisor JSON.
+**Forbidden:** post-LLM code that invents, prepends, or expands `tasks`; rewrites worker/intent on the Supervisor plan; link `target_ids` / `root_id` backfill after routing; utterance-regex reroutes; auto `_wire_same_turn_dispatch_chain`; swap-root link repair; guessing routes from malformed Supervisor JSON.
 
-**Clarify (conversation):** `supervisor_invoke_failed`, `chain_plan_incomplete`, `link_resolution`, `multi_source_plan_required`, and related materializer codes — no silent fixes.
+**Clarify (conversation):** `supervisor_invoke_failed`, `chain_plan_incomplete`, `link_resolution` (when still set on the plan by the model), `multi_source_plan_required`, and materializer codes — no silent fixes.
 
-**Allowed:** P1 write-worker scope gate, source URL validation, post-LLM intradoc staging normalize (`raw_text` + ROOT), runtime [`materialize_successor_context`](../backend/app/agents/job_chain.py) for declared deferred links, affinity resolution for Supervisor-provided `after_*`.
+**Allowed:** `planning_contract` hints on `turn_context` (scope gate, intradoc paste anchor, job ids), runtime [`materialize_successor_context`](../backend/app/agents/job_chain.py) for declared deferred links, affinity resolution for Supervisor-provided `after_*`, worker-side validation at job run (e.g. gist source checks, link worker clarify replies).
 
 Single Supervisor system prompt ([`worker_route.md`](../backend/app/prompts/worker_route.md)); per-turn facts live in the human JSON (sliced from `turn_context`). No `force_gist_commit` / `force_scope_commit` routing flags.
 

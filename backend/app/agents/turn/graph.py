@@ -32,7 +32,7 @@ def project_scope_gate_node(state: TurnState) -> dict[str, Any]:
     return {
         **state,
         "introduction_complete": intro_ok,
-        "scope_blocked": not intro_ok,
+        "scope_blocked": False,
     }
 
 

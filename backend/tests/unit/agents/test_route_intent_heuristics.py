@@ -1,50 +1,14 @@
 """Post-supervisor route heuristics without invoking Colab."""
 
 from app.agents.routing.supervisor_invoke import supervisor_plan_on_invoke_failure
-from app.agents.workers import reconcile_supervisor_source_fields
+from app.agents.routing.supervisor_prep import prepare_supervisor_fields
 from app.llm.schemas import (
     INTENT_DESCRIPTIONS,
     INTENTS_BY_WORKER,
-    WorkerRoute,
     format_worker_route_intent_guide,
 )
+from app.models import Node, NodeKind, Project
 from app.prompts import load_prompt
-
-
-def test_supervisor_source_selection_cannot_invent_a_url():
-    decision = WorkerRoute(
-        worker="gist",
-        intent="create_gist",
-        dispatch=True,
-        source_field="reading_material",
-        source_reference="https://example.org/invented.pdf",
-    )
-    resolved = reconcile_supervisor_source_fields(
-        decision,
-        text="Summarize the attached paper.",
-        fields={"reading_material": "https://example.org/supplied.pdf"},
-    )
-    assert resolved.source_reference is None
-    assert "does not match" in (resolved.source_error or "")
-
-
-def test_supervisor_source_selection_validates_arbitrary_custom_field():
-    source_url = "https://example.org/selected.pdf"
-    decision = WorkerRoute(
-        worker="gist",
-        intent="create_gist",
-        dispatch=True,
-        source_field="background_reading",
-        source_reference=source_url,
-    )
-    resolved = reconcile_supervisor_source_fields(
-        decision,
-        text="Please summarize the paper I attached.",
-        fields={"background_reading": source_url},
-    )
-    assert resolved.source_field == "background_reading"
-    assert resolved.source_reference == source_url
-    assert resolved.source_error is None
 
 
 def test_supervisor_invoke_failure_falls_back_to_conversation_only():
@@ -69,6 +33,28 @@ def test_worker_route_prompt_covers_scope_and_tasks():
     assert "Chained gist" in prompt
     assert "resolved_refs" in prompt
     assert "x" in prompt
-    assert "gist-only ROOT" in prompt
-    assert "`create_mutable`" in prompt
+    assert "scope_gate_active" in prompt
     assert INTENT_DESCRIPTIONS["gist"]["create_gist"] in prompt
+
+
+def test_prepare_supervisor_fields_scope_and_intradoc_hints(store, project):
+    root_id = "root_paste"
+    store.upsert_node(
+        Node(
+            _id=root_id,
+            title="Paper",
+            description="",
+            node_kind=NodeKind.ROOT,
+            project_id=project.id,
+        )
+    )
+    empty = Project(_id=project.id, name="n", introduction="")
+    turn: dict = {
+        "custom_fields": {"raw_text": "pasted body"},
+        "selected_node_ids": [root_id],
+        "session_state": {},
+    }
+    prepare_supervisor_fields(turn, empty, store=store)
+    contract = turn["planning_contract"]
+    assert contract.get("scope_gate_active") is True
+    assert contract.get("intradoc_raw_text_anchor") == {"root_id": root_id}

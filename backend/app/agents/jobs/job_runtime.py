@@ -450,44 +450,19 @@ def _activate_pending_job(
     dispatch_ctx.setdefault("affinity_key", record.get("affinity_key"))
     if worker_kind == "link":
         from app.agents.routing.dispatch_context import apply_dispatch_root, dispatch_root_id
-        from app.agents.routing.turn_dispatch import normalize_link_decision
-        from app.llm.schemas import WorkerRoute
 
         raw_decision = dispatch_ctx.get("supervisor_decision") or {}
         if isinstance(raw_decision, dict):
-            root_id = dispatch_root_id(dispatch_ctx, store=ctx.store, project_id=ctx.project_id)
-            target_ids = raw_decision.get("target_ids") or []
-            if raw_decision:
-                route = WorkerRoute(
-                    worker="link",
-                    intent=str(raw_decision.get("intent") or "create_link"),
-                    dispatch=bool(raw_decision.get("dispatch", True)),
-                    **{
-                        k: v
-                        for k, v in raw_decision.items()
-                        if k not in {"worker", "intent", "dispatch"}
-                    },
-                )
-                normalized = normalize_link_decision(
-                    route,
-                    dispatch_ctx,
-                    utterance=text,
-                    store=ctx.store,
-                    project_id=ctx.project_id,
-                )
-                dispatch_ctx["supervisor_decision"] = normalized.model_dump()
-                if normalized.root_id:
-                    dispatch_ctx = apply_dispatch_root(dispatch_ctx, normalized.root_id)
-            elif root_id and target_ids:
-                dispatch_ctx["supervisor_decision"] = {
-                    **raw_decision,
-                    "worker": "link",
-                    "intent": "create_link",
-                    "dispatch": True,
-                    "root_id": root_id,
-                    "target_ids": target_ids,
-                }
+            root_id = raw_decision.get("root_id") or dispatch_root_id(
+                dispatch_ctx, store=ctx.store, project_id=ctx.project_id
+            )
+            if root_id:
                 dispatch_ctx = apply_dispatch_root(dispatch_ctx, str(root_id))
+                if str(raw_decision.get("root_id") or "") != str(root_id):
+                    dispatch_ctx["supervisor_decision"] = {
+                        **raw_decision,
+                        "root_id": str(root_id),
+                    }
 
     def _run() -> None:
         """Thread entrypoint wrapping ``_execute_worker_thread`` for this pending activation."""

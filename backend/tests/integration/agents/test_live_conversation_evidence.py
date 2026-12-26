@@ -2,7 +2,6 @@ import pytest
 
 pytestmark = [pytest.mark.llm, pytest.mark.xdist_group(name="llm")]
 
-from app.agents.routing.turn_dispatch import normalize_link_decision
 from app.agents.turn.conversation_utterance import (
     astream_dock_conversation_reply,
     conversation_prompt_inputs,
@@ -226,14 +225,14 @@ def test_live_supervisor_resolves_recent_node_pronoun_for_link(store, project_sc
             ],
         },
     }
-    decision = route_intent(
+    plan = route_intent(
         "Connect it with the Genesis node.",
         turn_context,
         project,
         store=store,
     )
-    decision = normalize_link_decision(decision, turn_context, store=store, project_id=project.id)
-
-    assert decision.worker == "link"
-    assert decision.root_id == dawn_id
-    assert decision.target_ids == [project.genesis_node_id]
+    link_tasks = [t for t in plan.tasks if t.worker == "link" and t.intent == "create_link"]
+    assert link_tasks
+    task = link_tasks[0]
+    assert task.root_id == dawn_id
+    assert task.target_ids == [project.genesis_node_id]

@@ -9,7 +9,7 @@ from app.agents.routing.dispatch_materializer import ordered_field_references
 from app.agents.turn.context import TurnContext
 from app.config import settings
 from app.db import Store
-from app.llm.schemas import RouteTask, SupervisorPlan
+from app.llm.schemas import SupervisorPlan
 
 
 def _url_count(context: dict[str, Any] | None) -> int:
@@ -68,11 +68,9 @@ def should_append_supervisor_reply(plan: SupervisorPlan, *, had_executable_tasks
     return bool(plan.tasks)
 
 
-def plan_needs_foreground_dispatch(plan: SupervisorPlan, *, scope_blocked: bool = False) -> bool:
+def plan_needs_foreground_dispatch(plan: SupervisorPlan) -> bool:
     """True when any task requests a non-conversation foreground worker."""
-    return any(
-        not scope_blocked and task.dispatch and task.worker != "conversation" for task in plan.tasks
-    )
+    return any(task.dispatch and task.worker != "conversation" for task in plan.tasks)
 
 
 def plan_status_intent(plan: SupervisorPlan) -> bool:
@@ -108,7 +106,9 @@ def supervisor_human_payload(text: str, turn: TurnContext) -> dict[str, Any]:
     }
 
 
-def prepare_supervisor_fields(turn: TurnContext, project: Any) -> None:
+def prepare_supervisor_fields(
+    turn: TurnContext, project: Any, *, store: Store | None = None
+) -> None:
     """Stamp Supervisor-only fields on ``turn`` (expects link targets after resolve)."""
     intro = (project.introduction or "").strip()
     turn["project_scope_status"] = "committed" if intro else "unset"
@@ -120,6 +120,15 @@ def prepare_supervisor_fields(turn: TurnContext, project: Any) -> None:
         "url_field_count": len(ordered_field_references(fields)),
         "link_target_ids": [str(row["id"]) for row in link_rows if row.get("id")],
     }
+    if not intro:
+        contract["scope_gate_active"] = True
+        if fields.get("force_project_scope"):
+            contract["force_project_scope"] = True
+    raw = str(fields.get("raw_text") or "").strip()
+    if store is not None and raw:
+        root_id = dispatch_root_id(turn, store=store, project_id=str(project.id))
+        if root_id:
+            contract["intradoc_raw_text_anchor"] = {"root_id": root_id}
     if active_jobs:
         contract["active_job_ids"] = [
             str(job["job_id"]) for job in active_jobs if job.get("job_id")
@@ -129,43 +138,3 @@ def prepare_supervisor_fields(turn: TurnContext, project: Any) -> None:
             "target_id set to a job_id listed in session_state.active_jobs."
         )
     turn["planning_contract"] = contract
-
-
-def _apply_intradoc_staging_to_task(
-    task: RouteTask,
-    routing_context: dict[str, Any],
-    *,
-    store: Store,
-    project_id: str,
-) -> RouteTask:
-    fields = routing_context.get("custom_fields") or {}
-    raw = str(fields.get("raw_text") or "").strip()
-    root_id = dispatch_root_id(routing_context, store=store, project_id=project_id)
-    if not raw or not root_id:
-        return task
-    if task.worker != "intradoc" or task.intent != "create_intradoc":
-        return task
-    return task.model_copy(
-        update={
-            "root_id": str(root_id),
-            "source_field": None,
-            "source_reference": None,
-        }
-    )
-
-
-def apply_intradoc_staging_protocol(
-    plan: SupervisorPlan,
-    routing_context: dict[str, Any],
-    *,
-    store: Store,
-    project_id: str,
-) -> SupervisorPlan:
-    """Post-LLM: intradoc on ``custom_fields.raw_text`` with a single selected paper ROOT."""
-    if not plan.tasks:
-        return plan
-    tasks = [
-        _apply_intradoc_staging_to_task(task, routing_context, store=store, project_id=project_id)
-        for task in plan.tasks
-    ]
-    return plan.model_copy(update={"tasks": tasks})

@@ -117,7 +117,7 @@ Me-Mex is **multi-project** (as v1 had project switchers). Each workspace is an 
 
 There is **no** `domain_mode` or Research / AI Safety / Math switch. **Broad context** for the whole agentic workflow comes from **project fields**—primarily a short **introduction** filled **in conversation** before you ingest anything:
 
-- When you **create or open** a project, the agent run loads project fields. If **introduction / project details** are empty, routing stays **conversation-only** until scope is saved (or you explicitly override).
+- When you **create or open** a project, the agent run loads project fields. If **introduction / project details** are empty, the **Supervisor** should route to scope save or conversation—not graph ingest—until introduction is committed (`project_scope_status` / `planning_contract` in the routing payload).
 - The voice agent’s **first job** is to ask: *“What is this project about?”*
 - You describe goals, topic, and framing in **voice** (dock shows the exchange); the agent may ask one or two clarifying follow-ups.
 - That thread sets how **inquiry summaries** and recommendations are framed until you change scope—it is **not** graph ingest.
