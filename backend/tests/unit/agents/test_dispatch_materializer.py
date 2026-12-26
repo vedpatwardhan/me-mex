@@ -198,6 +198,30 @@ def test_supervisor_invoke_failed_source_error_clarifies():
     assert r.clarification.code == "supervisor_invoke_failed"
 
 
+def test_create_gist_title_body_without_url_materializes():
+    decision = _plan(
+        RouteTask(
+            worker="gist",
+            intent="create_gist",
+            dispatch=True,
+            title="ERA",
+            content="Embodied rollout",
+        ),
+    )
+    r = materialize_dispatches(
+        decision,
+        effective_text="Commit a ROOT titled ERA",
+        custom_fields={"title": "ERA", "gist": "Embodied rollout"},
+        session_jobs={},
+        dispatch_allowed=True,
+    )
+    assert r.clarification is None
+    specialists = _specialist_routes(r)
+    assert len(specialists) == 1
+    assert specialists[0].title == "ERA"
+    assert specialists[0].content == "Embodied rollout"
+
+
 def test_missing_conversation_task_clarifies():
     decision = _plan(
         RouteTask(

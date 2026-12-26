@@ -147,6 +147,19 @@ def _validate_tasks_chain(tasks: list[RouteTask]) -> ClarificationDetail | None:
     return None
 
 
+def _gist_title_body_commit_ready(
+    route: WorkerRoute,
+    custom_fields: dict[str, Any] | None,
+) -> bool:
+    """ROOT gist commit from user-supplied title/body (no URL ingest)."""
+    if route.worker != "gist" or route.intent != "create_gist":
+        return False
+    fields = custom_fields or {}
+    title = str(route.title or fields.get("title") or "").strip()
+    body = str(route.content or fields.get("gist") or fields.get("content") or "").strip()
+    return bool(title and body)
+
+
 def _validate_task(
     route: WorkerRoute,
     *,
@@ -176,6 +189,8 @@ def _validate_task(
                 code="supervisor_source_error",
                 detail={"message": source.error},
             )
+        if _gist_title_body_commit_ready(route, custom_fields):
+            return None
         if not source.url and not str((custom_fields or {}).get("raw_text") or "").strip():
             return ClarificationDetail(
                 code="source_field_unreadable",
