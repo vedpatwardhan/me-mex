@@ -1,7 +1,7 @@
 """Live Supervisor output before materializer (no structural plan synthesis)."""
 
 import pytest
-from app.agents.routing.supervisor_routing_budget import plan_incomplete
+from app.agents.routing.supervisor_prep import plan_incomplete
 from app.agents.routing.turn_dispatch import resolve_turn_route
 from app.config import settings
 from app.models import Node, NodeKind
@@ -43,7 +43,7 @@ def _supervisor_decision(
         store=store,
         project_id=project_id,
         thread_id=thread_id,
-        text=utterance,
+        effective=utterance,
         turn_context=context,
     )
     assert not plan_incomplete(decision, context), decision.model_dump()

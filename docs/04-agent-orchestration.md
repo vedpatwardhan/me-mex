@@ -273,20 +273,22 @@ The **Supervisor LLM** is the sole **planner** for multi-action turns. It must e
 
 | Layer | Role |
 |-------|------|
+| [`supervisor_prep.prepare_supervisor_fields`](../backend/app/agents/routing/supervisor_prep.py) | Binding hints + slim `planning_contract` on `turn_context` |
 | [`supervisor_invoke.invoke_supervisor_route`](../backend/app/agents/routing/supervisor_invoke.py) | One `supervisor.invoke` → `WorkerRoute` JSON |
-| [`workers.apply_protocol_overrides`](../backend/app/agents/workers.py) | `force_*` / `promote_todo_id` custom-field protocol only |
-| [`dispatch_materializer.materialize_dispatches`](../backend/app/agents/dispatch_materializer.py) | Validate tasks, fan out routes (`chain_plan_incomplete`, missing link `target_ids` → clarify); **no** auto `defer` / `after_affinity_keys` wiring |
+| [`workers.route_intent`](../backend/app/agents/workers/__init__.py) | Always Supervisor (no routing shortcuts); staging + source reconcile |
+| [`dispatch_materializer.materialize_dispatches`](../backend/app/agents/dispatch_materializer.py) | Validate tasks, fan out routes (`chain_plan_incomplete`, `multi_source_plan_required` → clarify); **no** auto `defer` / `after_affinity_keys` wiring |
 | [`turn_dispatch.normalize_link_decision`](../backend/app/agents/turn_dispatch.py) | Validate link `root_id` / `target_ids` against referenced nodes (`resolved_refs` + store rows); clarify on failure (no swap-root repair) |
 | [`job_chain_resolve`](../backend/app/agents/job_chain_resolve.py) + [`job_chain`](../backend/app/agents/job_chain.py) | Execute declared blockers; materialize successor context when deferred jobs run |
-| [`supervisor_routing_budget`](../backend/app/agents/supervisor_routing_budget.py) | Completion token budget + binding hints for the prompt (no plan synthesis) |
 
 **Forbidden:** post-LLM code that invents, prepends, or expands `dispatch_tasks`; link `target_ids` backfill; utterance-regex scope/retrieval reroutes in `apply_project_scope_routing`; auto `_wire_same_turn_dispatch_chain`; swap-root link repair; guessing routes from malformed Supervisor JSON.
 
 **Clarify (conversation):** `supervisor_invoke_failed`, `chain_plan_incomplete`, `link_resolution`, `multi_source_plan_required`, and related materializer codes — no silent fixes.
 
-**Allowed:** `force_*` protocol overrides, P1 write-worker scope gate, source URL validation, runtime [`materialize_successor_context`](../backend/app/agents/job_chain.py) for declared deferred links, affinity resolution for Supervisor-provided `after_*`.
+**Allowed:** P1 write-worker scope gate, source URL validation, post-LLM intradoc staging normalize (`raw_text` + ROOT), runtime [`materialize_successor_context`](../backend/app/agents/job_chain.py) for declared deferred links, affinity resolution for Supervisor-provided `after_*`.
 
-Live tests that assert chaining must call **`invoke_supervisor_route`** (or document that `route_intent` is equivalent once protocol overrides are the only post-step)—see [11-testing.md](./11-testing.md) §10.
+Single Supervisor system prompt ([`worker_route.md`](../backend/app/prompts/worker_route.md)); per-turn facts live in the human JSON (`routing_binding_hints`, `custom_fields`, jobs). No `force_gist_commit` / `force_scope_commit` routing flags.
+
+Live tests that assert chaining call **`invoke_supervisor_route`** or **`route_intent`**—see [11-testing.md](./11-testing.md) §10.
 
 | User intent (examples) | Agent | Graph write? | Voice foreground (plane 1) |
 |------------------------|-------|--------------|----------------------------|

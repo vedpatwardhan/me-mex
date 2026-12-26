@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.db import Store
+
 _SUCCESS_PREDECESSOR_STATUSES = frozenset({"done"})
 _FAILED_PREDECESSOR_STATUSES = frozenset({"error", "cancelled", "dismissed"})
 
@@ -118,6 +120,9 @@ def _pick_source_predecessor(
 def materialize_successor_context(
     pending_job: dict[str, Any],
     predecessors: list[dict[str, Any]],
+    *,
+    store: Store,
+    project_id: str,
 ) -> tuple[dict[str, Any] | None, str]:
     """
     Merge predecessor outputs into dispatch_context for starting a pending job.
@@ -160,7 +165,9 @@ def materialize_successor_context(
             if output.get("source_url"):
                 merged_fields.setdefault("url", str(output["source_url"]))
             if worker == "reorg" and pred_worker == "link":
-                link_root = output.get("root_id") or dispatch_root_id(base)
+                link_root = output.get("root_id") or dispatch_root_id(
+                    base, store=store, project_id=project_id
+                )
                 if link_root:
                     base = apply_dispatch_root(base, str(link_root))
 
@@ -170,6 +177,10 @@ def materialize_successor_context(
         str(p.get("job_id")) for p in predecessors if p.get("job_id")
     ]
 
-    if worker == "link" and source_preds and not dispatch_root_id(materialized):
+    if (
+        worker == "link"
+        and source_preds
+        and not dispatch_root_id(materialized, store=store, project_id=project_id)
+    ):
         return None, "Could not resolve ROOT from source-worker predecessor for link job."
     return materialized, ""

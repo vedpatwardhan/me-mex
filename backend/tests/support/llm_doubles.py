@@ -124,9 +124,7 @@ def keyword_route(text: str, context: dict, project: Project) -> WorkerRoute:
             source_field=source.field_name,
             source_reference=source.url,
         )
-    if any(phrase in t for phrase in ("create root", "save gist", "commit gist")) or fields.get(
-        "force_gist_commit"
-    ):
+    if any(phrase in t for phrase in ("create root", "save gist", "commit gist")):
         return WorkerRoute(
             worker="gist",
             intent="commit_gist",

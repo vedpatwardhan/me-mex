@@ -10,6 +10,11 @@ from app.agents.routing.turn_dispatch import (
 from app.llm.schemas import WorkerRoute
 
 
+def _normalize_link(decision, context, *, store, project_id, utterance=None):
+    kwargs = {"utterance": utterance} if utterance is not None else {}
+    return normalize_link_decision(decision, context, store=store, project_id=project_id, **kwargs)
+
+
 @pytest.mark.dock_turn_plane
 @pytest.mark.parametrize(
     "decision,expected",
@@ -32,7 +37,7 @@ def test_project_scope_dispatch_comes_from_supervisor_decision():
 
 
 @pytest.mark.dock_turn_plane
-def test_link_normalization_keeps_supervisor_root_and_removes_reversed_root_target():
+def test_link_normalization_keeps_supervisor_root_and_removes_reversed_root_target(store, project):
     decision = WorkerRoute(
         worker="link",
         intent="link",
@@ -55,7 +60,7 @@ def test_link_normalization_keeps_supervisor_root_and_removes_reversed_root_targ
         },
     }
 
-    resolved = normalize_link_decision(decision, context)
+    resolved = _normalize_link(decision, context, store=store, project_id=project.id)
 
     assert resolved.worker == "link"
     assert resolved.root_id == "current-root"
@@ -64,7 +69,7 @@ def test_link_normalization_keeps_supervisor_root_and_removes_reversed_root_targ
 
 
 @pytest.mark.dock_turn_plane
-def test_link_normalization_clarifies_when_multiple_roots_have_no_current_source():
+def test_link_normalization_clarifies_when_multiple_roots_have_no_current_source(store, project):
     decision = WorkerRoute(
         worker="link",
         intent="link",
@@ -81,7 +86,7 @@ def test_link_normalization_clarifies_when_multiple_roots_have_no_current_source
         "routing_hints": {},
     }
 
-    resolved = normalize_link_decision(decision, context)
+    resolved = _normalize_link(decision, context, store=store, project_id=project.id)
 
     assert resolved.worker == "conversation"
     assert resolved.dispatch is False
@@ -91,7 +96,7 @@ def test_link_normalization_clarifies_when_multiple_roots_have_no_current_source
 
 
 @pytest.mark.dock_turn_plane
-def test_link_does_not_fall_back_to_an_older_root_for_unrooted_current_source():
+def test_link_does_not_fall_back_to_an_older_root_for_unrooted_current_source(store, project):
     decision = WorkerRoute(
         worker="link",
         intent="link",
@@ -114,7 +119,7 @@ def test_link_does_not_fall_back_to_an_older_root_for_unrooted_current_source():
         },
     }
 
-    resolved = normalize_link_decision(decision, context)
+    resolved = _normalize_link(decision, context, store=store, project_id=project.id)
 
     assert resolved.worker == "conversation"
     assert resolved.dispatch is False
@@ -124,7 +129,7 @@ def test_link_does_not_fall_back_to_an_older_root_for_unrooted_current_source():
 
 
 @pytest.mark.dock_turn_plane
-def test_link_defers_root_resolution_when_blocked_after_running_gist():
+def test_link_defers_root_resolution_when_blocked_after_running_gist(store, project):
     """Follow-up link while gist runs: after_job_ids, no paper ROOT yet."""
     gist_job_id = "job_b653b88ba179"
     decision = WorkerRoute(
@@ -152,7 +157,7 @@ def test_link_defers_root_resolution_when_blocked_after_running_gist():
         },
     }
 
-    resolved = normalize_link_decision(decision, context)
+    resolved = _normalize_link(decision, context, store=store, project_id=project.id)
 
     assert resolved.worker == "link"
     assert resolved.dispatch is True
@@ -162,7 +167,7 @@ def test_link_defers_root_resolution_when_blocked_after_running_gist():
 
 
 @pytest.mark.dock_turn_plane
-def test_link_explicit_dawn_while_other_gist_unrooted_current_source():
+def test_link_explicit_dawn_while_other_gist_unrooted_current_source(store, project):
     """E2E mirror: supervisor swap while gist for another paper is in flight."""
     decision = WorkerRoute(
         worker="link",
@@ -198,7 +203,7 @@ def test_link_explicit_dawn_while_other_gist_unrooted_current_source():
         },
     }
 
-    resolved = normalize_link_decision(decision, context)
+    resolved = _normalize_link(decision, context, store=store, project_id=project.id)
 
     assert resolved.worker == "link"
     assert resolved.root_id == "root_dawn"
@@ -206,7 +211,7 @@ def test_link_explicit_dawn_while_other_gist_unrooted_current_source():
 
 
 @pytest.mark.dock_turn_plane
-def test_link_utterance_title_match_single_root():
+def test_link_utterance_title_match_single_root(store, project):
     decision = WorkerRoute(
         worker="link",
         intent="link",
@@ -240,9 +245,11 @@ def test_link_utterance_title_match_single_root():
         },
     }
 
-    resolved = normalize_link_decision(
+    resolved = _normalize_link(
         decision.model_copy(update={"root_id": "root_dawn"}),
         context,
+        store=store,
+        project_id=project.id,
         utterance="Connect the dawn root node to the genesis node.",
     )
 

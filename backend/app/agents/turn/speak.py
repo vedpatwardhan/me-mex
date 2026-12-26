@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from typing import Any
 
-from app.agents.routing.supervisor_routing_budget import (
+from app.agents.routing.supervisor_prep import (
     plan_incomplete,
     should_append_supervisor_reply,
 )

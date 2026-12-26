@@ -9,6 +9,7 @@ from typing import Any, Literal
 from app.agents.routing.context_preprocessor import project_scope_complete
 from app.agents.routing.dispatch_context import dispatch_root_id
 from app.agents.routing.source_reference import resolve_source_reference
+from app.db import Store
 
 _OPEN_STATUSES = frozenset({"running", "paused", "awaiting_approval"})
 
@@ -25,6 +26,7 @@ class JobDispatchPlan:
 def affinity_key_for_worker(
     worker_kind: str,
     *,
+    store: Store,
     project_id: str,
     context_json: dict[str, Any],
     introduction: str = "",
@@ -33,7 +35,7 @@ def affinity_key_for_worker(
     if worker_kind == "project_scope":
         return f"scope:{project_id}"
     if worker_kind == "intradoc":
-        root = dispatch_root_id(context_json) or ""
+        root = dispatch_root_id(context_json, store=store, project_id=project_id) or ""
         decision = context_json.get("supervisor_decision") or {}
         source = (
             resolve_source_reference(
@@ -49,7 +51,7 @@ def affinity_key_for_worker(
             token = hashlib.sha256(source.encode()).hexdigest()[:12]
         return f"intradoc:{token}"
     if worker_kind == "gist":
-        root = dispatch_root_id(context_json) or ""
+        root = dispatch_root_id(context_json, store=store, project_id=project_id) or ""
         decision = context_json.get("supervisor_decision") or {}
         source = (
             resolve_source_reference(
@@ -66,7 +68,11 @@ def affinity_key_for_worker(
         return f"gist:{token}"
     if worker_kind == "link":
         decision = context_json.get("supervisor_decision") or {}
-        root = dispatch_root_id(context_json) or decision.get("root_id") or project_id
+        root = (
+            dispatch_root_id(context_json, store=store, project_id=project_id)
+            or decision.get("root_id")
+            or project_id
+        )
         targets = fields.get("target_ids") or decision.get("target_ids") or []
         if isinstance(targets, str):
             targets = [targets]
@@ -75,7 +81,7 @@ def affinity_key_for_worker(
         target_token = ",".join(sorted(str(target) for target in targets))
         return f"link:{root}:{target_token}"
     if worker_kind in ("reorg", "retrieval"):
-        root = dispatch_root_id(context_json) or project_id
+        root = dispatch_root_id(context_json, store=store, project_id=project_id) or project_id
         return f"{worker_kind}:{root}"
     return f"{worker_kind}:{project_id}"
 
@@ -111,6 +117,7 @@ def _approval_for_type(
 
 def resolve_job_dispatch(
     *,
+    store: Store,
     thread_id: str,
     project_id: str,
     worker_kind: str,
@@ -126,6 +133,7 @@ def resolve_job_dispatch(
 
     affinity_key = affinity_key_for_worker(
         worker_kind,
+        store=store,
         project_id=project_id,
         context_json=context_json,
         introduction=introduction,

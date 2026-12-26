@@ -19,13 +19,12 @@ def test_gist_inquiry_no_root(client, store, project_scoped):
 def test_direct_gist_commit(client, store, project_scoped):
     end, _ = post_conversation_turn_stream(
         client,
-        text="create root",
+        text="Commit a ROOT titled ERA; the gist is: Embodied rollout",
         thread_id="w2b",
         project_id=project_scoped.id,
         custom_fields={
             "title": "ERA",
             "gist": "Embodied rollout",
-            "force_gist_commit": True,
         },
     )
     from tests.dock_turn_http import turn_had_graph_write, wait_job_terminal

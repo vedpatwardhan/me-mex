@@ -14,7 +14,7 @@ from app.agents.jobs.job_chain_resolve import resolve_chain_blockers, should_cre
 from app.agents.jobs.job_runtime import worker_handler
 from app.agents.routing.dispatch_materializer import materialize_dispatches
 from app.agents.routing.source_reference import resolve_source_reference
-from app.agents.routing.supervisor_routing_budget import plan_incomplete
+from app.agents.routing.supervisor_prep import plan_incomplete
 from app.agents.routing.turn_dispatch import needs_foreground_dispatch, normalize_link_decision
 from app.agents.session.session_plane import record_routing_source
 from app.agents.turn.context import dispatch_snapshot
@@ -93,7 +93,13 @@ def materialize_dispatches_node(state: TurnState) -> dict[str, Any]:
     dispatch_decisions: list[WorkerRoute] = []
     for sub in expanded.decisions:
         if sub.worker == "link" and sub.intent == "link":
-            sub = normalize_link_decision(sub, turn_context, utterance=effective_text)
+            sub = normalize_link_decision(
+                sub,
+                turn_context,
+                store=store,
+                project_id=project_id,
+                utterance=effective_text,
+            )
             if sub.source_error == "link_resolution":
                 return {
                     **state,
@@ -211,6 +217,7 @@ def materialize_dispatches_node(state: TurnState) -> dict[str, Any]:
         jobs_snapshot = job_runtime.list_jobs(thread_id)
         jobs_merged = list(jobs_snapshot) + same_turn_jobs
         plan = resolve_job_dispatch(
+            store=store,
             thread_id=thread_id,
             project_id=project_id,
             worker_kind=sub_kind,
@@ -455,6 +462,7 @@ def dispatch_jobs_node(state: TurnState) -> dict[str, Any]:
             sub_kind = sub.worker
             affinity = affinity_key_for_worker(
                 sub_kind,
+                store=store,
                 project_id=project_id,
                 context_json=dispatch_snapshot(turn_context, supervisor_decision=sub_dump),
                 introduction=project.introduction or "",

@@ -58,101 +58,14 @@ def _prompt_json_block(obj: Any) -> str:
 
 
 def _supervisor_system_prompt(inp: dict) -> str:
-    """Assemble Supervisor system text from prompts, contract, and routing hints."""
+    """Single Supervisor system prompt; per-turn facts are in the human JSON payload."""
     scope = inp.get("project_scope") or ""
-    core = (
-        load_prompt("worker_route_compact")
-        + "\n\n"
-        + load_prompt("worker_route_core", project_scope=scope)
-    )
-    try:
-        payload = json.loads(inp.get("payload") or "{}")
-    except json.JSONDecodeError:
-        payload = {}
-    contract = payload.get("planning_contract") or {}
-    url_count = int(contract.get("url_field_count") or 0)
-    routing_ctx = inp.get("context") or {}
-    session = routing_ctx.get("session_state") or {}
-    open_jobs = len(session.get("active_jobs") or []) + len(session.get("pending_jobs") or [])
-    if (
-        contract.get("multi_url_requires_dispatch_tasks")
-        or url_count >= 2
-        or open_jobs >= 1
-        or "session_state" in routing_ctx
-    ):
-        core = core + "\n\n" + load_prompt("worker_route_multi")
-    link_ids = contract.get("link_target_ids") or []
-    if link_ids:
-        core += "\n\n**Link destinations (copy ids exactly into link `target_ids`):** " + ", ".join(
-            link_ids
-        )
-    required = contract.get("required_dispatch_task_count")
-    if required:
-        keys = contract.get("url_field_keys") or []
-        key_hint = f" Fields: {', '.join(keys)}." if keys else ""
-        core += (
-            f"\n\n**Multi-source plan:** emit exactly {required} `dispatch_tasks` rows; "
-            f"`reply` must be null.{key_hint}"
-        )
-    if contract.get("prefer_dispatch_tasks_for_source_and_link"):
-        core += (
-            "\n\n**Source + hub link:** When the user wants a summary or read of the attached "
-            "source and also wants it linked to a named hub, use `dispatch_tasks` "
-            "(gist/intradoc then deferred link with `after_affinity_keys`)—not conversation-only."
-        )
-    example = contract.get("example_dispatch_tasks")
-    if example:
-        core += (
-            "\n\n**Required dispatch_tasks shape for source + hub (copy field names/urls; "
-            "keep defer and after_affinity_keys):**\n" + _prompt_json_block(example)
-        )
-    three = contract.get("example_three_paper_dispatch_tasks")
-    if three:
-        core += (
-            "\n\n**Three attached URLs — emit exactly these three dispatch_tasks rows "
-            "(gist/gist/intradoc on paper1/paper2/paper3):**\n" + _prompt_json_block(three)
-        )
-    staging = contract.get("intradoc_staging_protocol")
-    if staging:
-        core += (
-            "\n\n**Staging deep read:** `custom_fields` include `raw_text` + `root_id`. "
-            "Route intradoc without URL `source_field` — follow:\n" + _prompt_json_block(staging)
-        )
-    if contract.get("scope_onboarding_required"):
-        core += (
-            "\n\n**Scope unset:** User goals in `text` require "
-            "`worker=project_scope`, `intent=scope_conversation`, `dispatch=true`, "
-            "`content` with draft scope, `reply=null` — not conversation-only."
-        )
-    if contract.get("job_control_target_id_required"):
-        core += (
-            "\n\n**Job control:** When `job_action` is set, `target_id` MUST be the "
-            "`job_id` from `singular_active_job_ids` in this contract (or active_jobs)."
-        )
-    retrieval = contract.get("retrieval_protocol")
-    if retrieval:
-        core += (
-            "\n\n**Graph retrieval:** UI set `custom_fields.query_node_id` — route:\n"
-            + _prompt_json_block(retrieval)
-        )
-    hints = payload.get("routing_binding_hints") or {}
-    pref_root = hints.get("preferred_link_root_id")
-    if pref_root:
-        core += (
-            f"\n\n**Current paper ROOT for link (`root_id`):** `{pref_root}` "
-            "(when the user says “it” / “this paper” and names a hub)."
-        )
-    singular = hints.get("singular_active_jobs") or []
-    if singular:
-        core += "\n\n**Single active jobs (job_control `target_id`):** " + ", ".join(
-            f"{r.get('worker')}={r.get('job_id')}" for r in singular
-        )
-    return core
+    return load_prompt("worker_route", project_scope=scope)
 
 
 def _live_supervisor() -> Runnable:
     """Worker LLM: structured ``WorkerRoute`` for Supervisor classify."""
-    from app.agents.routing.supervisor_routing_budget import supervisor_completion_floor
+    from app.agents.routing.supervisor_prep import supervisor_completion_floor
 
     def _run(inp: dict) -> WorkerRoute:
         """Invoke prompt + structured LLM with dynamic system prompt."""

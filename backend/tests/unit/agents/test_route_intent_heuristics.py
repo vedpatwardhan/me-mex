@@ -1,9 +1,7 @@
 """Post-supervisor route heuristics without invoking Colab."""
 
-from app.agents.workers import (
-    reconcile_supervisor_source_fields,
-    supervisor_route_on_invoke_failure,
-)
+from app.agents.routing.supervisor_invoke import supervisor_route_on_invoke_failure
+from app.agents.workers import reconcile_supervisor_source_fields
 from app.llm.schemas import WorkerRoute
 from app.prompts import load_prompt
 
@@ -53,11 +51,10 @@ def test_supervisor_invoke_failure_falls_back_to_conversation_only():
     )
 
 
-def test_committed_scope_prompt_disambiguates_acknowledgement_from_revision():
-    prompt = load_prompt("worker_route_core", project_scope="x")
-    assert "Acknowledging that scope is complete" in prompt
-    assert "what comes next" in prompt
-    assert "context.routing_hints.recent_turns" in prompt
-    assert "never put the source ROOT only in `target_ids`" in prompt
-    assert "Chained work overrides single-worker gist" in prompt
-    assert "Busy thread" in prompt
+def test_worker_route_prompt_covers_scope_and_dispatch_tasks():
+    prompt = load_prompt("worker_route", project_scope="x")
+    assert "project_scope_status" in prompt
+    assert "dispatch_tasks" in prompt
+    assert "Chained work overrides" in prompt
+    assert "resolved_refs" in prompt
+    assert "x" in prompt

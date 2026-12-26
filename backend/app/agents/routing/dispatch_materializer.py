@@ -6,7 +6,6 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
-from app.agents.routing.planning_contract import apply_intradoc_staging_protocol
 from app.agents.routing.source_reference import _references_in, resolve_source_reference
 from app.llm.schemas import DispatchTask, WorkerRoute
 
@@ -358,6 +357,8 @@ def materialize_dispatches(
     Returns:
         ``MultiDispatchResult`` with routes and optional ``clarification``.
     """
+    from app.agents.routing.supervisor_prep import apply_intradoc_staging_protocol
+
     fields = custom_fields or {}
     staging_context = routing_context or {"custom_fields": fields}
     decision = apply_intradoc_staging_protocol(decision, staging_context)

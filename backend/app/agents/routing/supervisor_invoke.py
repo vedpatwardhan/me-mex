@@ -1,4 +1,4 @@
-"""Single Supervisor LLM routing invoke (dock turn)."""
+"""Supervisor LLM invoke (dock turn). Prep lives in ``supervisor_prep``."""
 
 from __future__ import annotations
 
@@ -6,9 +6,9 @@ import json
 import logging
 from typing import Any
 
-from app.agents.routing.supervisor_human_payload import supervisor_human_payload
-from app.agents.routing.supervisor_routing_budget import (
+from app.agents.routing.supervisor_prep import (
     supervisor_completion_floor,
+    supervisor_human_payload,
     supervisor_max_tokens,
 )
 from app.agents.turn.context import TurnContext

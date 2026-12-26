@@ -22,7 +22,7 @@ def test_predecessor_awaiting_approval_does_not_unblock():
     assert predecessor_unblocks_successors({"status": "awaiting_approval"}) is False
 
 
-def test_materialize_gist_to_link_root_id():
+def test_materialize_gist_to_link_root_id(store, project):
     pending = {
         "worker": "link",
         "dispatch_context": {"custom_fields": {}, "supervisor_decision": {}},
@@ -31,7 +31,7 @@ def test_materialize_gist_to_link_root_id():
         "worker": "gist",
         "output": {"result": {"root_id": "root_123"}},
     }
-    ctx, err = materialize_successor_context(pending, [gist])
+    ctx, err = materialize_successor_context(pending, [gist], store=store, project_id=project.id)
     assert err == ""
     assert ctx["supervisor_decision"]["root_id"] == "root_123"
     assert "root_123" in (ctx.get("selected_node_ids") or [])

@@ -13,8 +13,11 @@ from langchain_text_splitters import RecursiveCharacterTextSplitter
 from app.agents.routing.dispatch_materializer import ordered_field_references
 from app.agents.routing.routing_payload import build_structure_session_context
 from app.agents.routing.source_reference import resolve_source_reference
-from app.agents.routing.supervisor_context import prepare_supervisor_fields
 from app.agents.routing.supervisor_invoke import invoke_supervisor_route
+from app.agents.routing.supervisor_prep import (
+    apply_intradoc_staging_protocol,
+    prepare_supervisor_fields,
+)
 from app.config import settings
 from app.db import Store, ToolContext
 from app.errors import NotFoundError
@@ -29,37 +32,6 @@ from app.tools import dock, gist, link, reorg, staging
 from app.tools import fetch as fetch_tool
 
 _log = logging.getLogger("memex.v2.workers")
-
-
-def _authoritative_custom_field_route(text: str, fields: dict[str, Any]) -> WorkerRoute | None:
-    """Prompt contract: force_* and promote_todo_id override Supervisor without an LLM call."""
-    if fields.get("force_gist_commit"):
-        source = resolve_source_reference(text, fields)
-        return WorkerRoute(
-            worker="gist",
-            intent="commit_gist",
-            dispatch=True,
-            title=fields.get("title"),
-            content=fields.get("gist"),
-            source_field=source.field_name or None,
-            source_reference=source.url or None,
-        )
-    if fields.get("force_scope_commit"):
-        return WorkerRoute(
-            worker="project_scope",
-            intent="scope_conversation",
-            dispatch=True,
-            content=fields.get("scope") or text,
-        )
-    todo_id = fields.get("promote_todo_id")
-    if todo_id:
-        return WorkerRoute(
-            worker="scratch",
-            intent="promote_todo",
-            dispatch=True,
-            target_id=str(todo_id),
-        )
-    return None
 
 
 def _job_checkpoint(context: dict[str, Any] | None) -> None:
@@ -96,14 +68,20 @@ def reconcile_supervisor_source_fields(
     Returns:
         A copy of ``decision`` with ``source_reference`` / ``source_error`` updated.
     """
+    # Gist/summary workers need a document; commit_gist only needs a source when no gist text yet.
     needs_source = decision.intent in {"source_summary", "source_analysis"} or (
         decision.intent == "commit_gist" and not (decision.content or fields.get("gist"))
     )
     has_raw_source = bool(str(fields.get("raw_text") or "").strip())
+
+    # Multi-step plans carry per-task source picks; materializer validates those separately.
     if not decision.dispatch_tasks:
         url_rows = ordered_field_references(fields)
+        # Several URL fields + conversation worker: no single canonical URL; Supervisor answers in chat.
         if len(url_rows) >= 2 and decision.worker == "conversation":
             return decision.model_copy(update={"source_error": None})
+
+        # Ground Supervisor's source_field / source_reference in links the user actually sent.
         source = resolve_source_reference(
             text,
             fields,
@@ -116,6 +94,7 @@ def reconcile_supervisor_source_fields(
             )
         if source.url:
             return decision.model_copy(update={"source_reference": source.url})
+        # Pasted body (raw_text) satisfies source_analysis without a URL; missing link only errors when required.
         if needs_source and not has_raw_source:
             return decision.model_copy(
                 update={
@@ -127,68 +106,35 @@ def reconcile_supervisor_source_fields(
     return decision
 
 
-def apply_protocol_overrides(
-    decision: WorkerRoute,
-    *,
-    text: str,
-    fields: dict[str, Any],
-) -> WorkerRoute:
-    """UI/protocol custom-field overrides after Supervisor (not plan synthesis)."""
-    if fields.get("force_scope_commit"):
-        return WorkerRoute(
-            worker="project_scope",
-            intent="scope_conversation",
-            dispatch=True,
-            content=fields.get("scope") or decision.content or text,
-        )
-    todo_id = fields.get("promote_todo_id")
-    if todo_id:
-        return WorkerRoute(
-            worker="scratch",
-            intent="promote_todo",
-            dispatch=True,
-            target_id=str(todo_id),
-        )
-    if fields.get("force_gist_commit"):
-        source = resolve_source_reference(text, fields)
-        return WorkerRoute(
-            worker="gist",
-            intent="commit_gist",
-            dispatch=True,
-            title=fields.get("title") or decision.title,
-            content=fields.get("gist") or decision.content,
-            source_field=source.field_name or decision.source_field,
-            source_reference=source.url or decision.source_reference,
-        )
-    return decision
-
-
 def route_intent(
     text: str,
     turn_context: dict,
     project: Any,
     *,
-    store: Any | None = None,
+    store: Store,
 ) -> WorkerRoute:
-    """Choose worker/intent for one turn via custom-field overrides or Supervisor routing.
+    """Choose worker/intent: Supervisor prep → LLM → staging normalize → source reconcile.
 
-    Args:
-        text: User message after custom-field merge at graph entry.
-        turn_context: Canonical ``TurnState.turn_context`` (mutated in-place for Supervisor prep).
-        project: Active project row (introduction / scope).
+    Entry point for one dock turn before ``dispatch_materializer`` expands ``dispatch_tasks``.
+    ``text`` is the effective utterance (custom fields already merged by the turn graph).
+    ``turn_context`` is the mutable TurnContext bag (session, resolved_refs, custom_fields, …).
     """
     fields = turn_context.get("custom_fields") or {}
-    forced = _authoritative_custom_field_route(text, fields)
-    if forced is not None:
-        return forced
 
+    # 1) Prep: stamp scope status, pin a ROOT from selection/refs, build planning_contract +
+    #    routing_binding_hints (URLs, jobs, link targets, reorg hubs) for the Supervisor JSON.
     binding = prepare_supervisor_fields(turn_context, project, store=store)
+
+    # 2) Single Supervisor LLM call → WorkerRoute (worker, intent, dispatch_tasks, sources, …).
     decision = invoke_supervisor_route(text, turn_context, project=project, routing_binding=binding)
-    decision = apply_protocol_overrides(decision, text=text, fields=fields)
-    from app.agents.routing.planning_contract import apply_intradoc_staging_protocol
 
-    decision = apply_intradoc_staging_protocol(decision, turn_context)
+    # 3) Post-LLM rule: pasted raw_text + exactly one selected paper ROOT → intradoc uses inline
+    #    text; drop source_reference so workers do not try to fetch a URL field instead.
+    decision = apply_intradoc_staging_protocol(
+        decision, turn_context, store=store, project_id=project.id
+    )
 
+    # 4) Fast fail when the model picked a source-consuming intent but named no field, link, or paste.
     has_raw_source = bool(str(fields.get("raw_text") or "").strip())
     needs_source = decision.intent in {"source_summary", "source_analysis"} or (
         decision.intent == "commit_gist" and not (decision.content or fields.get("gist"))
@@ -204,6 +150,7 @@ def route_intent(
             }
         )
 
+    # 5) Validate / normalize source_reference against utterance + custom_fields (see reconcile_*).
     return reconcile_supervisor_source_fields(decision, text=text, fields=fields)
 
 
@@ -393,7 +340,7 @@ def gist_worker(ctx: ToolContext, text: str, context: dict) -> dict:
     else:
         gist_text = ""
 
-    explicit_commit = decision.get("intent") == "commit_gist" or fields.get("force_gist_commit")
+    explicit_commit = decision.get("intent") == "commit_gist"
     title = decision.get("title") or fields.get("title") or source_title or "Untitled source"
     if explicit_commit:
         gist_text = fields.get("gist") or decision.get("content") or gist_text or text

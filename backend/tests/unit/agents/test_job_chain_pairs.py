@@ -3,7 +3,7 @@
 from app.agents.jobs.job_chain import materialize_successor_context
 
 
-def test_intradoc_predecessor_sets_root_for_link_successor():
+def test_intradoc_predecessor_sets_root_for_link_successor(store, project):
     pending = {
         "worker": "link",
         "dispatch_context": {"custom_fields": {}, "supervisor_decision": {}},
@@ -15,13 +15,13 @@ def test_intradoc_predecessor_sets_root_for_link_successor():
             "output": {"root_id": "root_paper", "source_url": "https://arxiv.org/pdf/1"},
         }
     ]
-    ctx, err = materialize_successor_context(pending, preds)
+    ctx, err = materialize_successor_context(pending, preds, store=store, project_id=project.id)
     assert err == ""
     assert ctx is not None
     assert ctx["supervisor_decision"]["root_id"] == "root_paper"
 
 
-def test_link_ignores_wrong_extra_source_predecessor_for_root():
+def test_link_ignores_wrong_extra_source_predecessor_for_root(store, project):
     pending = {
         "worker": "link",
         "dispatch_context": {
@@ -50,13 +50,13 @@ def test_link_ignores_wrong_extra_source_predecessor_for_root():
             },
         },
     ]
-    ctx, err = materialize_successor_context(pending, preds)
+    ctx, err = materialize_successor_context(pending, preds, store=store, project_id=project.id)
     assert err == ""
     assert ctx is not None
     assert ctx["supervisor_decision"]["root_id"] == "root_paper_2"
 
 
-def test_link_predecessor_passes_root_hint_for_reorg():
+def test_link_predecessor_passes_root_hint_for_reorg(store, project):
     pending = {
         "worker": "reorg",
         "dispatch_context": {"custom_fields": {}, "supervisor_decision": {}},
@@ -68,7 +68,7 @@ def test_link_predecessor_passes_root_hint_for_reorg():
             "output": {"root_id": "root_a", "graph_write": True},
         }
     ]
-    ctx, err = materialize_successor_context(pending, preds)
+    ctx, err = materialize_successor_context(pending, preds, store=store, project_id=project.id)
     assert err == ""
     assert ctx is not None
     assert ctx["supervisor_decision"].get("root_id") == "root_a"

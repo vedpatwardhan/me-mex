@@ -15,12 +15,14 @@ def _skip_unless_live():
 
 
 @pytest.mark.llm
-def test_live_supervisor_route_resolves_summary_and_deep_analysis(project_scoped):
+def test_live_supervisor_route_resolves_summary_and_deep_analysis(project_scoped, store):
     _skip_unless_live()
     paper = "https://arxiv.org/pdf/2605.11550"
     gist_context = {"custom_fields": {"paper": paper}}
-    summary = route_intent("Give me a brief summary", gist_context, project_scoped)
-    detailed = route_intent("Give me a detailed analysis", gist_context, project_scoped)
+    summary = route_intent("Give me a brief summary", gist_context, project_scoped, store=store)
+    detailed = route_intent(
+        "Give me a detailed analysis", gist_context, project_scoped, store=store
+    )
     assert (summary.worker, summary.intent, summary.dispatch) == ("gist", "source_summary", True)
     assert summary.source_field == "paper"
     assert summary.source_reference == "https://arxiv.org/pdf/2605.11550"

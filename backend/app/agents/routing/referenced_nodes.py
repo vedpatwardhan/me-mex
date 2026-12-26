@@ -43,16 +43,14 @@ def referenced_node_row_map(
 def link_validation_candidate_map(
     context: dict[str, Any],
     *,
-    store: Store | None = None,
-    project_id: str = "",
+    store: Store,
+    project_id: str,
 ) -> dict[str, dict[str, Any]]:
-    """Row map for link normalize: store lookup, or test fixture ``referenced_nodes``."""
-    if store is not None and project_id:
-        return referenced_node_row_map(store, project_id, context)
+    """Row map for link normalize: store lookup, or snapshot ``referenced_nodes`` rows."""
     explicit = context.get("referenced_nodes")
     if isinstance(explicit, list):
         return {str(row["id"]): row for row in explicit if isinstance(row, dict) and row.get("id")}
-    return {}
+    return referenced_node_row_map(store, project_id, context)
 
 
 def link_target_rows_from_referenced(

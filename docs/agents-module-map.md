@@ -64,11 +64,8 @@ flowchart TB
 |--------|--------------|------|
 | `turn_dispatch.py` | Yes | `resolve_turn_route`, link normalize, dispatch policy |
 | `dispatch_materializer.py` | Yes | Expand `dispatch_tasks` |
-| `supervisor_human_payload.py` | Yes | Supervisor user JSON payload |
-| `supervisor_context.py` | Yes | `prepare_supervisor_fields` (in-place on `turn_context`) |
+| `supervisor_prep.py` | Yes | `prepare_supervisor_fields`, human payload, binding hints, `plan_incomplete`, tokens |
 | `supervisor_invoke.py` | Yes | `invoke_supervisor_route` |
-| `supervisor_routing_budget.py` | Yes | Token floors, `plan_incomplete` |
-| `planning_contract.py` | Yes | Prompt-only planning examples |
 | `context_preprocessor.py` | Yes | Crowded-hub hints, scope flags, `graph_candidate_row` shape |
 | `referenced_nodes.py` | Yes | Reference-only ids + store rows for Supervisor/link |
 | `routing_payload.py` | Yes | Structure session context for routing |

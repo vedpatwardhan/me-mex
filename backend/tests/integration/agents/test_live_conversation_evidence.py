@@ -104,14 +104,13 @@ async def test_live_empty_scope_conversation_guides_user_to_define_scope():
 
 
 @pytest.mark.llm
-def test_live_supervisor_routes_natural_cancel_to_the_active_job():
+def test_live_supervisor_routes_natural_cancel_to_the_active_job(store):
     if settings.CHAT_LLM_MODE != "live":
         pytest.skip("CHAT_LLM_MODE is not live (set in backend/.env.test)")
 
     decision = route_intent(
         "Please abort the redundant gist; I don't need another summary.",
         {
-            "scope_approval_pending": False,
             "session_state": {
                 "active_jobs": [
                     {
@@ -126,6 +125,7 @@ def test_live_supervisor_routes_natural_cancel_to_the_active_job():
             "custom_fields": {},
         },
         Project(_id="live-job-control", name="Live job control", introduction="Research project."),
+        store=store,
     )
     assert decision.worker == "job_control"
     assert decision.intent == "job_control"
@@ -134,7 +134,7 @@ def test_live_supervisor_routes_natural_cancel_to_the_active_job():
 
 
 @pytest.mark.llm
-def test_live_supervisor_returns_foreground_reply_without_second_conversation_call():
+def test_live_supervisor_returns_foreground_reply_without_second_conversation_call(store):
     if settings.CHAT_LLM_MODE != "live":
         pytest.skip("CHAT_LLM_MODE is not live (set in backend/.env.test)")
 
@@ -160,6 +160,7 @@ def test_live_supervisor_returns_foreground_reply_without_second_conversation_ca
             name="Live conversation reply",
             introduction="Research on recursive self-improvement in AI, including methods for models to improve with less human intervention.",
         ),
+        store=store,
     )
 
     assert decision.worker == "conversation"
@@ -229,8 +230,9 @@ def test_live_supervisor_resolves_recent_node_pronoun_for_link(store, project_sc
         "Connect it with the Genesis node.",
         turn_context,
         project,
+        store=store,
     )
-    decision = normalize_link_decision(decision, turn_context)
+    decision = normalize_link_decision(decision, turn_context, store=store, project_id=project.id)
 
     assert decision.worker == "link"
     assert decision.root_id == dawn_id

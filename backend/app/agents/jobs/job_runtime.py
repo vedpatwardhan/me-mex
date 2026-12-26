@@ -360,13 +360,16 @@ def schedule_pending_successors(thread_id: str) -> None:
         ok, _reason = all_predecessors_satisfied(blockers, job_by_id)
         if not ok:
             continue
-        preds = [job_by_id[pid] for pid in blockers if pid in job_by_id]
-        materialized, err = materialize_successor_context(job, preds)
+        project_id = str(job.get("project_id") or "")
+        preds = [job_by_id[bid] for bid in blockers if bid in job_by_id]
+        materialized, err = materialize_successor_context(
+            job, preds, store=get_store(), project_id=project_id
+        )
         if err or not materialized:
             _fail_pending_job(str(job["job_id"]), err or "materialization failed")
             continue
         jid = str(job["job_id"])
-        pid = str(job.get("project_id") or "")
+        pid = project_id
         worker_kind = str(job.get("worker") or job.get("kind") or "")
         text = str(job.get("request_text") or job.get("label") or "")
         fn = worker_handler(worker_kind)
@@ -453,7 +456,7 @@ def _activate_pending_job(
 
         raw_decision = dispatch_ctx.get("supervisor_decision") or {}
         if isinstance(raw_decision, dict):
-            root_id = dispatch_root_id(dispatch_ctx)
+            root_id = dispatch_root_id(dispatch_ctx, store=ctx.store, project_id=ctx.project_id)
             target_ids = raw_decision.get("target_ids") or []
             if raw_decision:
                 route = WorkerRoute(
@@ -735,7 +738,12 @@ def run_pending_job(
     preds = [job_by_id[pid] for pid in blockers if pid in job_by_id]
     dispatch_context = dict(snapshot.get("dispatch_context") or {})
     if preds:
-        materialized, err = materialize_successor_context(snapshot, preds)
+        materialized, err = materialize_successor_context(
+            snapshot,
+            preds,
+            store=get_store(),
+            project_id=str(snapshot.get("project_id") or project_id or ""),
+        )
         if err or not materialized:
             raise ValueError(err or "materialization failed")
         dispatch_context = materialized

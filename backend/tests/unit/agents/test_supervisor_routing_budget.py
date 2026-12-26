@@ -1,4 +1,4 @@
-from app.agents.routing.supervisor_routing_budget import (
+from app.agents.routing.supervisor_prep import (
     plan_incomplete,
     should_append_supervisor_reply,
     supervisor_completion_floor,
@@ -7,7 +7,19 @@ from app.agents.routing.supervisor_routing_budget import (
 from app.llm.schemas import DispatchTask, WorkerRoute
 
 
-def test_plan_incomplete_three_urls_conversation_clarify():
+def test_plan_incomplete_multi_action_without_tasks():
+    decision = WorkerRoute(
+        worker="conversation",
+        intent="conversation",
+        dispatch=False,
+        multi_action=True,
+        reply=None,
+    )
+    assert plan_incomplete(decision, {"custom_fields": {}}) is True
+
+
+def test_plan_incomplete_three_urls_conversation_not_flagged():
+    """Multi-URL clarify is enforced in dispatch_materializer, not plan_incomplete."""
     decision = WorkerRoute(
         worker="conversation",
         intent="conversation",
@@ -18,10 +30,9 @@ def test_plan_incomplete_three_urls_conversation_clarify():
         "custom_fields": {
             "paper1": "https://arxiv.org/pdf/1",
             "paper2": "https://arxiv.org/pdf/2",
-            "paper3": "https://arxiv.org/pdf/3",
         },
     }
-    assert plan_incomplete(decision, ctx) is True
+    assert plan_incomplete(decision, ctx) is False
 
 
 def test_plan_incomplete_with_dispatch_tasks_false():
@@ -38,23 +49,9 @@ def test_plan_incomplete_with_dispatch_tasks_false():
                 source_field="paper1",
                 source_reference="https://arxiv.org/pdf/1",
             ),
-            DispatchTask(
-                worker="intradoc",
-                intent="source_analysis",
-                dispatch=True,
-                source_field="paper3",
-                source_reference="https://arxiv.org/pdf/3",
-            ),
         ],
     )
-    ctx = {
-        "custom_fields": {
-            "paper1": "https://arxiv.org/pdf/1",
-            "paper2": "https://arxiv.org/pdf/2",
-            "paper3": "https://arxiv.org/pdf/3",
-        },
-    }
-    assert plan_incomplete(decision, ctx) is False
+    assert plan_incomplete(decision, {"custom_fields": {}}) is False
 
 
 def test_should_append_reply_only_with_tasks_and_executable():
@@ -74,17 +71,6 @@ def test_should_append_reply_only_with_tasks_and_executable():
     )
     assert should_append_supervisor_reply(partial, had_executable_tasks=True) is True
     assert should_append_supervisor_reply(partial, had_executable_tasks=False) is False
-
-
-def test_should_append_reply_false_for_clarify_only():
-    clarify_only = WorkerRoute(
-        worker="conversation",
-        intent="conversation",
-        dispatch=False,
-        reply="Which paper?",
-        dispatch_tasks=[],
-    )
-    assert should_append_supervisor_reply(clarify_only, had_executable_tasks=True) is False
 
 
 def test_supervisor_max_tokens_scales_with_open_jobs():

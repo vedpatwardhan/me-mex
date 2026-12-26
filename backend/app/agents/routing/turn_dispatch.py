@@ -10,6 +10,7 @@ from app.agents.routing.referenced_nodes import (
     link_validation_candidate_map,
     referenced_node_ids,
 )
+from app.db import Store
 from app.llm.schemas import WorkerRoute
 
 
@@ -206,9 +207,9 @@ def normalize_link_decision(
     decision: WorkerRoute,
     context: dict[str, Any],
     *,
+    store: Store,
+    project_id: str,
     utterance: str | None = None,
-    store=None,
-    project_id: str = "",
 ) -> WorkerRoute:
     """Validate Supervisor link root/target ids against referenced nodes only.
 
@@ -290,16 +291,16 @@ def resolve_turn_route(
     store,
     project_id: str,
     thread_id: str,
-    text: str,
+    effective: str,
     turn_context: dict[str, Any],
 ) -> tuple[WorkerRoute, str, bool]:
     """Run Supervisor routing for one dock turn (sync; may invoke LLM/HTTP).
 
     Called from ``supervisor_route_node`` with the same ``turn_context`` object that
-    reference resolve already mutated. ``text`` is post-``apply_custom_fields_to_text``.
+    reference resolve already mutated. ``effective`` is post-``apply_custom_fields_to_text``.
 
     Returns:
-        ``(WorkerRoute, effective_text, scope_blocked)`` for graph state / materializer.
+        ``(WorkerRoute, effective, scope_blocked)`` for graph state / materializer.
     """
     from app.agents.routing.context_preprocessor import apply_project_scope_routing
     from app.agents.workers import route_intent
@@ -308,10 +309,8 @@ def resolve_turn_route(
     _ = thread_id
 
     project = store.get_project(project_id)
-    # Utterance is already merged at ``invoke_turn_graph``; alias kept for link/P1 helpers.
-    effective = text
 
-    # Custom-field overrides or one Supervisor call; ``prepare_supervisor_fields`` runs inside.
+    # Caller-supplied ``effective`` text (with custom fields) and ``turn_context`` (dock state).
     decision = route_intent(effective, turn_context, project, store=store)
 
     # Bind link targets to store ids (menu + resolved_refs); may set source_error → clarify.
@@ -338,9 +337,9 @@ async def resolve_turn_route_async(**kwargs):
     """Run ``resolve_turn_route`` off the asyncio event loop.
 
     Args:
-        **kwargs: Forwarded to ``resolve_turn_route`` (store, ids, text, context).
+        **kwargs: Forwarded to ``resolve_turn_route`` (store, ids, effective, context).
 
     Returns:
-        Same tuple as ``resolve_turn_route``: decision, effective text, scope flag.
+        Same tuple as ``resolve_turn_route``: decision, effective utterance, scope flag.
     """
     return await asyncio.to_thread(resolve_turn_route, **kwargs)

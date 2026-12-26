@@ -5,22 +5,21 @@ from __future__ import annotations
 from typing import Any
 
 from app.agents.routing.referenced_nodes import referenced_node_row_map
+from app.db import Store
 from app.errors import NotFoundError
 
 
 def referenced_row_map(
     context: dict[str, Any],
     *,
-    store: Any | None = None,
-    project_id: str = "",
+    store: Store,
+    project_id: str,
 ) -> dict[str, dict[str, Any]]:
     """Referenced id → row map for dispatch snapshots."""
-    if store is not None and project_id:
-        return referenced_node_row_map(store, project_id, context)
     explicit = context.get("referenced_nodes")
     if isinstance(explicit, list):
         return {str(row["id"]): row for row in explicit if isinstance(row, dict) and row.get("id")}
-    return {}
+    return referenced_node_row_map(store, project_id, context)
 
 
 def root_ids_from_referenced_rows(
@@ -56,8 +55,8 @@ def root_ids_from_store(
 def dispatch_root_id(
     context: dict[str, Any],
     *,
-    store: Any | None = None,
-    project_id: str = "",
+    store: Store,
+    project_id: str,
 ) -> str | None:
     """Resolve the paper ROOT for workers from turn/dispatch context.
 
@@ -75,10 +74,9 @@ def dispatch_root_id(
     roots = root_ids_from_referenced_rows(context, row_map)
     if len(roots) == 1:
         return roots[0]
-    if store and project_id:
-        store_roots = root_ids_from_store(context, store=store, project_id=project_id)
-        if len(store_roots) == 1:
-            return store_roots[0]
+    store_roots = root_ids_from_store(context, store=store, project_id=project_id)
+    if len(store_roots) == 1:
+        return store_roots[0]
     return None
 
 

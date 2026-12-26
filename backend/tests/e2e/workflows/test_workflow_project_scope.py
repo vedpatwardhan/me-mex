@@ -22,7 +22,6 @@ def test_empty_scope_forces_project_scope_worker(client, store, empty_project):
         thread_id="p1-gate",
         project_id=empty_project.id,
         custom_fields={
-            "force_gist_commit": True,
             "title": "Paper",
             "gist": "Short gist body",
         },
@@ -41,7 +40,7 @@ def test_save_scope(client, store, project):
         text="save scope: Robotics manipulation and sim-to-real transfer.",
         thread_id="p1",
         project_id=project.id,
-        custom_fields={"force_scope_commit": True},
+        custom_fields={},
     )
     assert turn_had_graph_write(end), end
     if end.get("job_id"):

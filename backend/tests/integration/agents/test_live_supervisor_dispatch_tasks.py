@@ -1,7 +1,7 @@
 """Live Supervisor regressions for multi-action dispatch_tasks (requires .env.test live Colab)."""
 
 import pytest
-from app.agents.routing.supervisor_routing_budget import plan_incomplete
+from app.agents.routing.supervisor_prep import plan_incomplete
 from app.agents.workers import route_intent
 from app.config import settings
 from app.models import Project
@@ -30,7 +30,7 @@ THREE_PAPER_FIELDS = {
 
 
 @pytest.mark.llm
-def test_live_supervisor_three_paper_mixed_dispatch_tasks():
+def test_live_supervisor_three_paper_mixed_dispatch_tasks(store):
     _skip_unless_live()
     project = Project(
         _id="live-three-paper",
@@ -40,7 +40,6 @@ def test_live_supervisor_three_paper_mixed_dispatch_tasks():
     ctx = {
         "custom_fields": THREE_PAPER_FIELDS,
         "project_scope_status": "committed",
-        "scope_approval_pending": False,
         "session_state": {
             "active_jobs": [],
             "recent_jobs": [],
@@ -48,7 +47,7 @@ def test_live_supervisor_three_paper_mixed_dispatch_tasks():
             "completed_worker_results": [],
         },
     }
-    decision = route_intent(THREE_PAPER_TEXT, ctx, project)
+    decision = route_intent(THREE_PAPER_TEXT, ctx, project, store=store)
     assert not plan_incomplete(decision, ctx), decision.model_dump()
     assert len(decision.dispatch_tasks) == 3, decision.model_dump()
     workers = {t.worker for t in decision.dispatch_tasks}
@@ -60,7 +59,7 @@ def test_live_supervisor_three_paper_mixed_dispatch_tasks():
 
 
 @pytest.mark.llm
-def test_live_supervisor_multi_job_control_dispatch_tasks():
+def test_live_supervisor_multi_job_control_dispatch_tasks(store):
     _skip_unless_live()
     project = Project(_id="live-multi-jc", name="n", introduction="Research project.")
     ctx = {
@@ -88,6 +87,7 @@ def test_live_supervisor_multi_job_control_dispatch_tasks():
         "Resume the paused gist job for paper A and cancel the running intradoc for paper B.",
         ctx,
         project,
+        store=store,
     )
     if decision.dispatch_tasks:
         assert len(decision.dispatch_tasks) >= 2

@@ -19,7 +19,7 @@ from app.agents.turn.conversation_utterance import (
     invoke_conversation_utterance,
 )
 from app.config import settings
-from app.db import ToolContext, get_store
+from app.db import Store, ToolContext, get_store
 from app.errors import NotFoundError
 from app.services.checkpoints import JsonCheckpointStore
 from app.tools import dock as dock_tools
@@ -234,8 +234,8 @@ def flush_turn_ref_ledger(
     turn_id: str,
     resolved_refs: dict[str, Any],
     *,
-    store=None,
-    project_id: str | None = None,
+    store: Store,
+    project_id: str,
 ) -> None:
     """Persist this turn's UI pins and fresh resolve bindings at turn finalize."""
     turn_id = str(turn_id or "").strip()
@@ -247,15 +247,14 @@ def flush_turn_ref_ledger(
     for nid in ui:
         name = ""
         node_kind = ""
-        if store and project_id:
-            try:
-                node = store.get_node(nid)
-            except NotFoundError:
-                continue
-            if node.project_id != project_id:
-                continue
-            name = node.title[:180]
-            node_kind = node.node_kind.value
+        try:
+            node = store.get_node(nid)
+        except NotFoundError:
+            continue
+        if node.project_id != project_id:
+            continue
+        name = node.title[:180]
+        node_kind = node.node_kind.value
         entries.append({"node_id": nid, "name": name, "node_kind": node_kind, "origin": "ui_pin"})
         seen_nodes.add(nid)
     for name, nid in (resolved_refs.get("bindings_this_turn") or {}).items():

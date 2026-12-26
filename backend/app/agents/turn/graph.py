@@ -70,7 +70,7 @@ def supervisor_route_node(state: TurnState) -> dict[str, Any]:
         store=store,
         project_id=state["project_id"],
         thread_id=state["thread_id"],
-        text=state["text"],
+        effective=state["text"],
         turn_context=turn_context,
     )
     record: SupervisorPassRecord = {

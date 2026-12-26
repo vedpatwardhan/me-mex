@@ -20,7 +20,7 @@ def _route(utterance: str, fields: dict, *, store, project_id: str) -> dict:
         store=store,
         project_id=project_id,
         thread_id="live-chain",
-        text=utterance,
+        effective=utterance,
         turn_context={
             "custom_fields": fields,
             "resolved_refs": {"node_ids": [], "symbols": {}},
