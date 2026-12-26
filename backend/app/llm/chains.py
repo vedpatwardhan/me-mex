@@ -58,8 +58,14 @@ def _prompt_json_block(obj: Any) -> str:
 
 def _supervisor_system_prompt(inp: dict) -> str:
     """Single Supervisor system prompt; per-turn facts are in the human JSON payload."""
+    from app.llm.schemas.workers import format_worker_route_intent_guide
+
     scope = inp.get("project_scope") or ""
-    return load_prompt("worker_route", project_scope=scope)
+    return load_prompt(
+        "worker_route",
+        project_scope=scope,
+        intent_guide=format_worker_route_intent_guide(),
+    )
 
 
 def _live_supervisor() -> Runnable:

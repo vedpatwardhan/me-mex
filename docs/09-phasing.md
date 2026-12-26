@@ -93,7 +93,7 @@ Legend: **P0–P5** = phase; **—** = reference only, no implementation row; **
 | **W4a** Link recommendation after new node | [06 W4](./06-workflows.md#4-w4--connect--link-nodes) | LinkPlace + reranker + approve edges | Dock placement approval | — |
 | **W4b** Manual link | [06 W4b](./06-workflows.md#w4b--manual-agent-may-not-have-suggested-it) | `create_root_insight_edges` | Voice + selection context | — |
 | **W5** Reorganization | [06 W5](./06-workflows.md#5-w5--reorganization) | preview + apply with interrupt | ReorgRecommend + crowded-hub nudge | — |
-| **W6** Note / ToDo capture | [06 W6](./06-workflows.md#6-w6--capture-note--todo) | `create_note`, `create_todo` | Voice | — |
+| **W6** Note / ToDo capture | [06 W6](./06-workflows.md#6-w6--capture-note--todo) | `create_scratch`, `create_scratch` | Voice | — |
 | **W6b** Promote ToDo → `CONCEPT_M` | [06 W6b](./06-workflows.md#6-w6--capture-note--todo) | `promote_todo_to_concept_m` | Voice + recommendation optional | — |
 | **W7** Rich commit after thread | [06 W7](./06-workflows.md#7-w7--rich-commit-after-thread) | Multi-tool approval chain | Voice orchestration | — |
 | **W8** Muted browsing | [06 W8](./06-workflows.md#8-w8--muted-browsing) | — | Mute = no uplink; canvas/fields work | — |
@@ -128,7 +128,7 @@ Legend: **P0–P5** = phase; **—** = reference only, no implementation row; **
 
 | Group | Tools |
 |-------|--------|
-| Gist & scratch | `create_or_update_root_gist`, `attach_source_uri`, `create_note`, `create_todo`, `promote_todo_to_concept_m` |
+| Gist & scratch | `create_or_update_root_gist`, `attach_source_uri`, `create_scratch`, `create_scratch`, `promote_todo_to_concept_m` |
 | Intra-doc | `fetch_normalized_text`, `upsert_staging_bundle`, `edit_staging_concept`, `enqueue_pending_approval`, `commit_intra_doc_graph` |
 | Link / place | `create_root_insight_edges`, `highlight_nodes`, `query_nodes_by_embedding`, `search_nodes_keyword` |
 | Reorg & topology | `write_reorg_proposal`, `preview_reorg_diff`, `apply_reorg_plan`, `split_section`, `merge_mutable_nodes`, `relocate_under_parent`, `add_edge`, `remove_edge`, `update_edge_note`, `edit_mutable_node`, `rename_node`, `set_todo_status`, `delete_node`, `archive_node` |

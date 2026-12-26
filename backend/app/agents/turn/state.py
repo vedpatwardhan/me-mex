@@ -52,7 +52,7 @@ class TurnState(TypedDict, total=False):
     materialized_decisions: list[dict[str, Any]]
     work_queue: list[dict[str, Any]]
     job_control_results: list[dict[str, Any]]
-    scratch_results: list[dict[str, Any]]
+    reorg_sync_results: list[dict[str, Any]]
     sync_graph_write: bool
     last_job_control: dict[str, Any]
     dispatch_pending: bool

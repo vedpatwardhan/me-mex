@@ -74,7 +74,7 @@ Revisit scope later via conversation + `update_project_scope` or settings ([02](
 1. Supervisor routes to **GistWorker**; the worker resolves the supplied source reference from the message and custom-field values, fetches that document, and creates a concise summary from its extracted text.
 2. The dispatch turn streams a **Conversation** interim line (`utterance_intent=dispatch_interim`) that acknowledges the gist job and points to the dock—without describing source content or reading URL fields from custom fields. While the job runs, you can keep talking; normal Conversation uses only project scope and completed worker results, and a failed Supervisor classification falls back to Conversation-only.
 3. On completion, the gist is **saved to a ROOT** automatically (`create_or_update_root_gist` + source URI). A **Conversation** proactive follow-up (`gist_followup`) points to the canvas; it does not repeat the summary.
-4. **Revert turn** undoes the ROOT write when needed. Explicit `update_gist` / `commit_gist` with `root_id` revises an existing ROOT.
+4. **Revert turn** undoes the ROOT write when needed. Explicit `update_gist` / `create_gist` with `root_id` revises an existing ROOT.
 
 **Detailed analysis is W3, not W2:** *“Analyze this paper in detail,” “deep read,”* or requests for concept extraction route to IntraDocWorker, which stages concepts for review and approval.
 
@@ -141,7 +141,7 @@ When a **`ROOT`** or other node is added, dock may recommend: *“Connect here?�
 
 ## 6. W6 — Capture note / ToDo
 
-Voice or explicit command → `create_note` / `create_todo`; optional link suggestions as **recommendations** only.
+Voice or explicit command → `create_scratch` / `create_scratch`; optional link suggestions as **recommendations** only.
 
 **W6b:** ToDo → **`promote_todo_to_concept_m`** when you pick the work back up.
 

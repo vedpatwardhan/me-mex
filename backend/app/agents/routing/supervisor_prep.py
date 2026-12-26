@@ -76,7 +76,7 @@ def plan_needs_foreground_dispatch(plan: SupervisorPlan, *, scope_blocked: bool 
 
 
 def plan_status_intent(plan: SupervisorPlan) -> bool:
-    return any(task.intent == "status" for task in plan.tasks)
+    return any(task.worker == "job_control" and task.intent == "job_status" for task in plan.tasks)
 
 
 def supervisor_human_payload(text: str, turn: TurnContext) -> dict[str, Any]:
@@ -114,10 +114,21 @@ def prepare_supervisor_fields(turn: TurnContext, project: Any) -> None:
     turn["project_scope_status"] = "committed" if intro else "unset"
     fields = turn.get("custom_fields") or {}
     link_rows = turn.get("link_target_rows") or []
-    turn["planning_contract"] = {
+    session = turn.get("session_state") or {}
+    active_jobs = list(session.get("active_jobs") or [])
+    contract: dict[str, Any] = {
         "url_field_count": len(ordered_field_references(fields)),
         "link_target_ids": [str(row["id"]) for row in link_rows if row.get("id")],
     }
+    if active_jobs:
+        contract["active_job_ids"] = [
+            str(job["job_id"]) for job in active_jobs if job.get("job_id")
+        ][:12]
+        contract["job_control_planning"] = (
+            "One tasks row per distinct job action; use job_control *_job intents with "
+            "target_id set to a job_id listed in session_state.active_jobs."
+        )
+    turn["planning_contract"] = contract
 
 
 def _apply_intradoc_staging_to_task(
@@ -132,7 +143,7 @@ def _apply_intradoc_staging_to_task(
     root_id = dispatch_root_id(routing_context, store=store, project_id=project_id)
     if not raw or not root_id:
         return task
-    if task.worker != "intradoc" or task.intent != "source_analysis":
+    if task.worker != "intradoc" or task.intent != "create_intradoc":
         return task
     return task.model_copy(
         update={

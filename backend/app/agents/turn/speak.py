@@ -79,9 +79,9 @@ async def astream_post_graph_reply(
             yield ev
         return
 
-    scratch_results = list(turn_state.get("scratch_results") or [])
-    if scratch_results:
-        scratch_reply = str(scratch_results[-1].get("reply") or "").strip()
+    reorg_sync_results = list(turn_state.get("reorg_sync_results") or [])
+    if reorg_sync_results:
+        scratch_reply = str(reorg_sync_results[-1].get("reply") or "").strip()
         if scratch_reply:
             async for ev in _stream_text_chunks(scratch_reply, tokens=tokens):
                 yield ev

@@ -8,18 +8,18 @@ from app.llm.schemas import WorkerRoute
 
 def test_link_route_awaits_predecessor_root():
     assert link_route_awaits_predecessor_root(
-        WorkerRoute(worker="link", intent="link", dispatch=True, defer=True)
+        WorkerRoute(worker="link", intent="create_link", dispatch=True, defer=True)
     )
     assert link_route_awaits_predecessor_root(
         WorkerRoute(
             worker="link",
-            intent="link",
+            intent="create_link",
             dispatch=True,
             after_job_ids=["job_1"],
         )
     )
     assert not link_route_awaits_predecessor_root(
-        WorkerRoute(worker="link", intent="link", dispatch=True)
+        WorkerRoute(worker="link", intent="create_link", dispatch=True)
     )
 
 
@@ -27,7 +27,7 @@ def test_resolve_unknown_after_job_ids_without_affinity_returns_empty():
     jobs = [{"job_id": "g-real", "status": "running", "worker": "gist", "affinity_key": "gist:p"}]
     route = WorkerRoute(
         worker="link",
-        intent="link",
+        intent="create_link",
         dispatch=True,
         defer=True,
         after_job_ids=["job_hallucinated"],
@@ -47,7 +47,7 @@ def test_resolve_after_affinity_intradoc():
     ]
     route = WorkerRoute(
         worker="link",
-        intent="link",
+        intent="create_link",
         dispatch=True,
         defer=True,
         after_affinity_keys=["intradoc"],
@@ -59,7 +59,7 @@ def test_resolve_after_affinity_by_worker_name():
     jobs = [{"job_id": "j1", "status": "running", "worker": "gist", "affinity_key": "gist:proj"}]
     route = WorkerRoute(
         worker="link",
-        intent="link",
+        intent="create_link",
         dispatch=True,
         defer=True,
         after_affinity_keys=["gist"],
@@ -69,13 +69,17 @@ def test_resolve_after_affinity_by_worker_name():
 
 
 def test_should_create_pending_defer_or_blockers():
-    route = WorkerRoute(worker="link", intent="link", dispatch=True, defer=True)
+    route = WorkerRoute(worker="link", intent="create_link", dispatch=True, defer=True)
     assert should_create_pending_job(route, []) is True
     assert (
-        should_create_pending_job(WorkerRoute(worker="link", intent="link", dispatch=True), ["j1"])
+        should_create_pending_job(
+            WorkerRoute(worker="link", intent="create_link", dispatch=True), ["j1"]
+        )
         is True
     )
     assert (
-        should_create_pending_job(WorkerRoute(worker="link", intent="link", dispatch=True), [])
+        should_create_pending_job(
+            WorkerRoute(worker="link", intent="create_link", dispatch=True), []
+        )
         is False
     )

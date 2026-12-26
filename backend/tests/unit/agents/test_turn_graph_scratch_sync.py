@@ -1,63 +1,38 @@
 from unittest.mock import patch
 
 from app.agents.turn.graph import invoke_turn_graph
-from app.db import ToolContext
 from app.llm.schemas import RouteTask, SupervisorPlan
-from app.tools import gist
 
 
 @patch("app.agents.turn.graph.resolve_turn_route")
-def test_invoke_dock_promotes_todo_sync(mock_route, store, project_scoped):
-    mock_route.return_value = (
-        SupervisorPlan(
-            reply=None,
-            tasks=[
-                RouteTask(
-                    worker="scratch",
-                    intent="promote_todo",
-                    dispatch=True,
-                    target_id="",
-                ),
-            ],
-        ),
-        "promote the todo to a concept",
-        False,
-    )
+def test_invoke_dock_runs_reorg_mutable_sync(mock_route, store, project_scoped):
     pid = project_scoped.id
-    ctx = gist.create_todo(
-        ToolContext(project_id=pid, thread_id="scratch-sync", store=store),
-        title="Read ERA paper",
-        body="",
-    )
-    todo_id = ctx["node_id"]
     mock_route.return_value = (
         SupervisorPlan(
             reply=None,
             tasks=[
                 RouteTask(
-                    worker="scratch",
-                    intent="promote_todo",
+                    worker="reorg",
+                    intent="create_mutable",
                     dispatch=True,
-                    target_id=todo_id,
+                    title="Quick note",
+                    content="Remember to compare methods.",
                 ),
             ],
         ),
-        "promote the todo to a concept",
+        "add a note",
         False,
     )
     state = invoke_turn_graph(
-        text="promote the todo to a concept",
+        text="add a note",
         context_json={
             "project_id": pid,
             "active_project_id": pid,
-            "custom_fields": {"promote_todo_id": todo_id},
+            "custom_fields": {},
         },
         project_id=pid,
-        thread_id="scratch-sync-promote",
-        turn_id="turn_scratch_promote",
+        thread_id="reorg-sync",
+        turn_id="turn_reorg_sync",
     )
     assert state.get("sync_graph_write") is True
-    assert state.get("scratch_results")
-    from app.models import NodeKind
-
-    assert store.get_node(todo_id).node_kind == NodeKind.CONCEPT_M
+    assert state.get("reorg_sync_results")

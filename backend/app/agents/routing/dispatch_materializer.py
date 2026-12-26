@@ -7,14 +7,21 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.agents.routing.source_reference import _references_in, resolve_source_reference
-from app.llm.schemas import RouteTask, SupervisorPlan, WorkerRoute
+from app.llm.schemas import (
+    INGEST_SOURCE_INTENTS,
+    JOB_CONTROL_MUTATE_INTENTS,
+    RouteTask,
+    SupervisorPlan,
+    WorkerRoute,
+)
 
 CLARIFICATION_CODES = {
     "multi_source_plan_required": (
         "Multiple sources or jobs need an explicit per-item plan (one task per source)."
     ),
-    "job_action_missing": (
-        "Each job control action needs job_action: pause, resume, cancel, or delete."
+    "job_control_intent_invalid": (
+        "Job control must use a specific intent (pause_job, resume_job, cancel_job, "
+        "delete_job, run_job, or job_status)."
     ),
     "job_id_unknown": "That job_id is not among open jobs for this thread.",
     "source_field_unreadable": (
@@ -130,9 +137,7 @@ def _validate_task(
     session_jobs: dict[str, Any] | None,
 ) -> ClarificationDetail | None:
     """Validate one materialized route before enqueue (jobs, sources, links)."""
-    if route.worker == "job_control" or route.intent == "job_control":
-        if route.job_action not in {"pause", "resume", "cancel", "delete", "run"}:
-            return ClarificationDetail(code="job_action_missing")
+    if route.worker == "job_control" and route.intent in JOB_CONTROL_MUTATE_INTENTS:
         job_id = str(route.target_id or "")
         if not job_id or job_id not in _known_job_ids(session_jobs):
             return ClarificationDetail(
@@ -141,7 +146,7 @@ def _validate_task(
             )
         return None
 
-    if route.intent in {"source_summary", "source_analysis"}:
+    if route.intent in INGEST_SOURCE_INTENTS:
         source = resolve_source_reference(
             effective_text,
             custom_fields,
@@ -160,7 +165,7 @@ def _validate_task(
             )
         return None
 
-    if route.intent == "status" and route.target_id:
+    if route.worker == "job_control" and route.intent == "job_status" and route.target_id:
         job_id = str(route.target_id)
         if job_id not in _known_job_ids(session_jobs):
             return ClarificationDetail(
@@ -170,7 +175,7 @@ def _validate_task(
 
     if (
         route.worker == "link"
-        and route.intent == "link"
+        and route.intent == "create_link"
         and route.dispatch
         and not route.target_ids
         and not route.target_id
@@ -188,7 +193,7 @@ def _apply_source_resolution(
     effective_text: str,
     custom_fields: dict[str, Any],
 ) -> WorkerRoute:
-    if route.intent not in {"source_summary", "source_analysis"}:
+    if route.intent not in INGEST_SOURCE_INTENTS:
         return route
     source = resolve_source_reference(
         effective_text,

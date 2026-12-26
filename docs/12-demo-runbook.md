@@ -172,7 +172,7 @@ Use a **fresh project** name like `Demo — <your topic>` so the graph stays eas
 |---|--------|----------|---|
 | D1 | *“What’s the gist? What is the main contribution?”* (same URL in fields) | Gist review proposal appears in dock; still **no** `ROOT` until approved | |
 | D2a | **Recommended path:** open gist proposal → review preview → **Approve** | New gist-colored `ROOT` on canvas with the source URI | |
-| D2b | **Commit path (demo):** set `title` and `gist` in custom fields, say *“Commit a ROOT titled \<short title\>; gist is \<one sentence\>.”* | Supervisor routes `commit_gist`; `ROOT` after turn completes | |
+| D2b | **Commit path (demo):** set `title` and `gist` in custom fields, say *“Commit a ROOT titled \<short title\>; gist is \<one sentence\>.”* | Supervisor routes `create_gist`; `ROOT` after turn completes | |
 
 Note `root_id` in custom fields after commit for later steps.
 

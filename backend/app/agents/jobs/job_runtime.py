@@ -46,7 +46,6 @@ def worker_handler(
         "reorg": workers.reorg_recommend_worker,
         "retrieval": workers.retrieval_worker,
         "project_scope": workers.project_scope_worker,
-        "scratch": workers.scratch_worker_with_context,
         "job_control": workers.job_control_worker,
     }
     fn = table.get(worker_kind)
@@ -57,7 +56,7 @@ def worker_handler(
         if worker_kind in ("link", "reorg"):
             if worker_kind == "link":
                 return workers.link_place_worker(ctx, context)
-            return workers.reorg_recommend_worker(ctx, context)
+            return workers.reorg_recommend_worker(ctx, context=context)
         if worker_kind == "conversation":
             return workers.conversation_worker(ctx, text, context=context)
         return fn(ctx, text, context)
@@ -461,7 +460,7 @@ def _activate_pending_job(
             if raw_decision:
                 route = WorkerRoute(
                     worker="link",
-                    intent=str(raw_decision.get("intent") or "link"),
+                    intent=str(raw_decision.get("intent") or "create_link"),
                     dispatch=bool(raw_decision.get("dispatch", True)),
                     **{
                         k: v
@@ -483,7 +482,7 @@ def _activate_pending_job(
                 dispatch_ctx["supervisor_decision"] = {
                     **raw_decision,
                     "worker": "link",
-                    "intent": "link",
+                    "intent": "create_link",
                     "dispatch": True,
                     "root_id": root_id,
                     "target_ids": target_ids,

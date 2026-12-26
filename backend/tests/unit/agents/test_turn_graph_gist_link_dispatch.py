@@ -26,14 +26,14 @@ def test_invoke_dock_gist_link_creates_pending_link_sse_path(
         tasks=[
             RouteTask(
                 worker="gist",
-                intent="source_summary",
+                intent="create_gist",
                 dispatch=True,
                 source_field="paper",
                 source_reference=paper,
             ),
             RouteTask(
                 worker="link",
-                intent="link",
+                intent="create_link",
                 dispatch=True,
                 defer=True,
                 after_affinity_keys=["gist"],

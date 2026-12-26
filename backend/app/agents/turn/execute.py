@@ -92,7 +92,7 @@ def materialize_dispatches_node(state: TurnState) -> dict[str, Any]:
 
     dispatch_decisions: list[WorkerRoute] = []
     for sub in expanded.decisions:
-        if sub.worker == "link" and sub.intent == "link":
+        if sub.worker == "link" and sub.intent == "create_link":
             sub = normalize_link_decision(
                 sub,
                 turn_context,
@@ -115,11 +115,13 @@ def materialize_dispatches_node(state: TurnState) -> dict[str, Any]:
     ctx = ToolContext(project_id=project_id, thread_id=thread_id, store=store)
     job_control_results: list[dict[str, Any]] = []
     last_job_control: dict[str, Any] = {}
-    scratch_results: list[dict[str, Any]] = []
+    reorg_sync_results: list[dict[str, Any]] = []
     sync_graph_write = False
     sync_dispatched_worker: str | None = None
+    from app.llm.schemas import JOB_CONTROL_MUTATE_INTENTS, REORG_SYNC_INTENTS
+
     for sub in dispatch_decisions:
-        if sub.worker != "job_control" and sub.intent != "job_control":
+        if sub.worker != "job_control" or sub.intent not in JOB_CONTROL_MUTATE_INTENTS:
             continue
         result = job_control_worker(
             ctx,
@@ -131,24 +133,25 @@ def materialize_dispatches_node(state: TurnState) -> dict[str, Any]:
             last_job_control = result
 
     for sub in dispatch_decisions:
-        if sub.worker != "scratch" or not sub.dispatch:
+        if sub.worker != "reorg" or sub.intent not in REORG_SYNC_INTENTS or not sub.dispatch:
             continue
-        scratch_fn = worker_handler("scratch")
-        result = scratch_fn(
+        from app.agents.workers.reorg import reorg_worker
+
+        result = reorg_worker(
             ctx,
             effective_text,
             dispatch_snapshot(turn_context, supervisor_decision=sub.model_dump(), turn_id=turn_id),
         )
-        scratch_results.append(result)
+        reorg_sync_results.append(result)
         if result.get("graph_write"):
             sync_graph_write = True
-            sync_dispatched_worker = "scratch"
+            sync_dispatched_worker = "reorg"
         if turn_id and thread_id:
             append_turn_effect(
                 thread_id,
                 turn_id=turn_id,
-                kind="scratch_sync",
-                forward={"worker": "scratch", "intent": sub.intent},
+                kind="reorg_sync",
+                forward={"worker": "reorg", "intent": sub.intent},
                 inverse={},
             )
 
@@ -156,9 +159,8 @@ def materialize_dispatches_node(state: TurnState) -> dict[str, Any]:
         sub
         for sub in dispatch_decisions
         if sub.worker != "job_control"
-        and sub.intent != "job_control"
-        and sub.worker != "scratch"
-        and not (sub.worker == "conversation" and sub.intent in {"status", "conversation"})
+        and not (sub.worker == "reorg" and sub.intent in REORG_SYNC_INTENTS)
+        and not (sub.worker == "conversation" and sub.intent == "conversation")
         and needs_foreground_dispatch(sub, scope_blocked=scope_blocked)
     ]
     conversation_only = (
@@ -280,11 +282,11 @@ def materialize_dispatches_node(state: TurnState) -> dict[str, Any]:
                 }
             )
 
-    had_sync_scratch = bool(scratch_results)
+    had_sync_reorg = bool(reorg_sync_results)
     if (
         not dispatch_pending
         and not job_control_results
-        and not had_sync_scratch
+        and not had_sync_reorg
         and conversation_only
         and plan_incomplete(decision, turn_context)
     ):
@@ -299,7 +301,7 @@ def materialize_dispatches_node(state: TurnState) -> dict[str, Any]:
         }
 
     multi_count = len(background_decisions) if background_decisions else len(dispatch_decisions)
-    had_executable = dispatch_pending or bool(job_control_results) or had_sync_scratch
+    had_executable = dispatch_pending or bool(job_control_results) or had_sync_reorg
     primary_worker = decision.tasks[0].worker if decision.tasks else "conversation"
     speak_plan = _build_speak_plan(
         decision=decision,
@@ -322,14 +324,14 @@ def materialize_dispatches_node(state: TurnState) -> dict[str, Any]:
         "work_queue": work_queue,
         "job_control_results": job_control_results,
         "last_job_control": last_job_control,
-        "scratch_results": scratch_results,
+        "reorg_sync_results": reorg_sync_results,
         "sync_graph_write": sync_graph_write,
         "dispatch_pending": dispatch_pending,
         "already_running": already_running,
         "conversation_only": conversation_only,
         "speak_plan": speak_plan,
         "dispatched_worker": sync_dispatched_worker or state.get("dispatched_worker"),
-        "turn_outcome": "dispatched" if (dispatch_pending or had_sync_scratch) else "routed",
+        "turn_outcome": "dispatched" if (dispatch_pending or had_sync_reorg) else "routed",
     }
 
 

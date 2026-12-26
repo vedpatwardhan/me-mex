@@ -7,7 +7,7 @@ from app.llm.schemas import WorkerRoute
 def test_same_turn_registry_matches_affinity_key_not_sibling_gist():
     route = WorkerRoute(
         worker="link",
-        intent="link",
+        intent="create_link",
         dispatch=True,
         defer=True,
         after_affinity_keys=["gist:paper_a"],
@@ -38,7 +38,7 @@ def test_same_turn_registry_matches_affinity_key_not_sibling_gist():
 
 
 def test_independent_same_turn_jobs_not_chained_without_defer():
-    route = WorkerRoute(worker="gist", intent="source_summary", dispatch=True)
+    route = WorkerRoute(worker="gist", intent="create_gist", dispatch=True)
     same_turn = [
         {"job_id": "j1", "worker": "gist", "status": "running", "affinity_key": "gist:a"},
     ]
@@ -64,7 +64,7 @@ def test_bare_worker_token_ambiguous_on_thread_returns_empty():
     ]
     route = WorkerRoute(
         worker="link",
-        intent="link",
+        intent="create_link",
         dispatch=True,
         defer=True,
         after_affinity_keys=["gist"],
@@ -93,7 +93,7 @@ def test_parent_turn_id_scopes_bare_worker_token():
     ]
     route = WorkerRoute(
         worker="link",
-        intent="link",
+        intent="create_link",
         dispatch=True,
         defer=True,
         after_affinity_keys=["intradoc"],

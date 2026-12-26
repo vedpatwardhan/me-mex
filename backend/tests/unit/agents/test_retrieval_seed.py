@@ -1,6 +1,6 @@
 from unittest.mock import MagicMock, patch
 
-from app.agents import workers
+from app.agents.workers import retrieval as retrieval_worker_mod
 from app.db import ToolContext
 from app.models import Node, NodeKind, Project
 
@@ -42,10 +42,12 @@ def test_retrieval_defaults_to_genesis_when_no_selection():
     ctx = ToolContext(store=store, project_id=pid, thread_id="t1")
     chains = MagicMock()
     chains.retrieval_summary.invoke.return_value = "ok"
-    with patch.object(workers, "get_decision_scorer") as mock_scorer:
+    with (
+        patch.object(retrieval_worker_mod, "get_decision_scorer") as mock_scorer,
+        patch.object(retrieval_worker_mod, "get_chains", return_value=chains),
+        patch.object(retrieval_worker_mod.link, "highlight_nodes", return_value={}),
+    ):
         mock_scorer.return_value.score.return_value = {child_id: 1.0}
-        with patch.object(workers, "get_chains", return_value=chains):
-            with patch.object(workers.link, "highlight_nodes", return_value={}):
-                workers.retrieval_worker(ctx, "what relates?", context={})
+        retrieval_worker_mod.retrieval_worker(ctx, "what relates?", context={})
     first_query = mock_scorer.return_value.score.call_args_list[0][0][0]
     assert first_query.id == genesis_id

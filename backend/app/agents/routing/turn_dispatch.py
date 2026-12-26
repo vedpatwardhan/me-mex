@@ -224,7 +224,7 @@ def normalize_link_decision(
     Returns:
         Updated ``WorkerRoute``, or a conversation clarification replacement.
     """
-    if decision.worker != "link" or decision.intent != "link":
+    if decision.worker != "link" or decision.intent != "create_link":
         return decision
 
     candidates = link_validation_candidate_map(
@@ -314,7 +314,7 @@ def resolve_turn_route(
     # Bind link targets to store ids (menu + resolved_refs) per link row; may set source_error → clarify.
     updated_tasks: list[RouteTask] = []
     for task in plan.tasks:
-        if task.worker == "link" and task.intent == "link":
+        if task.worker == "link" and task.intent == "create_link":
             route = normalize_link_decision(
                 plan_to_worker_route(task),
                 turn_context,

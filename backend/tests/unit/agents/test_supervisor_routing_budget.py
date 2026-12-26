@@ -30,7 +30,7 @@ def test_plan_incomplete_with_tasks_false():
         tasks=[
             RouteTask(
                 worker="gist",
-                intent="source_summary",
+                intent="create_gist",
                 dispatch=True,
                 source_field="paper1",
                 source_reference="https://arxiv.org/pdf/1",
@@ -46,7 +46,7 @@ def test_should_append_reply_only_with_tasks_and_executable():
         tasks=[
             RouteTask(
                 worker="gist",
-                intent="source_summary",
+                intent="create_gist",
                 dispatch=True,
                 source_field="paper1",
             ),

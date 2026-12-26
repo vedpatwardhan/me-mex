@@ -91,8 +91,8 @@ def test_live_supervisor_multi_job_control_dispatch_tasks(store):
     )
     if decision.tasks:
         assert len(decision.tasks) >= 2
-        actions = {t.job_action for t in decision.tasks if t.job_action}
-        assert "resume" in actions
-        assert "cancel" in actions
+        intents = {t.intent for t in decision.tasks if t.worker == "job_control"}
+        assert "resume_job" in intents
+        assert "cancel_job" in intents
     else:
         assert decision.worker == "job_control" or not plan_incomplete(decision, ctx)

@@ -6,7 +6,7 @@ from app.models import Project
 def test_empty_scope_blocks_gist_write_worker():
     project = Project(_id="p", name="n", introduction="")
     decision, worker, scope_blocked = apply_project_scope_routing(
-        WorkerRoute(worker="gist", intent="source_summary", dispatch=True),
+        WorkerRoute(worker="gist", intent="create_gist", dispatch=True),
         introduction=project.introduction,
         effective_text="Summarize this paper.",
         context_json={},

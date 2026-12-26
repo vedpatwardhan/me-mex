@@ -20,8 +20,8 @@ def _normalize_link(decision, context, *, store, project_id, utterance=None):
     "decision,expected",
     [
         (WorkerRoute(worker="conversation", intent="conversation", dispatch=False), False),
-        (WorkerRoute(worker="retrieval", intent="retrieval", dispatch=True), True),
-        (WorkerRoute(worker="intradoc", intent="source_analysis", dispatch=True), True),
+        (WorkerRoute(worker="retrieval", intent="query_related", dispatch=True), True),
+        (WorkerRoute(worker="intradoc", intent="create_intradoc", dispatch=True), True),
     ],
 )
 def test_needs_foreground_dispatch(decision, expected):
@@ -30,8 +30,8 @@ def test_needs_foreground_dispatch(decision, expected):
 
 @pytest.mark.dock_turn_plane
 def test_project_scope_dispatch_comes_from_supervisor_decision():
-    proposal = WorkerRoute(worker="project_scope", intent="scope_save", dispatch=True)
-    conversation = WorkerRoute(worker="project_scope", intent="scope_conversation", dispatch=False)
+    proposal = WorkerRoute(worker="project_scope", intent="save_scope", dispatch=True)
+    conversation = WorkerRoute(worker="project_scope", intent="save_scope", dispatch=False)
     assert needs_foreground_dispatch(proposal) is True
     assert needs_foreground_dispatch(conversation) is False
 
@@ -40,7 +40,7 @@ def test_project_scope_dispatch_comes_from_supervisor_decision():
 def test_link_normalization_keeps_supervisor_root_and_removes_reversed_root_target(store, project):
     decision = WorkerRoute(
         worker="link",
-        intent="link",
+        intent="create_link",
         dispatch=True,
         root_id="current-root",
         target_id="genesis",
@@ -72,7 +72,7 @@ def test_link_normalization_keeps_supervisor_root_and_removes_reversed_root_targ
 def test_link_normalization_clarifies_when_multiple_roots_have_no_current_source(store, project):
     decision = WorkerRoute(
         worker="link",
-        intent="link",
+        intent="create_link",
         dispatch=True,
         target_id="genesis",
     )
@@ -99,7 +99,7 @@ def test_link_normalization_clarifies_when_multiple_roots_have_no_current_source
 def test_link_does_not_fall_back_to_an_older_root_for_unrooted_current_source(store, project):
     decision = WorkerRoute(
         worker="link",
-        intent="link",
+        intent="create_link",
         dispatch=True,
         target_id="genesis",
     )
@@ -134,7 +134,7 @@ def test_link_defers_root_resolution_when_blocked_after_running_gist(store, proj
     gist_job_id = "job_b653b88ba179"
     decision = WorkerRoute(
         worker="link",
-        intent="link",
+        intent="create_link",
         dispatch=True,
         source_field="paper",
         source_reference="https://arxiv.org/pdf/2610.38568",
@@ -171,7 +171,7 @@ def test_link_explicit_dawn_while_other_gist_unrooted_current_source(store, proj
     """E2E mirror: supervisor swap while gist for another paper is in flight."""
     decision = WorkerRoute(
         worker="link",
-        intent="link",
+        intent="create_link",
         dispatch=True,
         root_id="root_dawn",
         target_id="genesis_global",
@@ -214,7 +214,7 @@ def test_link_explicit_dawn_while_other_gist_unrooted_current_source(store, proj
 def test_link_utterance_title_match_single_root(store, project):
     decision = WorkerRoute(
         worker="link",
-        intent="link",
+        intent="create_link",
         dispatch=True,
         target_id="genesis_global",
     )

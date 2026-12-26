@@ -190,7 +190,7 @@ Grouped by **effect**. Every entry is safe to call from pytest **without** mocki
 |------|--------|
 | `create_or_update_root_gist` | Create/update **`ROOT`** + gist from **provided** text |
 | `attach_source_uri` | Bind URL/`file://` to existing `ROOT` |
-| `create_note`, `create_todo` | Scratch nodes + links per args |
+| `create_scratch`, `create_scratch` | Scratch nodes + links per args |
 | `promote_todo_to_concept_m` | **ToDo** → **`CONCEPT_M`** (preserve links) |
 
 ### 6.2 Intra-document (persist only)

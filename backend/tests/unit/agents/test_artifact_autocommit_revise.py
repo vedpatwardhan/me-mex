@@ -45,7 +45,7 @@ def test_link_unlink_removes_edge(store, project):
         ctx,
         {
             "supervisor_decision": {
-                "intent": "unlink",
+                "intent": "delete_link",
                 "target_id": edge_id,
                 "root_id": root["root_id"],
             },

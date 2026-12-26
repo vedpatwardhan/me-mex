@@ -13,7 +13,10 @@ def test_intradoc_prompt_json_examples_compatible_with_chat_template():
         (
             "worker_route",
             "{payload}",
-            {"project_scope": "{project_scope}"},
+            {
+                "project_scope": "{project_scope}",
+                "intent_guide": "static intent guide for template test",
+            },
         ),
         (
             "document_structure",

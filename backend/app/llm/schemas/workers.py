@@ -1,0 +1,286 @@
+"""Supervisor worker kinds and per-worker ``intent`` literals.
+
+Graph routing model (immutable vs mutable)
+==========================================
+
+The knowledge graph has **immutable** nodes (ROOT papers, CONCEPT_I from intradoc)
+and **mutable** nodes (CONCEPT_M hubs, NOTE, TODO). The Supervisor must pick
+``worker`` + ``intent`` from **node kind and neighborhood**, not from casual wording.
+
+**Gist-only ROOT (immutable)** — A ``ROOT`` with **no** ``CONCEPT_I`` neighbors is a
+paper summary only (gist text on the ROOT). All create/update/delete for that
+paper node use the **gist** worker.
+
+**Intradoc ROOT / concepts (immutable)** — A ``ROOT`` that **has** ``CONCEPT_I``
+children is an intradoc anchor; each ``CONCEPT_I`` under a paper is part of the
+deep-read graph. Creating a new intradoc graph, revising the ROOT title/body when
+it is an intradoc anchor, or editing/deleting ``CONCEPT_I`` nodes uses the
+**intradoc** worker (one concept via ``target_id``, or all concepts under a ROOT
+when deleting with only ``root_id``).
+
+**Mutable nodes** — ``CONCEPT_M``, ``NOTE``, and ``TODO`` can be created, edited,
+or removed with **reorg** ``create_mutable`` / ``update_mutable`` /
+``delete_mutable``. Hub-split previews and applying them use ``propose_reorg`` and
+``approve_reorg`` on the same worker.
+
+**Links** — Edge placement and edge notes only (**link** worker). Never use link
+intents to change gist text, intradoc concepts, or mutable node bodies.
+
+Canonical prose for the Supervisor prompt lives in ``INTENT_DESCRIPTIONS`` and
+``format_worker_route_intent_guide()`` below; keep ``worker_route.md`` in sync via
+the ``{{ intent_guide }}`` placeholder.
+"""
+
+from __future__ import annotations
+
+from typing import Literal, get_args
+
+WorkerName = Literal[
+    "conversation",
+    "gist",
+    "intradoc",
+    "link",
+    "reorg",
+    "retrieval",
+    "project_scope",
+    "job_control",
+]
+
+# --- Intent literals (must match keys in INTENT_DESCRIPTIONS) ---
+
+ConversationIntent = Literal["conversation",]
+GistIntent = Literal[
+    "create_gist",
+    "update_gist",
+    "delete_gist",
+]
+IntradocIntent = Literal[
+    "create_intradoc",
+    "update_intradoc",
+    "delete_intradoc",
+]
+LinkIntent = Literal[
+    "create_link",
+    "delete_link",
+    "update_link",
+]
+ReorgIntent = Literal[
+    "propose_reorg",
+    "approve_reorg",
+    "create_mutable",
+    "update_mutable",
+    "delete_mutable",
+]
+RetrievalIntent = Literal["query_related",]
+ProjectScopeIntent = Literal["save_scope",]
+JobControlIntent = Literal[
+    "job_status",
+    "pause_job",
+    "resume_job",
+    "cancel_job",
+    "delete_job",
+    "run_job",
+]
+
+WorkerIntent = (
+    ConversationIntent
+    | GistIntent
+    | IntradocIntent
+    | LinkIntent
+    | ReorgIntent
+    | RetrievalIntent
+    | ProjectScopeIntent
+    | JobControlIntent
+)
+
+INTENTS_BY_WORKER: dict[str, tuple[str, ...]] = {
+    "conversation": get_args(ConversationIntent),
+    "gist": get_args(GistIntent),
+    "intradoc": get_args(IntradocIntent),
+    "link": get_args(LinkIntent),
+    "reorg": get_args(ReorgIntent),
+    "retrieval": get_args(RetrievalIntent),
+    "project_scope": get_args(ProjectScopeIntent),
+    "job_control": get_args(JobControlIntent),
+}
+
+# Per-intent descriptions (also rendered into the Supervisor system prompt).
+INTENT_DESCRIPTIONS: dict[str, dict[str, str]] = {
+    "conversation": {
+        "conversation": (
+            "Short Q&A, comparisons, and planning dialogue with no graph writes. "
+            "Use when the user is not requesting ingest, links, scope save, job control, "
+            "or mutable/immutable node edits."
+        ),
+    },
+    "gist": {
+        "create_gist": (
+            "Create or commit a gist-only ROOT: summarize a supplied source (URL, field, or "
+            "raw_text) **or** commit gist title/body the user already provided. Same intent "
+            "whether text came from processing or from the user. Only when the ROOT has "
+            "**no** CONCEPT_I children (paper not intradoc-expanded yet)."
+        ),
+        "update_gist": (
+            "Revise title or gist body on a gist-only ROOT (no CONCEPT_I neighbors). If the "
+            "ROOT already has intradoc concepts, use intradoc ``update_intradoc`` instead."
+        ),
+        "delete_gist": (
+            "Remove a gist-only ROOT (no attached CONCEPT_I). Store policy may require the "
+            "ROOT to be isolated from the rest of the graph. Do not use for CONCEPT_I nodes."
+        ),
+    },
+    "intradoc": {
+        "create_intradoc": (
+            "Deep-read a source and commit the immutable intradoc graph (CONCEPT_I nodes) "
+            "under a paper ROOT."
+        ),
+        "update_intradoc": (
+            "Edit an immutable intradoc artifact: a CONCEPT_I node (``target_id``) **or** a "
+            "ROOT that already has CONCEPT_I children (title/description on the intradoc "
+            "anchor). Do not use gist ``update_gist`` for those ROOTs."
+        ),
+        "delete_intradoc": (
+            "Remove immutable intradoc nodes: one CONCEPT_I (``target_id``) or **all** "
+            "CONCEPT_I under a ROOT when ``root_id`` is set without a single concept target."
+        ),
+    },
+    "link": {
+        "create_link": (
+            "Connect a ROOT to hub/insight targets (``root_id``, ``target_ids`` from turn "
+            "context). Does not change node descriptions or intradoc concepts."
+        ),
+        "delete_link": ("Remove a graph edge (``target_id`` or edge id / ROOT+target pair)."),
+        "update_link": ("Change an edge note or lightweight link metadata between existing nodes."),
+    },
+    "reorg": {
+        "propose_reorg": (
+            "Preview splitting a crowded mutable hub; queues dock approval (no immediate "
+            "graph write)."
+        ),
+        "approve_reorg": (
+            "Apply a pending reorg preview the user confirmed (``target_id`` = "
+            "``approval_id`` from session or recommendations dock)."
+        ),
+        "create_mutable": (
+            "Add a mutable graph node (CONCEPT_M hub, NOTE, or TODO). Notes and todos are "
+            "the same product surface; prefer this intent for either."
+        ),
+        "update_mutable": (
+            "Edit title/body of a mutable node (CONCEPT_M, NOTE, TODO); ``target_id`` required."
+        ),
+        "delete_mutable": (
+            "Remove a mutable node (CONCEPT_M, NOTE, TODO); ``target_id`` required."
+        ),
+    },
+    "retrieval": {
+        "query_related": (
+            "Traverse from a seed node, highlight related subgraph, summarize in chat; "
+            "no graph writes."
+        ),
+    },
+    "project_scope": {
+        "save_scope": (
+            "Draft or update the project introduction and auto-commit scope (only intent on "
+            "this worker; no separate draft intent)."
+        ),
+    },
+    "job_control": {
+        "job_status": (
+            "Report what a background job is doing (queue label, worker kind, status). "
+            "Usually ``dispatch=false``; optional ``target_id`` = ``job_id`` when the user "
+            "names one job among several open jobs."
+        ),
+        "pause_job": ("Pause a running or resumable background job; ``target_id`` = ``job_id``."),
+        "resume_job": ("Resume a paused background job; ``target_id`` = ``job_id``."),
+        "cancel_job": (
+            "Cancel/stop/abort a background job at the next safe checkpoint (user may say "
+            "abort, stop, or cancel the running gist/intradoc); ``target_id`` = ``job_id`` "
+            "from ``session_state.active_jobs``."
+        ),
+        "delete_job": ("Remove a job record from the dock queue; ``target_id`` = ``job_id``."),
+        "run_job": ("Start a pending (deferred) background job now; ``target_id`` = ``job_id``."),
+    },
+}
+
+WORKER_ROLE_SUMMARIES: dict[str, str] = {
+    "conversation": "Dialogue only; no graph writes.",
+    "gist": "Gist-only ROOT papers (immutable, no CONCEPT_I children).",
+    "intradoc": "Immutable intradoc ROOT + CONCEPT_I concepts under papers.",
+    "link": "Edges between nodes; not node body edits.",
+    "reorg": "Mutable nodes (CONCEPT_M, NOTE, TODO) and hub-split lifecycle.",
+    "retrieval": "Read-only graph traversal and highlights.",
+    "project_scope": "Project introduction / scope persistence.",
+    "job_control": "Dock job status queries and per-verb control (one intent per action).",
+}
+
+INGEST_SOURCE_INTENTS = frozenset({"create_gist", "create_intradoc"})
+REORG_SYNC_INTENTS = frozenset(
+    {"create_mutable", "update_mutable", "delete_mutable", "approve_reorg"}
+)
+
+# Sync on the dock turn (same pattern as ``REORG_SYNC_INTENTS``).
+JOB_CONTROL_MUTATE_INTENTS = frozenset(
+    {"pause_job", "resume_job", "cancel_job", "delete_job", "run_job"}
+)
+
+ScopeRevisionMode = Literal["incremental", "replace"]
+JobAction = Literal["pause", "resume", "cancel", "delete", "run"]
+
+# Map Supervisor intent → runtime verb for ``job_runtime.control_job``.
+INTENT_TO_JOB_ACTION: dict[str, JobAction] = {
+    "pause_job": "pause",
+    "resume_job": "resume",
+    "cancel_job": "cancel",
+    "delete_job": "delete",
+    "run_job": "run",
+}
+
+
+def job_action_for_intent(intent: str) -> JobAction | None:
+    """Runtime job verb for a ``job_control`` mutate intent, or None for ``job_status``."""
+    return INTENT_TO_JOB_ACTION.get(intent)  # type: ignore[return-value]
+
+
+def format_worker_route_intent_guide() -> str:
+    """Markdown block for ``worker_route.md`` (``{{ intent_guide }}``)."""
+    lines = [
+        "### Routing by node kind",
+        "",
+        "- **Gist-only ROOT** — ROOT with **no** `CONCEPT_I` neighbors → **gist** intents.",
+        (
+            "- **Intradoc** — ROOT **with** `CONCEPT_I` children, or any **CONCEPT_I** → "
+            "**intradoc** intents."
+        ),
+        (
+            "- **Mutable** — `CONCEPT_M`, `NOTE`, `TODO` → **reorg** "
+            "`create_mutable` / `update_mutable` / `delete_mutable`."
+        ),
+        "- **Hub split** — `propose_reorg` then `approve_reorg` (`target_id` = `approval_id`).",
+        "",
+        (
+            "Never use **link** for concept/ROOT body edits. Never use **gist** on ROOTs that "
+            "already have intradoc concepts."
+        ),
+        "",
+        "### Workers and intents",
+        "",
+    ]
+    order = [
+        "conversation",
+        "gist",
+        "intradoc",
+        "link",
+        "reorg",
+        "retrieval",
+        "project_scope",
+        "job_control",
+    ]
+    for worker in order:
+        summary = WORKER_ROLE_SUMMARIES.get(worker, "")
+        lines.append(f"**{worker}** — {summary}")
+        descs = INTENT_DESCRIPTIONS.get(worker, {})
+        for intent in INTENTS_BY_WORKER.get(worker, ()):
+            text = descs.get(intent, "")
+            lines.append(f"- `{intent}`: {text}")
+        lines.append("")
+    return "\n".join(lines).rstrip()

@@ -127,10 +127,10 @@ def test_live_supervisor_routes_natural_cancel_to_the_active_job(store):
         Project(_id="live-job-control", name="Live job control", introduction="Research project."),
         store=store,
     )
-    assert decision.worker == "job_control"
-    assert decision.intent == "job_control"
-    assert decision.job_action == "cancel"
-    assert decision.target_id == "job-active-gist"
+    assert len(decision.tasks) >= 1
+    jc = next(t for t in decision.tasks if t.worker == "job_control")
+    assert jc.intent == "cancel_job"
+    assert jc.target_id == "job-active-gist"
 
 
 @pytest.mark.llm

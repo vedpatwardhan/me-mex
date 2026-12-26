@@ -111,7 +111,7 @@ def _keyword_worker_route(text: str, context: dict, project: Project) -> WorkerR
     ):
         return WorkerRoute(
             worker="intradoc",
-            intent="source_analysis",
+            intent="create_intradoc",
             dispatch=True,
             source_field=source_field,
             source_reference=source.url,
@@ -129,7 +129,7 @@ def _keyword_worker_route(text: str, context: dict, project: Project) -> WorkerR
     ):
         return WorkerRoute(
             worker="gist",
-            intent="source_summary",
+            intent="create_gist",
             dispatch=True,
             source_field=source.field_name,
             source_reference=source.url,
@@ -137,7 +137,7 @@ def _keyword_worker_route(text: str, context: dict, project: Project) -> WorkerR
     if any(phrase in t for phrase in ("create root", "save gist", "commit gist")):
         return WorkerRoute(
             worker="gist",
-            intent="commit_gist",
+            intent="create_gist",
             dispatch=True,
             source_field=source_field,
             source_reference=source.url,
@@ -146,8 +146,8 @@ def _keyword_worker_route(text: str, context: dict, project: Project) -> WorkerR
         )
     if "create note" in t or "add note" in t:
         return WorkerRoute(
-            worker="scratch",
-            intent="create_note",
+            worker="reorg",
+            intent="create_mutable",
             dispatch=True,
             title=fields.get("title")
             or (text.split(":", 1)[-1].strip() if ":" in text else "Note"),
@@ -155,8 +155,8 @@ def _keyword_worker_route(text: str, context: dict, project: Project) -> WorkerR
         )
     if "create todo" in t or "add todo" in t:
         return WorkerRoute(
-            worker="scratch",
-            intent="create_todo",
+            worker="reorg",
+            intent="create_mutable",
             dispatch=True,
             title=fields.get("title")
             or (text.split(":", 1)[-1].strip() if ":" in text else "ToDo"),
@@ -164,62 +164,60 @@ def _keyword_worker_route(text: str, context: dict, project: Project) -> WorkerR
         )
     if "promote todo" in t or fields.get("promote_todo_id"):
         return WorkerRoute(
-            worker="scratch",
-            intent="promote_todo",
+            worker="reorg",
+            intent="update_mutable",
             dispatch=True,
             target_id=fields.get("promote_todo_id"),
         )
     if "where does" in t or "connect" in t or "place" in t:
-        return WorkerRoute(worker="link", intent="link", dispatch=True)
+        return WorkerRoute(worker="link", intent="create_link", dispatch=True)
     if "reorg" in t or "split" in t:
-        return WorkerRoute(worker="reorg", intent="reorg", dispatch=True)
+        return WorkerRoute(worker="reorg", intent="propose_reorg", dispatch=True)
     if "what relates" in t or "retrieval" in t or "highlight" in t:
-        return WorkerRoute(worker="retrieval", intent="retrieval", dispatch=True)
+        return WorkerRoute(worker="retrieval", intent="query_related", dispatch=True)
     if any(phrase in t for phrase in ("pause", "resume", "abort", "delete job", "remove job")):
         jobs = (context.get("session_state") or {}).get("active_jobs") or []
         job_id = str(jobs[0]["job_id"]) if len(jobs) == 1 else None
         if "pause" in t or "hold" in t or "suspend" in t:
-            action = "pause"
+            intent = "pause_job"
         elif "resume" in t or "unpause" in t:
-            action = "resume"
+            intent = "resume_job"
         elif "delete" in t or "remove" in t:
-            action = "delete"
+            intent = "delete_job"
         else:
-            action = "cancel"
+            intent = "cancel_job"
         return WorkerRoute(
             worker="job_control",
-            intent="job_control",
+            intent=intent,
             dispatch=True,
             target_id=job_id,
-            job_action=action,
         )
     if "cancel" in t and "status" not in t:
         jobs = (context.get("session_state") or {}).get("active_jobs") or []
         job_id = str(jobs[0]["job_id"]) if len(jobs) == 1 else None
         return WorkerRoute(
             worker="job_control",
-            intent="job_control",
+            intent="cancel_job",
             dispatch=True,
             target_id=job_id,
-            job_action="cancel",
         )
     if any(word in t for word in ("status", "progress", "status check", "still running")):
-        return WorkerRoute(worker="conversation", intent="status", dispatch=False)
+        return WorkerRoute(worker="job_control", intent="job_status", dispatch=False)
     if "approve" in t or "dismiss" in t:
         return WorkerRoute(worker="conversation", intent="conversation", dispatch=False)
     if "save scope" in t or "update_project_scope" in t:
         return WorkerRoute(
             worker="project_scope",
-            intent="scope_save",
+            intent="save_scope",
             dispatch=True,
             content=text.split(":", 1)[-1].strip() if ":" in text else None,
         )
     if not (project.introduction or "").strip() and (
         "scope" in t or "introduction" in t or t.strip() in ("hello", "hi")
     ):
-        return WorkerRoute(worker="project_scope", intent="scope_conversation", dispatch=False)
+        return WorkerRoute(worker="project_scope", intent="save_scope", dispatch=False)
     if not (project.introduction or "").strip() and len(text.strip()) >= 30:
-        return WorkerRoute(worker="project_scope", intent="scope_conversation", dispatch=True)
+        return WorkerRoute(worker="project_scope", intent="save_scope", dispatch=True)
     return WorkerRoute(worker="conversation", intent="conversation", dispatch=False)
 
 

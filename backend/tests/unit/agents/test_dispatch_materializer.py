@@ -5,7 +5,7 @@ from app.llm.schemas import RouteTask, SupervisorPlan, WorkerRoute
 def _gist_route() -> WorkerRoute:
     return WorkerRoute(
         worker="gist",
-        intent="source_summary",
+        intent="create_gist",
         dispatch=True,
         reply=None,
     )
@@ -37,21 +37,21 @@ def test_fan_out_same_worker_homogeneous():
     decision = _plan(
         RouteTask(
             worker="gist",
-            intent="source_summary",
+            intent="create_gist",
             dispatch=True,
             source_field="paper1",
             source_reference="https://arxiv.org/pdf/2601.00001",
         ),
         RouteTask(
             worker="gist",
-            intent="source_summary",
+            intent="create_gist",
             dispatch=True,
             source_field="paper2",
             source_reference="https://arxiv.org/pdf/2601.00002",
         ),
         RouteTask(
             worker="gist",
-            intent="source_summary",
+            intent="create_gist",
             dispatch=True,
             source_field="paper3",
             source_reference="https://arxiv.org/pdf/2601.00003",
@@ -73,14 +73,14 @@ def test_tasks_link_then_reorg_chains():
     decision = _plan(
         RouteTask(
             worker="link",
-            intent="link",
+            intent="create_link",
             dispatch=True,
             root_id="root_x",
             target_ids=["hub_y"],
         ),
         RouteTask(
             worker="reorg",
-            intent="reorg",
+            intent="propose_reorg",
             dispatch=True,
             target_id="hub_y",
             defer=True,
@@ -104,13 +104,13 @@ def test_tasks_sequential_chain_requires_explicit_blockers():
     decision = _plan(
         RouteTask(
             worker="gist",
-            intent="source_summary",
+            intent="create_gist",
             dispatch=True,
             source_reference="https://arxiv.org/pdf/2601.00001",
         ),
         RouteTask(
             worker="link",
-            intent="link",
+            intent="create_link",
             dispatch=True,
             root_id="root_x",
             target_ids=["hub_y"],
@@ -135,13 +135,13 @@ def test_tasks_chain_plan_incomplete_without_blockers():
     decision = _plan(
         RouteTask(
             worker="gist",
-            intent="source_summary",
+            intent="create_gist",
             dispatch=True,
             source_reference="https://arxiv.org/pdf/2601.00001",
         ),
         RouteTask(
             worker="link",
-            intent="link",
+            intent="create_link",
             dispatch=True,
             target_ids=["hub_y"],
         ),
@@ -185,21 +185,21 @@ def test_tasks_mixed_workers():
     decision = _plan(
         RouteTask(
             worker="gist",
-            intent="source_summary",
+            intent="create_gist",
             dispatch=True,
             source_field="paper1",
             source_reference="https://arxiv.org/pdf/2601.00001",
         ),
         RouteTask(
             worker="gist",
-            intent="source_summary",
+            intent="create_gist",
             dispatch=True,
             source_field="paper2",
             source_reference="https://arxiv.org/pdf/2601.00002",
         ),
         RouteTask(
             worker="intradoc",
-            intent="source_analysis",
+            intent="create_intradoc",
             dispatch=True,
             source_field="paper3",
             source_reference="https://arxiv.org/pdf/2601.00003",
@@ -244,7 +244,7 @@ def test_multi_action_gate_single_pinned_field_clarifies():
     pinned = _plan(
         RouteTask(
             worker="gist",
-            intent="source_summary",
+            intent="create_gist",
             dispatch=True,
             source_field="paper1",
             source_reference="https://arxiv.org/pdf/2601.00001",
@@ -266,10 +266,9 @@ def test_job_control_requires_known_job_id():
     decision = _plan(
         RouteTask(
             worker="job_control",
-            intent="job_control",
+            intent="pause_job",
             dispatch=True,
             target_id="job_unknown",
-            job_action="pause",
         ),
     )
     r = materialize_dispatches(
@@ -288,17 +287,15 @@ def test_job_control_tasks_materialize():
     decision = _plan(
         RouteTask(
             worker="job_control",
-            intent="job_control",
+            intent="resume_job",
             dispatch=True,
             target_id="job_abc",
-            job_action="resume",
         ),
         RouteTask(
             worker="job_control",
-            intent="job_control",
+            intent="delete_job",
             dispatch=True,
             target_id="job_def",
-            job_action="delete",
         ),
     )
     session = {
@@ -316,4 +313,4 @@ def test_job_control_tasks_materialize():
     )
     assert r.clarification is None
     assert len(r.decisions) == 2
-    assert {d.job_action for d in r.decisions} == {"resume", "delete"}
+    assert {d.intent for d in r.decisions} == {"resume_job", "delete_job"}

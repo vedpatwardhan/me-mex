@@ -72,7 +72,7 @@ def block_graph_writes_without_scope(introduction: str | None, worker: str) -> b
     return not project_scope_complete(introduction)
 
 
-_DIALOGUE_WORKERS = frozenset({"conversation", "scratch"})
+_DIALOGUE_WORKERS = frozenset({"conversation"})
 
 
 def prioritize_project_scope_until_complete(
@@ -109,7 +109,7 @@ def apply_project_scope_routing(
         decision = decision.model_copy(
             update={
                 "worker": worker,
-                "intent": "scope_conversation",
+                "intent": "save_scope",
                 "dispatch": True,
             }
         )
@@ -120,7 +120,7 @@ def apply_project_scope_routing(
         decision = decision.model_copy(
             update={
                 "worker": worker,
-                "intent": "scope_conversation",
+                "intent": "save_scope",
                 "dispatch": True,
             }
         )
@@ -148,7 +148,7 @@ def apply_project_scope_plan(
                 task.model_copy(
                     update={
                         "worker": worker,
-                        "intent": "scope_conversation",
+                        "intent": "save_scope",
                         "dispatch": True,
                     }
                 )
@@ -158,7 +158,7 @@ def apply_project_scope_plan(
                 task.model_copy(
                     update={
                         "worker": "project_scope",
-                        "intent": "scope_conversation",
+                        "intent": "save_scope",
                         "dispatch": True,
                     }
                 )

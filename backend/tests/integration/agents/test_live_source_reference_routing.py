@@ -23,11 +23,11 @@ def test_live_supervisor_route_resolves_summary_and_deep_analysis(project_scoped
     detailed = route_intent(
         "Give me a detailed analysis", gist_context, project_scoped, store=store
     )
-    assert (summary.worker, summary.intent, summary.dispatch) == ("gist", "source_summary", True)
+    assert (summary.worker, summary.intent, summary.dispatch) == ("gist", "create_gist", True)
     assert summary.source_field == "paper"
     assert summary.source_reference == "https://arxiv.org/pdf/2605.11550"
     assert (detailed.worker, detailed.intent, detailed.dispatch) == (
         "intradoc",
-        "source_analysis",
+        "create_intradoc",
         True,
     )
