@@ -8,7 +8,6 @@ from app.agents.routing.dispatch_context import dispatch_root_id
 from app.agents.routing.dispatch_materializer import ordered_field_references
 from app.agents.routing.referenced_nodes import (
     link_target_rows_from_referenced,
-    referenced_node_ids,
     referenced_node_row_map,
 )
 from app.agents.turn.context import TurnContext
@@ -134,7 +133,8 @@ def supervisor_max_tokens(context: dict[str, Any] | None) -> int:
     job_count = _active_job_count(context)
     session = (context or {}).get("session_state") or {}
     pending_count = len(session.get("pending_jobs") or [])
-    referenced_count = len(referenced_node_ids(context or {}))
+    resolved = (context or {}).get("resolved_refs") or {}
+    referenced_count = len(resolved.get("node_ids") or [])
     scale = max(url_count, job_count, pending_count, referenced_count, 2)
     cap = supervisor_completion_cap()
     floor = max(supervisor_completion_floor(), 1024)
@@ -186,7 +186,6 @@ def supervisor_human_payload(
         "text": text,
         "project_scope_status": routing_context.get("project_scope_status"),
         "custom_fields": routing_context.get("custom_fields") or {},
-        "pinned_root_id": routing_context.get("pinned_root_id"),
         "resolved_refs": resolved_slice,
         "routing_binding_hints": routing_binding,
         "planning_contract": routing_context.get("planning_contract") or {},
@@ -212,22 +211,7 @@ def prepare_supervisor_fields(
     """Mutate ``turn`` for Supervisor; return binding hints for the human payload."""
     intro = (project.introduction or "").strip()
     turn["project_scope_status"] = "committed" if intro else "unset"
-
-    row_map = referenced_node_row_map(store, project.id, turn)
-    resolved = turn.get("resolved_refs") or {}
-    pin_ids = list(
-        dict.fromkeys(
-            [
-                *(turn.get("selected_node_ids") or []),
-                *(resolved.get("node_ids") or []),
-            ]
-        )
-    )
     turn.pop("pinned_root_id", None)
-    for node_id in pin_ids:
-        if row_map.get(str(node_id), {}).get("node_kind") == "ROOT":
-            turn["pinned_root_id"] = str(node_id)
-            break
 
     hints = routing_binding_hints(turn, store=store, project_id=project.id)
     link_target_ids = [

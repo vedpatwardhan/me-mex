@@ -6,10 +6,7 @@ import asyncio
 from typing import Any
 
 from app.agents.jobs.job_chain_resolve import link_route_awaits_predecessor_root
-from app.agents.routing.referenced_nodes import (
-    link_validation_candidate_map,
-    referenced_node_ids,
-)
+from app.agents.routing.referenced_nodes import link_validation_candidate_map
 from app.db import Store
 from app.llm.schemas import WorkerRoute
 
@@ -234,12 +231,12 @@ def normalize_link_decision(
         store=store,
         project_id=project_id,
     )
-    allowed_ids = set(referenced_node_ids(context))
+    resolved_refs = context.get("resolved_refs") or {}
+    allowed_ids = set(resolved_refs.get("node_ids") or [])
     fields = context.get("custom_fields") or {}
     hints = context.get("routing_hints") or {}
     current_source = hints.get("current_source") or {}
     selected_ids = [str(node_id) for node_id in (context.get("selected_node_ids") or [])]
-    resolved_refs = context.get("resolved_refs") or {}
 
     root_id = _resolve_link_root_id(
         decision,

@@ -11,33 +11,17 @@ if TYPE_CHECKING:
 _LINK_TARGET_KINDS = frozenset({"CONCEPT_M", "INSIGHT", "HUB", "ROOT"})
 
 
-def referenced_node_ids(turn: TurnContext | dict[str, Any]) -> list[str]:
-    """Ordered union of pins, resolve output, and symbol ids (e.g. genesis)."""
-    resolved = turn.get("resolved_refs") or {}
-    symbols = resolved.get("symbols") or {}
-    symbol_ids = [str(v) for v in symbols.values() if v]
-    parts: list[str] = []
-    for raw in [
-        *(turn.get("selected_node_ids") or []),
-        *(resolved.get("ui_selected") or []),
-        *(resolved.get("node_ids") or []),
-        *symbol_ids,
-    ]:
-        sid = str(raw or "").strip()
-        if sid:
-            parts.append(sid)
-    return list(dict.fromkeys(parts))
-
-
 def referenced_node_row_map(
     store: Store,
     project_id: str,
     turn: TurnContext | dict[str, Any],
 ) -> dict[str, dict[str, str]]:
-    """Store-backed id → compact row for referenced nodes only."""
+    """Store-backed id → compact row for ``resolved_refs.node_ids`` only."""
     from app.agents.routing.reference_resolution import resolution_candidate_rows
 
-    return resolution_candidate_rows(store, project_id, referenced_node_ids(turn))
+    resolved = turn.get("resolved_refs") or {}
+    node_ids = list(resolved.get("node_ids") or [])
+    return resolution_candidate_rows(store, project_id, node_ids)
 
 
 def link_validation_candidate_map(

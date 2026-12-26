@@ -60,7 +60,7 @@ def dispatch_root_id(
 ) -> str | None:
     """Resolve the paper ROOT for workers from turn/dispatch context.
 
-    Priority: supervisor decision → pinned_root_id → single selected ROOT.
+    Priority: supervisor decision → single unambiguous selected ROOT.
     Does not read ``custom_fields.root_id``.
     """
     decision = context.get("supervisor_decision") or {}
@@ -68,8 +68,6 @@ def dispatch_root_id(
         rid = decision.get("root_id")
         if rid:
             return str(rid)
-    if context.get("pinned_root_id"):
-        return str(context["pinned_root_id"])
     row_map = referenced_row_map(context, store=store, project_id=project_id)
     roots = root_ids_from_referenced_rows(context, row_map)
     if len(roots) == 1:
@@ -112,6 +110,5 @@ def apply_dispatch_root(context: dict[str, Any], root_id: str) -> dict[str, Any]
         node_ids.append(rid)
     resolved["node_ids"] = node_ids
     out["resolved_refs"] = resolved
-
-    out["pinned_root_id"] = rid
+    out.pop("pinned_root_id", None)
     return out

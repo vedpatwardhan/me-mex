@@ -25,7 +25,6 @@ class TurnContext(TypedDict, total=False):
     resolved_refs: ResolvedRefs
     resolved_name_rows: list[dict[str, Any]]
     project_scope_status: str
-    pinned_root_id: str
     planning_contract: dict[str, Any]
 
 
