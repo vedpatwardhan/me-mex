@@ -1,4 +1,8 @@
-from app.agents.routing.dispatch_materializer import materialize_dispatches
+from app.agents.routing.dispatch_materializer import (
+    ClarificationDetail,
+    build_turn_clarify,
+    materialize_dispatches,
+)
 from app.llm.schemas import RouteTask, SupervisorPlan, WorkerRoute
 
 
@@ -174,6 +178,19 @@ def test_supervisor_invoke_failed_source_error_clarifies():
     assert r.decisions == []
     assert r.clarification is not None
     assert r.clarification.code == "supervisor_invoke_failed"
+
+
+def test_build_turn_clarify_uses_code_as_route_and_renames_supervisor_message():
+    payload = build_turn_clarify(
+        ClarificationDetail(
+            code="supervisor_source_error",
+            detail={"message": "bad url"},
+        )
+    )
+    assert payload["error_code"] == "supervisor_source_error"
+    assert payload["route"] == "supervisor_source_error"
+    assert payload["detail"]["supervisor_message"] == "bad url"
+    assert "message" not in payload["detail"]
 
 
 def test_tasks_mixed_workers():

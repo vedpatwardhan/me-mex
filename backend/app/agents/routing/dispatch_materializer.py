@@ -77,6 +77,18 @@ def clarification_message(code: str, *, extra: str = "") -> str:
     return base
 
 
+def build_turn_clarify(clar: ClarificationDetail) -> dict[str, Any]:
+    """Canonical turn-state ``clarify`` payload for conversation ``CLARIFICATION`` intent."""
+    detail = dict(clar.detail)
+    if clar.code == "supervisor_source_error" and detail.get("message"):
+        detail.setdefault("supervisor_message", detail.pop("message"))
+    return {
+        "error_code": clar.code,
+        "detail": detail,
+        "route": clar.code,
+    }
+
+
 def _field_sort_key(name: str) -> tuple[int, str]:
     match = re.search(r"(\d+)", name)
     return (int(match.group(1)) if match else 999, name)
@@ -254,11 +266,14 @@ def materialize_dispatches(
     fields = custom_fields or {}
 
     if plan.source_error and plan.source_error in CLARIFICATION_CODES:
+        detail: dict[str, Any] = {}
+        if (plan.reply or "").strip():
+            detail["message"] = str(plan.reply).strip()
         return MultiDispatchResult(
             decisions=[],
             clarification=ClarificationDetail(
                 code=str(plan.source_error),
-                detail={},
+                detail=detail,
             ),
         )
 

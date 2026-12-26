@@ -281,7 +281,7 @@ The **Supervisor LLM** is the sole **planner** for every turn. It emits `Supervi
 
 **Forbidden:** post-LLM code that invents, prepends, or expands `tasks`; rewrites worker/intent on the Supervisor plan; link `target_ids` / `root_id` backfill after routing; utterance-regex reroutes; auto `_wire_same_turn_dispatch_chain`; swap-root link repair; guessing routes from malformed Supervisor JSON.
 
-**Clarify (conversation):** `supervisor_invoke_failed`, `chain_plan_incomplete`, `link_resolution` (when still set on the plan by the model), `multi_source_plan_required`, and materializer codes — no silent fixes.
+**Clarify (conversation):** All pre-dispatch validation codes from ``materialize_dispatches`` (``CLARIFICATION_CODES``) plus ``supervisor_plan_incomplete`` — unified via ``build_turn_clarify``; SSE ``details.route`` matches ``error_code``. No silent fixes.
 
 **Allowed:** `planning_contract` hints on `turn_context` (scope gate, intradoc paste anchor, job ids), runtime [`materialize_successor_context`](../backend/app/agents/job_chain.py) for declared deferred links, affinity resolution for Supervisor-provided `after_*`, worker-side validation at job run (e.g. gist source checks, link worker clarify replies).
 
