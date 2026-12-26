@@ -46,10 +46,9 @@ def _supervisor_decision(
         project_id=project_id,
         thread_id=thread_id,
         text=utterance,
-        context_json=context,
+        turn_context=context,
     )
-    routing_context = context
-    assert not plan_incomplete(decision, routing_context), decision.model_dump()
+    assert not plan_incomplete(decision, context), decision.model_dump()
     return decision.model_dump()
 
 

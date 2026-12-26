@@ -57,10 +57,10 @@ async def astream_conversation_turn(
         thread_id=thread_id,
         turn_id=turn_id,
     )
-    routing_context = dict(turn_state.get("routing_context") or {})
+    turn_context = turn_state.get("turn_context") or {}
     decision = WorkerRoute.model_validate(turn_state.get("supervisor_decision") or {})
     effective_text = str(turn_state.get("effective_text") or text)
-    merged_fields = routing_context.get("custom_fields") or {}
+    merged_fields = turn_context.get("custom_fields") or {}
     worker_kind = decision.worker
     scope = project.introduction or ""
     briefing = build_session_briefing(
@@ -87,7 +87,7 @@ async def astream_conversation_turn(
         briefing=briefing,
         project_scope=scope,
         user_fields=merged_fields,
-        routing_context=routing_context,
+        turn_context=turn_context,
         thread_id=thread_id,
         tokens=tokens,
     ):

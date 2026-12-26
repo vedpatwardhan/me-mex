@@ -1,14 +1,4 @@
-from app.agents.turn.context import apply_resolved_refs_to_context, build_turn_context
-
-
-def test_build_turn_context_normalizes_query_node_id(store, project):
-    ctx, _ = build_turn_context(
-        store=store,
-        project_id=project.id,
-        thread_id="thread-ctx-q",
-        ctx_json={"custom_fields": {"query_node_id": "node_legacy"}},
-    )
-    assert "node_legacy" in ctx["selected_node_ids"]
+from app.agents.turn.context import build_turn_context, merge_resolved_refs_in_place
 
 
 def test_build_turn_context_merges_fields(store, project):
@@ -27,9 +17,9 @@ def test_build_turn_context_merges_fields(store, project):
 def test_apply_resolved_refs_merges_selected(store, project):
     base = {"selected_node_ids": ["a"], "routing_hints": {}}
     refs = {"node_ids": ["b"], "by_name": {"Hub": "b"}, "ui_selected": [], "routing_hints": {}}
-    merged = apply_resolved_refs_to_context(base, refs, store=store, project_id=project.id)
-    assert merged["selected_node_ids"] == ["a", "b"]
-    assert merged["resolved_name_rows"][0]["node_id"] == "b"
+    merge_resolved_refs_in_place(base, refs, store=store, project_id=project.id)
+    assert base["selected_node_ids"] == ["a", "b"]
+    assert base["resolved_name_rows"][0]["node_id"] == "b"
 
 
 def test_apply_resolved_refs_backfills_graph_candidates(store, project):
@@ -54,11 +44,6 @@ def test_apply_resolved_refs_backfills_graph_candidates(store, project):
         "ui_selected": [],
         "routing_hints": {},
     }
-    merged = apply_resolved_refs_to_context(
-        base,
-        refs,
-        store=store,
-        project_id=project.id,
-    )
-    ids = [row["id"] for row in merged["graph_candidates"]]
+    merge_resolved_refs_in_place(base, refs, store=store, project_id=project.id)
+    ids = [row["id"] for row in base["graph_candidates"]]
     assert root.id in ids

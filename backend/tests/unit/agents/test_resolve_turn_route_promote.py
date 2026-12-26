@@ -8,7 +8,7 @@ def test_promote_todo_id_skips_supervisor(store):
         project_id=project.id,
         thread_id="promote-route",
         text="promote the todo to a concept",
-        context_json={"custom_fields": {"promote_todo_id": "todo_test_id"}},
+        turn_context={"custom_fields": {"promote_todo_id": "todo_test_id"}},
     )
     assert decision.worker == "scratch"
     assert decision.intent == "promote_todo"

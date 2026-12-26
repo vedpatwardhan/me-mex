@@ -1,13 +1,11 @@
 """Live Supervisor routes scope and retrieval without post-LLM utterance overrides."""
 
 import pytest
+from app.agents.routing.supervisor_context import prepare_supervisor_fields
+from app.agents.routing.supervisor_invoke import invoke_supervisor_route
 from app.agents.routing.supervisor_routing_budget import plan_incomplete
-from app.agents.workers import (
-    apply_protocol_overrides,
-    build_supervisor_routing_context,
-    invoke_supervisor_route,
-    reconcile_supervisor_source_fields,
-)
+from app.agents.turn.context import TurnContext
+from app.agents.workers import apply_protocol_overrides, reconcile_supervisor_source_fields
 from app.config import settings
 from app.models import Project
 
@@ -24,7 +22,7 @@ def _skip_unless_live():
 def _route(utterance: str, *, introduction: str) -> dict:
     _skip_unless_live()
     project = Project(_id="live-scope-route", name="n", introduction=introduction)
-    context = {
+    turn: TurnContext = {
         "custom_fields": {},
         "session_state": {
             "active_jobs": [],
@@ -32,13 +30,11 @@ def _route(utterance: str, *, introduction: str) -> dict:
             "pending_approval_count": 0,
         },
     }
-    routing_context, hints = build_supervisor_routing_context(context, project)
-    decision = invoke_supervisor_route(
-        utterance, routing_context, project=project, routing_binding=hints
-    )
+    binding = prepare_supervisor_fields(turn, project)
+    decision = invoke_supervisor_route(utterance, turn, project=project, routing_binding=binding)
     decision = apply_protocol_overrides(decision, text=utterance, fields={})
     decision = reconcile_supervisor_source_fields(decision, text=utterance, fields={})
-    assert not plan_incomplete(decision, routing_context), decision.model_dump()
+    assert not plan_incomplete(decision, turn), decision.model_dump()
     return decision.model_dump()
 
 

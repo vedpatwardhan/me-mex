@@ -15,7 +15,7 @@ from app.agents.routing.graph_reference_resolver import (
 )
 from app.agents.routing.turn_dispatch import resolve_turn_route
 from app.agents.session.session_plane import flush_turn_ref_ledger, write_dock_turn_projection
-from app.agents.turn.context import apply_resolved_refs_to_context, build_turn_context
+from app.agents.turn.context import build_turn_context, merge_resolved_refs_in_place
 from app.agents.turn.execute import dispatch_jobs_node, materialize_dispatches_node
 from app.agents.turn.journal import append_turn_effect
 from app.agents.turn.state import SupervisorPassRecord, TurnState
@@ -36,58 +36,42 @@ def project_scope_gate_node(state: TurnState) -> dict[str, Any]:
     }
 
 
-def build_turn_context_node(state: TurnState) -> dict[str, Any]:
-    """Load briefing-backed routing context once per turn."""
-    store = get_store()
-    routing_context, _briefing = build_turn_context(
-        store=store,
-        project_id=state["project_id"],
-        thread_id=state["thread_id"],
-        ctx_json=dict(state.get("context_json") or {}),
-    )
-    return {**state, "routing_context": routing_context}
-
-
 def resolve_references_node(state: TurnState) -> dict[str, Any]:
-    """LangGraph node: utterance + pins → ``resolved_refs``, then enrich routing context.
+    """LangGraph node: utterance + pins → ``resolved_refs``, then enrich ``turn_context``.
 
-    Calls ``resolve_graph_references`` then ``apply_resolved_refs_to_context`` so the
-    Supervisor sees merged ``graph_candidates`` and ``resolved_refs`` in one pass.
+    Calls ``resolve_graph_references`` then ``merge_resolved_refs_in_place`` so the
+    Supervisor sees merged ``graph_candidates`` and ``resolved_refs`` on one object.
     """
     store = get_store()
-    routing_context = dict(state.get("routing_context") or {})
+    turn_context = state["turn_context"]
     resolved = resolve_graph_references(
         store=store,
         project_id=state["project_id"],
-        routing_context=routing_context,
+        routing_context=turn_context,
         utterance=state.get("text") or "",
         thread_id=state.get("thread_id") or "",
         turn_id=state.get("turn_id") or "",
     )
-    merged_context = apply_resolved_refs_to_context(
-        routing_context,
+    merge_resolved_refs_in_place(
+        turn_context,
         resolved,
         store=store,
         project_id=state["project_id"],
     )
-    return {
-        **state,
-        "resolved_refs": resolved,
-        "routing_context": merged_context,
-    }
+    return {**state, "turn_context": turn_context}
 
 
 def supervisor_route_node(state: TurnState) -> dict[str, Any]:
     """One Supervisor routing pass (sync LLM)."""
     store = get_store()
-    routing_context = dict(state.get("routing_context") or {})
+    turn_context = state["turn_context"]
     pass_index = int(state.get("supervisor_pass") or 0) + 1
     decision, effective, scope_blocked = resolve_turn_route(
         store=store,
         project_id=state["project_id"],
         thread_id=state["thread_id"],
         text=state["text"],
-        context_json=routing_context,
+        turn_context=turn_context,
     )
     record: SupervisorPassRecord = {
         "pass_index": pass_index,
@@ -115,6 +99,7 @@ def supervisor_route_node(state: TurnState) -> dict[str, Any]:
         "supervisor_decision": decision.model_dump(),
         "effective_text": effective,
         "scope_blocked": scope_blocked,
+        "turn_context": turn_context,
     }
 
 
@@ -132,7 +117,8 @@ def finalize_turn_node(state: TurnState) -> dict[str, Any]:
         updated["turn_outcome"] = "routed"
     thread_id = state.get("thread_id") or ""
     turn_id = state.get("turn_id") or ""
-    resolved = state.get("resolved_refs") or {}
+    turn_context = state.get("turn_context") or {}
+    resolved = turn_context.get("resolved_refs") or {}
     if thread_id and turn_id and resolved:
         flush_turn_ref_ledger(
             thread_id,
@@ -151,9 +137,7 @@ def build_turn_graph():
 
     # Project scope: introduction text present? (no research writes until scope is saved.)
     graph.add_node("project_scope_gate", project_scope_gate_node)
-    # One session briefing + routing_context blob per turn; kept separate from Supervisor so
-    # resolve/supervisor nodes can re-run without re-fetching briefing on multi-pass.
-    graph.add_node("build_turn_context", build_turn_context_node)
+    # ``turn_context`` is built in ``invoke_turn_graph`` only — not a graph node.
     # UI pins, ledger, utterance → resolved_refs before Supervisor plans workers.
     graph.add_node("resolve_references", resolve_references_node)
     # Single sync Supervisor call per visit; increments supervisor_pass and journals the pass.
@@ -165,10 +149,9 @@ def build_turn_graph():
     # Default turn_outcome, persist dock_turn_projection for checkpoint/debug, then END.
     graph.add_node("finalize_turn", finalize_turn_node)
 
-    # Linear preamble: scope → context → first resolution → first supervisor pass.
+    # Linear preamble: scope → resolve → supervisor → materialize (+ optional dispatch).
     graph.set_entry_point("project_scope_gate")
-    graph.add_edge("project_scope_gate", "build_turn_context")
-    graph.add_edge("build_turn_context", "resolve_references")
+    graph.add_edge("project_scope_gate", "resolve_references")
     graph.add_edge("resolve_references", "supervisor_route")
     graph.add_edge("supervisor_route", "materialize_dispatches")
     # materialize may set clarify (no executable work); skip enqueue and go straight to finalize
@@ -207,13 +190,30 @@ def invoke_turn_graph(
     thread_id: str,
     turn_id: str,
 ) -> TurnState:
-    """Run the full turn graph synchronously (plan + dispatch; no conversation LLM)."""
+    """Run the full turn graph synchronously (plan + dispatch; no conversation LLM).
+
+    HTTP passes raw ``text`` + ``context_json`` here once. We never store ``context_json`` on
+    ``TurnState`` — only the server-built ``turn_context`` packet that survives the graph:
+
+    1. Merge authoritative ``custom_fields`` into the utterance (STT may be wrong on ids/URLs).
+    2. ``build_turn_context`` assembles briefing-backed session snapshot, graph menu, hints.
+    3. LangGraph nodes mutate that same ``turn_context`` (resolve refs, Supervisor prep fields).
+    4. Workers/jobs receive ephemeral ``dispatch_snapshot`` copies, not a second state blob.
+    """
     ctx = dict(context_json or {})
     utterance = apply_custom_fields_to_text(text, ctx)
+    store = get_store()
+    turn_context, _briefing = build_turn_context(
+        store=store,
+        project_id=project_id,
+        thread_id=thread_id,
+        ctx_json=ctx,
+    )
+    # Briefing is rebuilt later in conversation_turn for speak; not stored on TurnState.
     initial: TurnState = {
         "text": utterance,
         "effective_text": utterance,
-        "context_json": ctx,
+        "turn_context": turn_context,
         "project_id": project_id,
         "thread_id": thread_id,
         "turn_id": turn_id,

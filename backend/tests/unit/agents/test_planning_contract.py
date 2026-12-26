@@ -1,5 +1,6 @@
 from app.agents.routing.planning_contract import enrich_planning_contract
-from app.agents.workers import build_supervisor_routing_context
+from app.agents.routing.supervisor_context import prepare_supervisor_fields
+from app.agents.turn.context import TurnContext
 from app.models import Project
 
 
@@ -27,9 +28,9 @@ def test_enrich_planning_contract_gist_link_example():
     assert tasks[1]["after_affinity_keys"] == ["gist"]
 
 
-def test_build_supervisor_routing_context_includes_staging_protocol():
+def test_prepare_supervisor_fields_includes_staging_protocol():
     project = Project(_id="p", name="n", introduction="Committed scope.")
-    ctx = {
+    turn: TurnContext = {
         "custom_fields": {
             "raw_text": "Excerpt about methods and results for staging.",
         },
@@ -38,8 +39,10 @@ def test_build_supervisor_routing_context_includes_staging_protocol():
             {"id": "root_abc", "node_kind": "ROOT", "title": "Paper A"},
         ],
     }
-    routing_context, _hints = build_supervisor_routing_context(ctx, project)
-    protocol = (routing_context.get("planning_contract") or {}).get("intradoc_staging_protocol")
+    turn_id = id(turn)
+    prepare_supervisor_fields(turn, project)
+    assert id(turn) == turn_id
+    protocol = (turn.get("planning_contract") or {}).get("intradoc_staging_protocol")
     assert protocol is not None
     assert protocol["worker"] == "intradoc"
     assert protocol["root_id"] == "root_abc"

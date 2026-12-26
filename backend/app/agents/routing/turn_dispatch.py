@@ -278,40 +278,39 @@ def resolve_turn_route(
     project_id: str,
     thread_id: str,
     text: str,
-    context_json: dict[str, Any],
+    turn_context: dict[str, Any],
 ) -> tuple[WorkerRoute, str, bool]:
     """Run Supervisor routing for one dock turn (sync; may invoke LLM/HTTP).
 
-    Expects ``text`` already merged with ``custom_fields`` (see ``invoke_turn_graph``).
-    Uses ``context_json`` graph candidates when set, calls ``route_intent``, normalizes
-    link routes, and applies P1 scope gating.
-
-    Args:
-        store: Project graph store.
-        project_id: Project identifier.
-        thread_id: Session thread (passed through context; used by callers).
-        text: Turn utterance after custom-field merge.
-        context_json: Full routing context for the Supervisor (must include
-            server-built ``graph_candidates``).
+    Called from ``supervisor_route_node`` with the same ``turn_context`` object that
+    reference resolve already mutated. ``text`` is post-``apply_custom_fields_to_text``.
 
     Returns:
-        Tuple of ``(WorkerRoute decision, effective_text, scope_blocked)``.
+        ``(WorkerRoute, effective_text, scope_blocked)`` for graph state / materializer.
     """
     from app.agents.routing.context_preprocessor import apply_project_scope_routing
     from app.agents.workers import route_intent
 
+    # Reserved for callers (graph passes session id); routing does not read thread state here yet.
+    _ = thread_id
+
     project = store.get_project(project_id)
+    # Utterance is already merged at ``invoke_turn_graph``; alias kept for link/P1 helpers.
     effective = text
-    routing_context = dict(context_json or {})
-    routing_context["scope_approval_pending"] = False
-    decision = route_intent(effective, routing_context, project)
+
+    # Custom-field overrides or one Supervisor call; ``prepare_supervisor_fields`` runs inside.
+    decision = route_intent(effective, turn_context, project)
+
+    # Bind link targets to store ids (menu + resolved_refs); may set source_error → clarify.
     if decision.worker == "link" and decision.intent == "link":
-        decision = normalize_link_decision(decision, routing_context, utterance=effective)
+        decision = normalize_link_decision(decision, turn_context, utterance=effective)
+
+    # P1: redirect write workers to project_scope when introduction unset (no utterance matching).
     decision, _worker, scope_blocked = apply_project_scope_routing(
         decision,
         introduction=project.introduction,
         effective_text=effective,
-        context_json=context_json,
+        context_json=turn_context,
     )
     return decision, effective, scope_blocked
 

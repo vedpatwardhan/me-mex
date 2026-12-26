@@ -52,7 +52,7 @@ flowchart TB
 | `execute.py` | Yes | Materialize + dispatch graph nodes |
 | `speak.py` | Yes | Post-graph conversation / clarify streaming |
 | `state.py` | Yes | LangGraph `TurnState` TypedDict |
-| `context.py` | Yes | `build_turn_context` for graph node |
+| `context.py` | Yes | `TurnContext`, `build_turn_context`, `merge_resolved_refs_in_place`, `dispatch_snapshot` |
 | `journal.py` | Yes | Abort, commit, revert ledger |
 | `revert.py` | Yes | Effect inverses for revert |
 | `conversation_utterance.py` | Yes | Conversation LLM prompts + stream |
@@ -65,6 +65,8 @@ flowchart TB
 | `turn_dispatch.py` | Yes | `resolve_turn_route`, link normalize, dispatch policy |
 | `dispatch_materializer.py` | Yes | Expand `dispatch_tasks` |
 | `supervisor_human_payload.py` | Yes | Supervisor user JSON payload |
+| `supervisor_context.py` | Yes | `prepare_supervisor_fields` (in-place on `turn_context`) |
+| `supervisor_invoke.py` | Yes | `invoke_supervisor_route` |
 | `supervisor_routing_budget.py` | Yes | Token floors, `plan_incomplete` |
 | `planning_contract.py` | Yes | Prompt-only planning examples |
 | `context_preprocessor.py` | Yes | Graph candidates, scope flags |

@@ -57,7 +57,7 @@ async def astream_post_graph_reply(
     briefing: dict[str, Any],
     project_scope: str,
     user_fields: dict[str, Any],
-    routing_context: dict[str, Any],
+    turn_context: dict[str, Any],
     thread_id: str,
     tokens: list[str],
 ) -> AsyncIterator[dict[str, Any]]:
@@ -145,7 +145,7 @@ async def astream_post_graph_reply(
     if (
         decision.reply
         and speak_plan.get("conversation_only")
-        and not plan_incomplete(decision, routing_context)
+        and not plan_incomplete(decision, turn_context)
     ):
         async for ev in _stream_text_chunks(str(decision.reply), tokens=tokens):
             yield ev

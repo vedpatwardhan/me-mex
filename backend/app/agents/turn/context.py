@@ -1,8 +1,8 @@
-"""Single builder for dock-turn routing context (graph load once per turn)."""
+"""Single builder for dock-turn context (one ``TurnContext`` packet per turn)."""
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, TypedDict
 
 from app.agents.routing.context_preprocessor import (
     crowded_hubs_for_supervisor,
@@ -15,8 +15,26 @@ from app.agents.session.session_plane import (
     build_session_briefing,
     merge_persisted_custom_fields,
 )
+from app.agents.turn.state import ResolvedRefs
 from app.config import settings
 from app.db import Store
+
+
+class TurnContext(TypedDict, total=False):
+    """Canonical dock-turn routing packet (only copy on ``TurnState.turn_context``)."""
+
+    custom_fields: dict[str, Any]
+    selected_node_ids: list[str]
+    graph_candidates: list[dict[str, str]]
+    session_state: dict[str, Any]
+    routing_hints: dict[str, Any]
+    reorg_hub_candidates: list[dict[str, Any]]
+    resolved_refs: ResolvedRefs
+    resolved_name_rows: list[dict[str, Any]]
+    project_scope_status: str
+    scope_approval_pending: bool
+    pinned_root_id: str
+    planning_contract: dict[str, Any]
 
 
 def build_turn_context(
@@ -25,21 +43,20 @@ def build_turn_context(
     project_id: str,
     thread_id: str,
     ctx_json: dict[str, Any],
-) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Assemble ``routing_context`` and session ``briefing`` for one dock turn.
+) -> tuple[TurnContext, dict[str, Any]]:
+    """Assemble ``turn_context`` and session ``briefing`` for one dock turn.
 
     Args:
         store: Graph store.
         project_id: Active project.
         thread_id: Session thread.
-        ctx_json: Raw dock ``context_json`` from the client.
+        ctx_json: Raw dock HTTP ``context_json`` (client seed only; not stored on graph state).
 
     Returns:
-        ``(routing_context, briefing)`` — Supervisor consumes ``routing_context``;
-        conversation turn rebuilds ``briefing`` later for speak (often with worker snippets).
+        ``(turn_context, briefing)`` — graph state holds ``turn_context``; speak rebuilds briefing.
     """
     # Session snapshot (jobs, scope phase, reorg approvals): full shape for Convo/dock;
-    # only a trimmed subset is copied into routing_context.session_state for Supervisor.
+    # only a trimmed subset is copied into turn_context.session_state for Supervisor.
     briefing = build_session_briefing(
         project_id=project_id,
         thread_id=thread_id,
@@ -50,11 +67,8 @@ def build_turn_context(
         ctx_json.get("custom_fields") if isinstance(ctx_json.get("custom_fields"), dict) else {},
     )
     selected = [str(x) for x in (ctx_json.get("selected_node_ids") or []) if x]
-    legacy_query = str((merged_fields or {}).get("query_node_id") or "").strip()
-    if legacy_query and legacy_query not in selected:
-        selected.append(legacy_query)
 
-    routing_context: dict[str, Any] = {
+    turn: TurnContext = {
         **ctx_json,
         "selected_node_ids": selected,
         "custom_fields": merged_fields,
@@ -83,45 +97,64 @@ def build_turn_context(
     # ToDo: To be removed as it will use graph traversal for nodes outside the resolved refs.
     graph_cap = (
         settings.GRAPH_CANDIDATES_CAP_FULL
-        if needs_full_graph_candidates(routing_context)
+        if needs_full_graph_candidates(turn)
         else settings.GRAPH_CANDIDATES_CAP
     )
-    routing_context["graph_candidates"] = list(
+    turn["graph_candidates"] = list(
         graph_candidates_for_supervisor(store, project_id, limit=graph_cap)
     )
-    return routing_context, briefing
+    return turn, briefing
 
 
-def apply_resolved_refs_to_context(
-    routing_context: dict[str, Any],
+def merge_resolved_refs_in_place(
+    turn: TurnContext,
     resolved_refs: dict[str, Any],
     *,
     store: Store,
     project_id: str,
-) -> dict[str, Any]:
-    """Merge ``resolved_refs`` into routing_context for Supervisor and workers.
+) -> None:
+    """Merge ``resolved_refs`` into ``turn_context`` for Supervisor and workers.
 
     Does not re-resolve names; only attaches ids from ``resolve_graph_references``
-    to ``selected_node_ids`` and ``graph_candidates``.
+    to ``selected_node_ids`` and ``graph_candidates`` on the canonical turn packet.
     """
-    ctx = dict(routing_context)
-    ctx["resolved_refs"] = resolved_refs
+    turn["resolved_refs"] = resolved_refs  # type: ignore[typeddict-item]
     node_ids = list(resolved_refs.get("node_ids") or [])
-    existing = list(ctx.get("selected_node_ids") or [])
+    existing = list(turn.get("selected_node_ids") or [])
     if node_ids or existing:
-        ctx["selected_node_ids"] = list(dict.fromkeys([*existing, *node_ids]))
+        turn["selected_node_ids"] = list(dict.fromkeys([*existing, *node_ids]))
     by_name = resolved_refs.get("by_name") or {}
     if by_name:
-        rows = list(ctx.get("resolved_name_rows") or [])
+        rows = list(turn.get("resolved_name_rows") or [])
         known = {r.get("name") for r in rows if isinstance(r, dict)}
         for name, nid in by_name.items():
             if name not in known:
                 rows.append({"name": name, "node_id": nid})
-        ctx["resolved_name_rows"] = rows
-    ctx["graph_candidates"] = graph_candidates_merged_with_node_ids(
+        turn["resolved_name_rows"] = rows
+    turn["graph_candidates"] = graph_candidates_merged_with_node_ids(
         store,
         project_id,
-        list(ctx.get("graph_candidates") or []),
+        list(turn.get("graph_candidates") or []),
         [str(nid) for nid in node_ids],
     )
-    return ctx
+
+
+def dispatch_snapshot(
+    turn: TurnContext,
+    *,
+    supervisor_decision: dict[str, Any] | None = None,
+    turn_id: str | None = None,
+    foreground_dispatch: bool | None = None,
+) -> dict[str, Any]:
+    """Ephemeral worker/job dispatch dict; not stored on ``TurnState``.
+
+    Job ledger may persist this snapshot for resume; it is not written back into graph state.
+    """
+    snap: dict[str, Any] = dict(turn)
+    if supervisor_decision is not None:
+        snap["supervisor_decision"] = supervisor_decision
+    if turn_id is not None:
+        snap["turn_id"] = turn_id
+    if foreground_dispatch is not None:
+        snap["foreground_dispatch"] = foreground_dispatch
+    return snap

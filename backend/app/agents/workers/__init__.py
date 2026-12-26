@@ -13,12 +13,8 @@ from langchain_text_splitters import RecursiveCharacterTextSplitter
 from app.agents.routing.dispatch_materializer import ordered_field_references
 from app.agents.routing.routing_payload import build_structure_session_context
 from app.agents.routing.source_reference import resolve_source_reference
-from app.agents.routing.supervisor_human_payload import supervisor_human_payload
-from app.agents.routing.supervisor_routing_budget import (
-    routing_binding_hints,
-    supervisor_completion_floor,
-    supervisor_max_tokens,
-)
+from app.agents.routing.supervisor_context import prepare_supervisor_fields
+from app.agents.routing.supervisor_invoke import invoke_supervisor_route
 from app.config import settings
 from app.db import Store, ToolContext
 from app.errors import NotFoundError
@@ -131,133 +127,6 @@ def reconcile_supervisor_source_fields(
     return decision
 
 
-def parse_supervisor_invoke_result(result: Any) -> WorkerRoute:
-    """Normalize Supervisor chain output into a ``WorkerRoute`` with cleared source errors.
-
-    Args:
-        result: Raw return value from ``get_chains().supervisor.invoke``.
-
-    Returns:
-        Valid ``WorkerRoute``, or a conversation fallback when parsing fails.
-    """
-    if isinstance(result, WorkerRoute):
-        return result.model_copy(update={"source_error": None})
-    return WorkerRoute(
-        worker="conversation",
-        intent="conversation",
-        dispatch=False,
-        source_error="supervisor_invoke_failed",
-        content="I couldn't interpret the routing plan for this turn. Please try again.",
-    )
-
-
-def supervisor_route_on_invoke_failure() -> WorkerRoute:
-    """Return a safe conversation-only route when the Supervisor LLM call raises."""
-    return WorkerRoute(
-        worker="conversation",
-        intent="conversation",
-        dispatch=False,
-        source_error="supervisor_invoke_failed",
-        content="Routing is temporarily unavailable. Please try again.",
-    )
-
-
-def build_supervisor_routing_context(
-    context: dict, project: Any
-) -> tuple[dict[str, Any], dict[str, Any]]:
-    """Merge scope flags, pinned root, planning_contract, and binding hints."""
-    fields = context.get("custom_fields") or {}
-    intro = (project.introduction or "").strip()
-    routing_context: dict[str, Any] = {
-        **context,
-        "project_scope_status": "committed" if intro else "unset",
-        "scope_approval_pending": bool(context.get("scope_approval_pending")),
-    }
-    candidates = {
-        str(row.get("id")): row for row in (context.get("graph_candidates") or []) if row.get("id")
-    }
-    resolved = context.get("resolved_refs") or {}
-    pin_ids = list(
-        dict.fromkeys(
-            [
-                *(context.get("selected_node_ids") or []),
-                *(resolved.get("node_ids") or []),
-            ]
-        )
-    )
-    for node_id in pin_ids:
-        if candidates.get(str(node_id), {}).get("node_kind") == "ROOT":
-            routing_context["pinned_root_id"] = str(node_id)
-            break
-    hints = routing_binding_hints(routing_context)
-    url_field_count = len(hints.get("url_field_rows") or [])
-    link_target_ids = [
-        str(row["id"]) for row in (hints.get("link_target_rows") or []) if row.get("id")
-    ]
-    planning_contract: dict[str, Any] = {
-        "url_field_count": url_field_count,
-        "multi_url_requires_dispatch_tasks": url_field_count >= 2,
-        "link_target_ids": link_target_ids,
-        "dispatch_tasks_chain_examples": [
-            "gist source_summary then link with target_ids for named hub",
-            "intradoc source_analysis then link to graph target",
-            "link then reorg on crowded_hub_rows target_id",
-        ],
-    }
-    if url_field_count >= 2:
-        planning_contract["required_dispatch_task_count"] = url_field_count
-        planning_contract["url_field_keys"] = [
-            str(row.get("field")) for row in (hints.get("url_field_rows") or []) if row.get("field")
-        ]
-    if url_field_count == 1 and link_target_ids:
-        planning_contract["prefer_dispatch_tasks_for_source_and_link"] = True
-    from app.agents.routing.planning_contract import enrich_planning_contract
-
-    planning_contract = enrich_planning_contract(
-        planning_contract=planning_contract,
-        hints=hints,
-        custom_fields=fields,
-        project_scope_status=routing_context["project_scope_status"],
-        routing_context=routing_context,
-    )
-    routing_context["planning_contract"] = planning_contract
-    planning_contract["supervisor_max_tokens"] = supervisor_max_tokens(routing_context)
-    return routing_context, hints
-
-
-def invoke_supervisor_route(
-    text: str,
-    routing_context: dict[str, Any],
-    *,
-    project: Any,
-    routing_binding: dict[str, Any],
-) -> WorkerRoute:
-    """Single Supervisor LLM call; no post-LLM plan synthesis."""
-    intro = (project.introduction or "").strip()
-    payload = json.dumps(
-        supervisor_human_payload(text, routing_context, routing_binding),
-        ensure_ascii=False,
-    )
-    try:
-        result = get_chains().supervisor.invoke(
-            {
-                "text": text,
-                "context": routing_context,
-                "project_scope": intro if intro else "(empty)",
-                "introduction": intro,
-                "payload": payload,
-                "supervisor_max_tokens": max(
-                    supervisor_max_tokens(routing_context),
-                    supervisor_completion_floor(),
-                ),
-            }
-        )
-    except Exception:  # noqa: BLE001 - routing failure must not swallow the conversation turn
-        _log.exception("Supervisor routing failed; falling back to conversation-only")
-        return supervisor_route_on_invoke_failure()
-    return parse_supervisor_invoke_result(result)
-
-
 def apply_protocol_overrides(
     decision: WorkerRoute,
     *,
@@ -294,37 +163,25 @@ def apply_protocol_overrides(
     return decision
 
 
-def route_intent(text: str, context: dict, project: Any) -> WorkerRoute:
+def route_intent(text: str, turn_context: dict, project: Any) -> WorkerRoute:
     """Choose worker/intent for one turn via custom-field overrides or Supervisor routing.
 
-    Flow:
-        1. Authoritative ``force_*`` / ``promote_todo_id`` custom fields skip the LLM.
-        2. Otherwise build routing context (scope, pinned root, planning_contract) and call
-           ``get_chains().supervisor`` once.
-        3. Apply protocol overrides, validate source requirements for gist/intradoc paths,
-           then reconcile source fields against supplied links and ``raw_text``.
-
     Args:
-        text: User message after any custom-field augmentation.
-        context: Turn context (custom_fields, routing_hints, graph_candidates, etc.).
+        text: User message after custom-field merge at graph entry.
+        turn_context: Canonical ``TurnState.turn_context`` (mutated in-place for Supervisor prep).
         project: Active project row (introduction / scope).
-
-    Returns:
-        Final ``WorkerRoute`` consumed by the graph worker node and dispatch layer.
     """
-    fields = context.get("custom_fields") or {}
+    fields = turn_context.get("custom_fields") or {}
     forced = _authoritative_custom_field_route(text, fields)
     if forced is not None:
         return forced
 
-    routing_context, hints = build_supervisor_routing_context(context, project)
-    decision = invoke_supervisor_route(
-        text, routing_context, project=project, routing_binding=hints
-    )
+    binding = prepare_supervisor_fields(turn_context, project)
+    decision = invoke_supervisor_route(text, turn_context, project=project, routing_binding=binding)
     decision = apply_protocol_overrides(decision, text=text, fields=fields)
     from app.agents.routing.planning_contract import apply_intradoc_staging_protocol
 
-    decision = apply_intradoc_staging_protocol(decision, routing_context)
+    decision = apply_intradoc_staging_protocol(decision, turn_context)
 
     has_raw_source = bool(str(fields.get("raw_text") or "").strip())
     needs_source = decision.intent in {"source_summary", "source_analysis"} or (

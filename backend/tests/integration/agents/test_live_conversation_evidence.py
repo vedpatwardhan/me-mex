@@ -186,7 +186,7 @@ def test_live_supervisor_resolves_recent_node_pronoun_for_link(store, project_sc
     )
     project = store.get_project(project_scoped.id)
 
-    routing_context = {
+    turn_context = {
         "custom_fields": {},
         "graph_candidates": graph_candidates_for_supervisor(store, project_scoped.id),
         "routing_hints": {
@@ -224,10 +224,10 @@ def test_live_supervisor_resolves_recent_node_pronoun_for_link(store, project_sc
     }
     decision = route_intent(
         "Connect it with the Genesis node.",
-        routing_context,
+        turn_context,
         project,
     )
-    decision = normalize_link_decision(decision, routing_context)
+    decision = normalize_link_decision(decision, turn_context)
 
     assert decision.worker == "link"
     assert decision.root_id == dawn_id

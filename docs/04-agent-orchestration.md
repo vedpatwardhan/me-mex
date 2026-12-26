@@ -98,7 +98,7 @@ Read this before [§12](#12-langgraph--langchain-runtime-interactive-agent).
 
 | File | Role |
 |------|------|
-| [`backend/app/agents/turn/graph.py`](../backend/app/agents/turn/graph.py) | Turn LangGraph (`invoke_turn_graph`): scope → context → Supervisor → materialize → dispatch |
+| [`backend/app/agents/turn/graph.py`](../backend/app/agents/turn/graph.py) | Turn LangGraph (`invoke_turn_graph` builds `turn_context`, then graph): scope → resolve → Supervisor → materialize → dispatch |
 | [`backend/app/agents/conversation_turn.py`](../backend/app/agents/conversation_turn.py) | `POST /api/conversation/turn/stream` SSE (graph first, then conversation tokens) |
 | [`backend/app/agents/approval_resume.py`](../backend/app/agents/approval_resume.py) | `POST /api/agent/resume` reorg approve handler |
 | [`backend/app/agents/workers.py`](../backend/app/agents/workers.py) | Worker bodies, `route_intent`, background job handlers |
@@ -126,8 +126,9 @@ Every turn (voice or REST):
 
 **Supervisor graph node** (entry; deterministic prep + routing LLM):
 
-- **`custom_fields` → utterance merge** happens once at **`invoke_turn_graph`** entry (`apply_custom_fields_to_text`); downstream Supervisor, resolve, and workers use that text.
-- **`route_intent`** calls the Supervisor chain ([§8](#8-supervisor-routing-intent--agent)) to pick the worker kind; P1 **scope_blocked** forces `conversation` until introduction is set (see §7).
+- **`custom_fields` → utterance merge** happens once at **`invoke_turn_graph`** entry (`apply_custom_fields_to_text`).
+- **`TurnState.turn_context`** is the single stored routing packet; reference resolve mutates it in place; **`prepare_supervisor_fields`** adds Supervisor-only keys on the same object; jobs get an ephemeral **`dispatch_snapshot`** only.
+- **`route_intent`** → **`invoke_supervisor_route`** ([§8](#8-supervisor-routing-intent--agent)); P1 **scope_blocked** until introduction is set (see §7).
 - Project introduction is injected into worker/supervisor prompts at invoke time—not inside this node.
 
 The module [`context_preprocessor.py`](../backend/app/agents/context_preprocessor.py) is shared with the voice path (`resolve_turn_route`). See [02-user-experience.md](./02-user-experience.md).
@@ -272,7 +273,7 @@ The **Supervisor LLM** is the sole **planner** for multi-action turns. It must e
 
 | Layer | Role |
 |-------|------|
-| [`workers.invoke_supervisor_route`](../backend/app/agents/workers.py) | One `supervisor.invoke` → `WorkerRoute` JSON |
+| [`supervisor_invoke.invoke_supervisor_route`](../backend/app/agents/routing/supervisor_invoke.py) | One `supervisor.invoke` → `WorkerRoute` JSON |
 | [`workers.apply_protocol_overrides`](../backend/app/agents/workers.py) | `force_*` / `promote_todo_id` custom-field protocol only |
 | [`dispatch_materializer.materialize_dispatches`](../backend/app/agents/dispatch_materializer.py) | Validate tasks, fan out routes (`chain_plan_incomplete`, missing link `target_ids` → clarify); **no** auto `defer` / `after_affinity_keys` wiring |
 | [`turn_dispatch.normalize_link_decision`](../backend/app/agents/turn_dispatch.py) | Validate link `root_id` / `target_ids` against `graph_candidates`; clarify on failure (no swap-root repair) |

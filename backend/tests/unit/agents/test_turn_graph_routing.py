@@ -21,8 +21,8 @@ def test_invoke_turn_graph_single_supervisor_pass(mock_route, store, project_sco
         turn_id="turn-test-1",
     )
     assert final["supervisor_pass"] == 1
-    assert final["routing_context"]["graph_candidates"] is not None
-    assert final["resolved_refs"] is not None
+    assert final["turn_context"]["graph_candidates"] is not None
+    assert final["turn_context"].get("resolved_refs") is not None
     assert mock_route.call_count == 1
 
 

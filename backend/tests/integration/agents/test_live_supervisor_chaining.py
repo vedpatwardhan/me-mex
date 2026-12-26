@@ -22,7 +22,7 @@ def _route(utterance: str, fields: dict, *, store, project_id: str) -> dict:
         project_id=project_id,
         thread_id="live-chain",
         text=utterance,
-        context_json={
+        turn_context={
             "custom_fields": fields,
             "graph_candidates": graph_candidates_for_supervisor(store, project_id, limit=80),
             "session_state": {

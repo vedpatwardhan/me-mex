@@ -51,8 +51,9 @@ def save_dock_turn_projection(thread_id: str, projection: dict[str, Any]) -> Non
 
 def write_dock_turn_projection(thread_id: str, *, state: dict[str, Any]) -> None:
     """Project LangGraph turn fields onto the session checkpoint (debug / UI)."""
+    turn_context = state.get("turn_context") or {}
     projection = {
-        "resolved_refs": state.get("resolved_refs"),
+        "resolved_refs": turn_context.get("resolved_refs"),
         "supervisor_pass": state.get("supervisor_pass"),
         "supervisor_history": state.get("supervisor_history"),
         "turn_outcome": state.get("turn_outcome"),

@@ -2,10 +2,10 @@
 
 Turn-graph slice (see ``resolve_references_node`` in ``turn/graph.py``):
 
-1. **build_turn_context** — briefing, ``routing_hints``, capped ``graph_candidates``, fields.
+1. **invoke_turn_graph** / ``build_turn_context`` — briefing, ``routing_hints``, capped ``graph_candidates``, fields.
 2. **resolve_graph_references** (this module) — turn utterance + pins + session ledger →
    ``resolved_refs`` (concrete node ids, symbols, unresolved names).
-3. **apply_resolved_refs_to_context** — merge ``resolved_refs`` back into ``routing_context``
+3. **merge_resolved_refs_in_place** — merge ``resolved_refs`` onto ``turn_context``
    (widen ``selected_node_ids``, backfill ``graph_candidates``) so Supervisor/link workers
    see resolved nodes without a second resolve pass.
 

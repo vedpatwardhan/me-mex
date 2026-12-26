@@ -17,6 +17,7 @@ from app.agents.routing.source_reference import resolve_source_reference
 from app.agents.routing.supervisor_routing_budget import plan_incomplete
 from app.agents.routing.turn_dispatch import needs_foreground_dispatch, normalize_link_decision
 from app.agents.session.session_plane import record_routing_source
+from app.agents.turn.context import dispatch_snapshot
 from app.agents.turn.conversation_utterance import UtteranceIntent
 from app.agents.turn.journal import append_turn_effect
 from app.agents.turn.state import TurnState
@@ -40,7 +41,7 @@ def materialize_dispatches_node(state: TurnState) -> dict[str, Any]:
     project_id = state["project_id"]
     thread_id = state["thread_id"]
     turn_id = state.get("turn_id") or ""
-    routing_context = dict(state.get("routing_context") or {})
+    turn_context = state["turn_context"]
     decision = WorkerRoute.model_validate(state.get("supervisor_decision") or {})
     effective_text = state.get("effective_text") or state["text"]
     scope_blocked = bool(state.get("scope_blocked"))
@@ -62,8 +63,8 @@ def materialize_dispatches_node(state: TurnState) -> dict[str, Any]:
         }
 
     dispatch = needs_foreground_dispatch(decision, scope_blocked=scope_blocked)
-    fields = routing_context.get("custom_fields") or {}
-    session_jobs = routing_context.get("session_state") or {}
+    fields = turn_context.get("custom_fields") or {}
+    session_jobs = turn_context.get("session_state") or {}
     expanded = materialize_dispatches(
         decision,
         effective_text=effective_text,
@@ -72,7 +73,7 @@ def materialize_dispatches_node(state: TurnState) -> dict[str, Any]:
         dispatch_allowed=dispatch,
         project_id=project_id,
         introduction=project.introduction or "",
-        routing_context=routing_context,
+        routing_context=turn_context,
     )
     if expanded.clarification:
         clar = expanded.clarification
@@ -92,7 +93,7 @@ def materialize_dispatches_node(state: TurnState) -> dict[str, Any]:
     dispatch_decisions: list[WorkerRoute] = []
     for sub in expanded.decisions:
         if sub.worker == "link" and sub.intent == "link":
-            sub = normalize_link_decision(sub, routing_context, utterance=effective_text)
+            sub = normalize_link_decision(sub, turn_context, utterance=effective_text)
             if sub.source_error == "link_resolution":
                 return {
                     **state,
@@ -117,7 +118,7 @@ def materialize_dispatches_node(state: TurnState) -> dict[str, Any]:
         result = job_control_worker(
             ctx,
             effective_text,
-            {**routing_context, "supervisor_decision": sub.model_dump()},
+            dispatch_snapshot(turn_context, supervisor_decision=sub.model_dump()),
         )
         job_control_results.append(result)
         if result.get("job_action"):
@@ -130,7 +131,7 @@ def materialize_dispatches_node(state: TurnState) -> dict[str, Any]:
         result = scratch_fn(
             ctx,
             effective_text,
-            {**routing_context, "supervisor_decision": sub.model_dump(), "turn_id": turn_id},
+            dispatch_snapshot(turn_context, supervisor_decision=sub.model_dump(), turn_id=turn_id),
         )
         scratch_results.append(result)
         if result.get("graph_write"):
@@ -174,10 +175,10 @@ def materialize_dispatches_node(state: TurnState) -> dict[str, Any]:
         if sub_dispatch and sub_kind in {"gist", "intradoc"}:
             selected_roots = [
                 node_id
-                for node_id in routing_context.get("selected_node_ids") or []
+                for node_id in turn_context.get("selected_node_ids") or []
                 if any(
                     node.get("id") == node_id and node.get("node_kind") == "ROOT"
-                    for node in routing_context.get("graph_candidates") or []
+                    for node in turn_context.get("graph_candidates") or []
                 )
             ]
             source = resolve_source_reference(
@@ -214,7 +215,7 @@ def materialize_dispatches_node(state: TurnState) -> dict[str, Any]:
             project_id=project_id,
             worker_kind=sub_kind,
             effective_text=effective_text,
-            context_json={**routing_context, "supervisor_decision": sub.model_dump()},
+            context_json=dispatch_snapshot(turn_context, supervisor_decision=sub.model_dump()),
             jobs=jobs_snapshot,
             pending_approvals=store.list_pending(project_id, thread_id),
             introduction=project.introduction or "",
@@ -278,7 +279,7 @@ def materialize_dispatches_node(state: TurnState) -> dict[str, Any]:
         and not job_control_results
         and not had_sync_scratch
         and conversation_only
-        and plan_incomplete(decision, routing_context)
+        and plan_incomplete(decision, turn_context)
     ):
         return {
             **state,
@@ -301,7 +302,7 @@ def materialize_dispatches_node(state: TurnState) -> dict[str, Any]:
         multi_count=multi_count,
         already_running=already_running,
         briefing_pending_approvals=int(
-            (routing_context.get("session_state") or {}).get("pending_approval_count") or 0
+            (turn_context.get("session_state") or {}).get("pending_approval_count") or 0
         ),
         conversation_only=conversation_only,
         had_executable=had_executable,
@@ -411,9 +412,9 @@ def dispatch_jobs_node(state: TurnState) -> dict[str, Any]:
     project_id = state["project_id"]
     thread_id = state["thread_id"]
     turn_id = state.get("turn_id") or ""
-    routing_context = dict(state.get("routing_context") or {})
+    turn_context = state["turn_context"]
     effective_text = state.get("effective_text") or state["text"]
-    fields = routing_context.get("custom_fields") or {}
+    fields = turn_context.get("custom_fields") or {}
     project = store.get_project(project_id)
     work_queue = list(state.get("work_queue") or [])
 
@@ -455,16 +456,16 @@ def dispatch_jobs_node(state: TurnState) -> dict[str, Any]:
             affinity = affinity_key_for_worker(
                 sub_kind,
                 project_id=project_id,
-                context_json={**routing_context, "supervisor_decision": sub_dump},
+                context_json=dispatch_snapshot(turn_context, supervisor_decision=sub_dump),
                 introduction=project.introduction or "",
             )
-            ctx_json_dispatch = {
-                **routing_context,
-                "foreground_dispatch": True,
-                "supervisor_decision": sub_dump,
-                "turn_id": turn_id,
-                "custom_fields": fields,
-            }
+            ctx_json_dispatch = dispatch_snapshot(
+                turn_context,
+                supervisor_decision=sub_dump,
+                turn_id=turn_id,
+                foreground_dispatch=True,
+            )
+            ctx_json_dispatch["custom_fields"] = fields
             created_by = "hold" if sub.defer and not blocked_by else "chain"
             try:
                 job = job_runtime.create_pending_job(
@@ -502,12 +503,12 @@ def dispatch_jobs_node(state: TurnState) -> dict[str, Any]:
                 reason=str(plan_raw.get("reason") or ""),
             )
             fn = worker_handler(sub_kind)
-            ctx_json_dispatch = {
-                **routing_context,
-                "foreground_dispatch": True,
-                "supervisor_decision": sub_dump,
-                "turn_id": turn_id,
-            }
+            ctx_json_dispatch = dispatch_snapshot(
+                turn_context,
+                supervisor_decision=sub_dump,
+                turn_id=turn_id,
+                foreground_dispatch=True,
+            )
             job = job_runtime.dispatch_background_worker(
                 thread_id=thread_id,
                 worker_kind=sub_kind,

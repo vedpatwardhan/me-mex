@@ -40,14 +40,12 @@ class TurnState(TypedDict, total=False):
 
     text: str
     effective_text: str
-    context_json: dict[str, Any]
+    turn_context: dict[str, Any]
     project_id: str
     thread_id: str
     turn_id: str
     scope_blocked: bool
     introduction_complete: bool
-    routing_context: dict[str, Any]
-    resolved_refs: ResolvedRefs
     supervisor_pass: int
     supervisor_history: list[SupervisorPassRecord]
     supervisor_decision: dict[str, Any]
