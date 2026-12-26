@@ -13,9 +13,7 @@ def format_scorer_document(node: dict[str, Any]) -> str:
     """Single text block for query or frontier candidate in a reranker pair."""
     kind = str(node.get("node_kind") or "").strip()
     title = str(node.get("title") or node.get("id") or "").strip()
-    body = str(
-        node.get("gist") or node.get("description") or node.get("body") or ""
-    ).strip()
+    body = str(node.get("description") or node.get("body") or "").strip()
     if len(body) > MAX_BODY_CHARS:
         body = body[: MAX_BODY_CHARS - 1] + "…"
     lines = [f"[{kind}] {title}" if kind else title]
@@ -29,14 +27,12 @@ def scorer_node_to_dict(
     id: str,
     title: str,
     node_kind: str,
-    gist: str = "",
     description: str = "",
 ) -> dict[str, Any]:
     return {
         "id": id,
         "title": title,
         "node_kind": node_kind,
-        "gist": gist,
         "description": description,
     }
 

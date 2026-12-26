@@ -7,11 +7,11 @@ def test_format_scorer_document_includes_kind_and_body():
             "id": "n1",
             "node_kind": "ROOT",
             "title": "Paper X",
-            "gist": "Short gist",
+            "description": "Short summary",
         }
     )
     assert "[ROOT] Paper X" in text
-    assert "Short gist" in text
+    assert "Short summary" in text
 
 
 def test_format_scorer_document_truncates_long_body():

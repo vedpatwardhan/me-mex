@@ -26,7 +26,6 @@ class ScorerNode:
     id: str
     title: str
     node_kind: str
-    gist: str = ""
     description: str = ""
 
 

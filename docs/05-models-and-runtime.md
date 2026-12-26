@@ -55,7 +55,7 @@ v2 **DecisionScorer**: same traversal shape, **no generative hop**. At each step
 
 **Retrieval seed:** default **Genesis** when no `query_node_id` / selection; override via context ([06 W11](./06-workflows.md#10-w11--retrieval)).
 
-**Pair text:** encode `title` + `description`/`gist` + `node_kind` for query and each frontier node.
+**Pair text:** encode `title` + `description` + `node_kind` for query and each frontier node (same field as graph `Node.description`; gist/intradoc *actions* write that field).
 
 Low max relevance → escalate: more neighbors, `open_passages`, or ask you.
 
@@ -92,7 +92,7 @@ Import tooling: [08-migration-and-reuse.md](./08-migration-and-reuse.md).
 ### 3.4 Inference (DecisionScorer)
 
 - **Input:**
-  - **`query_node`** — `{ id, title, node_kind, gist?, description?, … }`
+  - **`query_node`** — `{ id, title, node_kind, description?, … }`
   - **`frontier[]`** — **all** nodes to score this step
 - **Transport:** `POST {COLAB_INFERENCE_BASE_URL}/v1/decision/score` (same gateway host as chat; see [colab/TOPOLOGY.md](../colab/TOPOLOGY.md))
 - **Server:** Cross-encoder forward on **query × each frontier** → logits → **softmax** → `relevance_probs`

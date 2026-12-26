@@ -15,13 +15,11 @@ def build_decision_prompt(query: dict[str, Any], frontier: list[dict[str, Any]])
         "",
         f"QUERY: id={query.get('id')} kind={query.get('node_kind')} title={query.get('title')}",
     ]
-    if query.get("gist"):
-        lines.append(f"  gist: {str(query.get('gist'))[:400]}")
+    if query.get("description"):
+        lines.append(f"  description: {str(query.get('description'))[:400]}")
     lines.append("FRONTIER:")
     for n in frontier:
-        lines.append(
-            f"  - id={n.get('id')} kind={n.get('node_kind')} title={n.get('title')}"
-        )
+        lines.append(f"  - id={n.get('id')} kind={n.get('node_kind')} title={n.get('title')}")
     return "\n".join(lines)
 
 

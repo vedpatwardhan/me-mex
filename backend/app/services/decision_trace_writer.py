@@ -54,6 +54,7 @@ def frontier_from_scorer_nodes(nodes: list[Any]) -> list[dict[str, Any]]:
                 "id": d.get("id", ""),
                 "title": d.get("title", ""),
                 "node_kind": d.get("node_kind", ""),
+                "description": d.get("description", ""),
             }
         )
     return out
@@ -70,4 +71,5 @@ def query_node_dict(node: Any) -> dict[str, Any]:
         "id": d.get("id", ""),
         "title": d.get("title", ""),
         "node_kind": d.get("node_kind", ""),
+        "description": d.get("description", ""),
     }

@@ -11,7 +11,7 @@ from typing import Any
 _BACKEND = Path(__file__).resolve().parent.parent / "backend"
 if _BACKEND.is_dir():
     sys.path.insert(0, str(_BACKEND))
-    from app.bootstrap.decision_prompt import (  # noqa: E402
+    from app.bootstrap.decision_prompt import (
         build_decision_prompt,
         format_assistant_relevance,
         normalize_relevance_labels,
@@ -19,9 +19,7 @@ if _BACKEND.is_dir():
     )
 else:
     # Fallback when only colab/ was uploaded
-    def build_decision_prompt(
-        query: dict[str, Any], frontier: list[dict[str, Any]]
-    ) -> str:
+    def build_decision_prompt(query: dict[str, Any], frontier: list[dict[str, Any]]) -> str:
         lines = [
             "Score relevance of each frontier node to the query node.",
             'Return JSON only: {"relevance_probs": {"<frontier_id>": <0-1 float>, ...}}',
@@ -29,13 +27,11 @@ else:
             "",
             f"QUERY: id={query.get('id')} kind={query.get('node_kind')} title={query.get('title')}",
         ]
-        if query.get("gist"):
-            lines.append(f"  gist: {str(query.get('gist'))[:400]}")
+        if query.get("description"):
+            lines.append(f"  description: {str(query.get('description'))[:400]}")
         lines.append("FRONTIER:")
         for n in frontier:
-            lines.append(
-                f"  - id={n.get('id')} kind={n.get('node_kind')} title={n.get('title')}"
-            )
+            lines.append(f"  - id={n.get('id')} kind={n.get('node_kind')} title={n.get('title')}")
         return "\n".join(lines)
 
     def parse_relevance_probs(text: str, frontier_ids: set[str]) -> dict[str, float]:

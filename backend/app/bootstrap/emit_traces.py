@@ -1,7 +1,7 @@
 """Emit decision-trace JSONL from notes alignment.
 
 Primary training shape (placement / class):
-  - query = paper (ROOT + gist from deeper_read)
+  - query = paper ROOT (description from deeper_read)
   - frontier = flat insight subsections (category labels in overall_insights)
   - label = 1.0 on subsection(s) where that paper appears in parentheses
 """
@@ -13,20 +13,18 @@ from typing import Any
 from app.bootstrap.alignment import InsightRecord, RootRecord, SectionRecord
 
 
-def _node(node_id: str, title: str, kind: str, gist: str = "") -> dict[str, Any]:
+def _node(node_id: str, title: str, kind: str, description: str = "") -> dict[str, Any]:
     out: dict[str, Any] = {
         "id": node_id,
         "title": title,
         "node_kind": kind,
     }
-    if gist:
-        out["gist"] = gist[:500]
+    if description:
+        out["description"] = description[:500]
     return out
 
 
-def _normalize_labels(
-    frontier: list[dict], labels: dict[str, float]
-) -> dict[str, float]:
+def _normalize_labels(frontier: list[dict], labels: dict[str, float]) -> dict[str, float]:
     ids = {n["id"] for n in frontier}
     filt = {k: float(v) for k, v in labels.items() if k in ids}
     for nid in ids:
@@ -76,7 +74,7 @@ def emit_bootstrap_rows(
         root_to_categories.setdefault(link["root_id"], set()).add(ins.section_id)
 
     rows: list[dict[str, Any]] = []
-    frontier = categories if max_frontier is None else categories
+    frontier = categories if max_frontier is None else categories[:max_frontier]
 
     for root_id, positive_cat_ids in sorted(root_to_categories.items()):
         root = root_by_id.get(root_id)

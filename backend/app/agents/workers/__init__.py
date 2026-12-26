@@ -81,7 +81,6 @@ def _scorer_node(store: Store, node_id: str) -> ScorerNode:
         id=node.id,
         title=node.title,
         node_kind=node.node_kind.value,
-        gist=node.description or "",
         description=node.description or "",
     )
 
@@ -1115,7 +1114,6 @@ def reorg_recommend_worker(ctx: ToolContext, context: dict | None = None) -> dic
         id=hub.id,
         title=hub.title,
         node_kind=hub.node_kind.value,
-        gist=hub.description or "",
         description=hub.description or "",
     )
     front = [
@@ -1123,7 +1121,6 @@ def reorg_recommend_worker(ctx: ToolContext, context: dict | None = None) -> dic
             id=nid,
             title=by_id[nid].title,
             node_kind=by_id[nid].node_kind.value,
-            gist=by_id[nid].description or "",
             description=by_id[nid].description or "",
         )
         for nid in neighbor_ids

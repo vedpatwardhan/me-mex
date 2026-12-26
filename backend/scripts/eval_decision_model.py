@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Evaluate DecisionScorer against val JSONL — mock by default, --live for Colab gateway reranker."""
 
 from __future__ import annotations
@@ -30,6 +29,11 @@ def ranking_hit(probs: dict[str, float], labels: dict[str, float]) -> float:
 
 def coverage_ok(probs: dict[str, float], frontier_ids: set[str]) -> bool:
     return set(probs.keys()) == frontier_ids
+
+
+def _node_description(node: dict) -> str:
+    """Graph/scorer body text; legacy eval rows may still use ``gist``."""
+    return str(node.get("description") or node.get("gist") or "")
 
 
 def main() -> None:
@@ -91,7 +95,7 @@ def main() -> None:
                 id=f["id"],
                 title=f["title"],
                 node_kind=f["node_kind"],
-                gist=f.get("gist", ""),
+                description=_node_description(f),
             )
             for f in row["frontier"]
         ]
@@ -99,7 +103,7 @@ def main() -> None:
             id=q["id"],
             title=q["title"],
             node_kind=q["node_kind"],
-            gist=q.get("gist", ""),
+            description=_node_description(q),
         )
         probs = scorer.score(query, frontier)
         frontier_ids = {f.id for f in frontier}

@@ -132,10 +132,11 @@ def test_emit_traces_minimal(tmp_path: Path):
 
 
 def test_decision_prompt_roundtrip():
-    q = {"id": "q", "title": "Q", "node_kind": "ROOT", "gist": "g"}
+    q = {"id": "q", "title": "Q", "node_kind": "ROOT", "description": "g"}
     f = [{"id": "a", "title": "A", "node_kind": "CONCEPT_M"}]
     text = build_decision_prompt(q, f)
     assert "QUERY: id=q" in text
+    assert "description: g" in text
     assert "id=a" in text
     assert normalize_relevance_labels({"a": 1.0}) == {"a": 1.0}
 

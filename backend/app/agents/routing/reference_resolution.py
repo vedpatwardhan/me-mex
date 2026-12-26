@@ -281,7 +281,6 @@ def rerank_bind_name(
         id="__ref_query__",
         title=name,
         node_kind="GENE",
-        gist=name,
         description=name,
     )
     scorer = get_decision_scorer()
@@ -302,6 +301,7 @@ def rerank_bind_name(
             return None
         if name.lower() in (store.get_node(best_id).title or "").lower():
             return best_id
+        # we'd stop exploration if there's node scoring > 0.35
         return best_id if best_score >= max(min_score, 0.35) else None
 
     while frontier:
