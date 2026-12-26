@@ -163,7 +163,13 @@ def apply_protocol_overrides(
     return decision
 
 
-def route_intent(text: str, turn_context: dict, project: Any) -> WorkerRoute:
+def route_intent(
+    text: str,
+    turn_context: dict,
+    project: Any,
+    *,
+    store: Any | None = None,
+) -> WorkerRoute:
     """Choose worker/intent for one turn via custom-field overrides or Supervisor routing.
 
     Args:
@@ -176,7 +182,7 @@ def route_intent(text: str, turn_context: dict, project: Any) -> WorkerRoute:
     if forced is not None:
         return forced
 
-    binding = prepare_supervisor_fields(turn_context, project)
+    binding = prepare_supervisor_fields(turn_context, project, store=store)
     decision = invoke_supervisor_route(text, turn_context, project=project, routing_binding=binding)
     decision = apply_protocol_overrides(decision, text=text, fields=fields)
     from app.agents.routing.planning_contract import apply_intradoc_staging_protocol
@@ -785,7 +791,7 @@ def link_place_worker(ctx: ToolContext, context: dict) -> dict:
     Args:
         ctx: Tool execution context.
         context: Turn context with ``supervisor_decision``, ``custom_fields``, and optional
-            ``graph_candidates``.
+            ``resolved_refs`` / referenced nodes.
 
     Returns:
         Worker output with edges list on successful link placement.

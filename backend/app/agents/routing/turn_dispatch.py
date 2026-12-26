@@ -6,6 +6,10 @@ import asyncio
 from typing import Any
 
 from app.agents.jobs.job_chain_resolve import link_route_awaits_predecessor_root
+from app.agents.routing.referenced_nodes import (
+    link_validation_candidate_map,
+    referenced_node_ids,
+)
 from app.llm.schemas import WorkerRoute
 
 
@@ -27,7 +31,7 @@ def needs_foreground_dispatch(
 
 
 def _valid_root_id(candidates: dict[str, dict[str, Any]], node_id: str | None) -> str | None:
-    """Return ``node_id`` when it refers to a ROOT in ``graph_candidates``.
+    """Return ``node_id`` when it refers to a ROOT in referenced candidate rows.
 
     Args:
         candidates: Map of node id to supervisor graph candidate rows.
@@ -203,16 +207,20 @@ def normalize_link_decision(
     context: dict[str, Any],
     *,
     utterance: str | None = None,
+    store=None,
+    project_id: str = "",
 ) -> WorkerRoute:
-    """Validate Supervisor link root/target ids against ``graph_candidates``.
+    """Validate Supervisor link root/target ids against referenced nodes only.
 
     On missing ROOT, either preserve chain-deferred link plans or downgrade to a
     conversation clarification route with ``source_error=link_resolution``.
 
     Args:
         decision: Incoming link ``WorkerRoute``.
-        context: Routing context with ``graph_candidates``, fields, and selection.
+        context: Routing context with ``resolved_refs``, fields, and selection.
         utterance: Effective user text (reserved for future disambiguation).
+        store: Graph store for referenced row lookup (dock / job chain).
+        project_id: Active project when ``store`` is set.
 
     Returns:
         Updated ``WorkerRoute``, or a conversation clarification replacement.
@@ -220,11 +228,12 @@ def normalize_link_decision(
     if decision.worker != "link" or decision.intent != "link":
         return decision
 
-    candidates = {
-        str(node.get("id")): node
-        for node in (context.get("graph_candidates") or [])
-        if node.get("id")
-    }
+    candidates = link_validation_candidate_map(
+        context,
+        store=store,
+        project_id=project_id,
+    )
+    allowed_ids = set(referenced_node_ids(context))
     fields = context.get("custom_fields") or {}
     hints = context.get("routing_hints") or {}
     current_source = hints.get("current_source") or {}
@@ -245,6 +254,10 @@ def normalize_link_decision(
         root_id=root_id or "",
         selected_ids=selected_ids,
     )
+    if allowed_ids:
+        if root_id and root_id not in allowed_ids:
+            root_id = None
+        target_ids = [tid for tid in target_ids if tid in allowed_ids]
 
     if root_id:
         return decision.model_copy(update={"root_id": root_id, "target_ids": target_ids})
@@ -299,11 +312,17 @@ def resolve_turn_route(
     effective = text
 
     # Custom-field overrides or one Supervisor call; ``prepare_supervisor_fields`` runs inside.
-    decision = route_intent(effective, turn_context, project)
+    decision = route_intent(effective, turn_context, project, store=store)
 
     # Bind link targets to store ids (menu + resolved_refs); may set source_error → clarify.
     if decision.worker == "link" and decision.intent == "link":
-        decision = normalize_link_decision(decision, turn_context, utterance=effective)
+        decision = normalize_link_decision(
+            decision,
+            turn_context,
+            utterance=effective,
+            store=store,
+            project_id=project_id,
+        )
 
     # P1: redirect write workers to project_scope when introduction unset (no utterance matching).
     decision, _worker, scope_blocked = apply_project_scope_routing(

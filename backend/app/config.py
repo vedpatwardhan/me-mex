@@ -144,11 +144,6 @@ class Settings:
         "ROUTING_MEMORY_SUMMARY_MAX_CHARS", 1200, minimum=256
     )
     MAX_SUPERVISOR_PASSES: int = _env_int("MAX_SUPERVISOR_PASSES", 2, minimum=1)
-    GRAPH_CANDIDATES_CAP: int = _env_int("GRAPH_CANDIDATES_CAP", 15, minimum=1)
-    GRAPH_CANDIDATES_CAP_FULL: int = _env_int("GRAPH_CANDIDATES_CAP_FULL", 80, minimum=1)
-    SUPERVISOR_GRAPH_CANDIDATES_PAYLOAD: int = _env_int(
-        "SUPERVISOR_GRAPH_CANDIDATES_PAYLOAD", 12, minimum=1
-    )
     RESOLUTION_MENU_CAP: int = _env_int("RESOLUTION_MENU_CAP", 32, minimum=4)
     # Reference bind (−1 mentions): scorer BFS from seeds — O(depth × frontier) HTTP hops, not LLM
     RESOLUTION_BIND_MAX_DEPTH: int = _env_int("RESOLUTION_BIND_MAX_DEPTH", 5, minimum=0)

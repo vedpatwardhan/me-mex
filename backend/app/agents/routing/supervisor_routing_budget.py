@@ -5,17 +5,30 @@ from __future__ import annotations
 from typing import Any
 
 from app.agents.routing.dispatch_materializer import ordered_field_references
+from app.agents.routing.referenced_nodes import (
+    link_target_rows_from_referenced,
+    referenced_node_ids,
+    referenced_node_row_map,
+)
 from app.config import settings
+from app.db import Store
 from app.llm.schemas import WorkerRoute
 
 _SOURCE_WORKERS = frozenset({"gist", "intradoc", "link", "reorg", "retrieval"})
 
 
-def routing_binding_hints(context: dict[str, Any] | None) -> dict[str, Any]:
+def routing_binding_hints(
+    context: dict[str, Any] | None,
+    *,
+    store: Store | None = None,
+    project_id: str = "",
+) -> dict[str, Any]:
     """Derive structured hints that bind Supervisor JSON to session and graph facts.
 
     Args:
         context: Full routing context with fields, session, memory, and graph.
+        store: Graph store for referenced-node rows (Supervisor dock path).
+        project_id: Active project when ``store`` is set.
 
     Returns:
         Dict of URL fields, jobs, pending chains, link targets, and preferred ROOT.
@@ -42,23 +55,10 @@ def routing_binding_hints(context: dict[str, Any] | None) -> dict[str, Any]:
     crowded = (context or {}).get("reorg_hub_candidates") or []
     resolved = (context or {}).get("resolved_refs") or {}
     resolved_ids = {str(nid) for nid in (resolved.get("node_ids") or [])}
-    link_target_rows: list[dict[str, str]] = []
-    _link_kinds = frozenset({"CONCEPT_M", "INSIGHT", "HUB", "ROOT"})
-    for node in (context or {}).get("graph_candidates") or []:
-        if not node.get("id"):
-            continue
-        kind = str(node.get("node_kind") or "")
-        nid = str(node["id"])
-        if kind not in _link_kinds and nid not in resolved_ids:
-            continue
-        if kind in {"CONCEPT_M", "INSIGHT", "HUB"} or nid in resolved_ids:
-            link_target_rows.append(
-                {
-                    "id": nid,
-                    "title": str(node.get("title") or "")[:180],
-                    "node_kind": kind,
-                }
-            )
+    row_map: dict[str, dict[str, Any]] = {}
+    if store is not None and project_id:
+        row_map = referenced_node_row_map(store, project_id, context or {})
+    link_target_rows = link_target_rows_from_referenced(row_map, resolved_node_ids=resolved_ids)
     pending_rows: list[dict[str, Any]] = []
     for job in session.get("pending_jobs") or []:
         job_id = job.get("job_id")
@@ -82,13 +82,10 @@ def routing_binding_hints(context: dict[str, Any] | None) -> dict[str, Any]:
         if len(job_ids) == 1:
             singular_active_jobs.append({"worker": worker, "job_id": job_ids[0]})
     preferred_link_root_id: str | None = None
-    graph_by_id = {
-        str(n.get("id")): n for n in (context or {}).get("graph_candidates") or [] if n.get("id")
-    }
     resolved_roots = [
         str(nid)
         for nid in (resolved.get("node_ids") or [])
-        if str((graph_by_id.get(str(nid)) or {}).get("node_kind") or "") == "ROOT"
+        if str((row_map.get(str(nid)) or {}).get("node_kind") or "") == "ROOT"
     ]
     if len(resolved_roots) == 1:
         preferred_link_root_id = resolved_roots[0]
@@ -208,13 +205,13 @@ def supervisor_max_tokens(context: dict[str, Any] | None) -> int:
     job_count = _active_job_count(context)
     session = (context or {}).get("session_state") or {}
     pending_count = len(session.get("pending_jobs") or [])
-    graph_targets = len((context or {}).get("graph_candidates") or [])
+    referenced_count = len(referenced_node_ids(context or {}))
     scale = max(
         url_count,
         job_count,
         pending_count,
         len((context or {}).get("custom_fields") or {}),
-        graph_targets,
+        referenced_count,
         2,
     )
     cap = supervisor_completion_cap()

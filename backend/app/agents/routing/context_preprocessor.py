@@ -8,8 +8,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.config import settings
-from app.errors import NotFoundError
 from app.llm.schemas import WorkerRoute
 
 
@@ -39,54 +37,6 @@ def graph_candidate_row(node) -> dict[str, str]:
         "title": node.title[:180],
         "node_kind": node.node_kind.value,
     }
-
-
-def graph_candidates_for_supervisor(
-    store,
-    project_id: str,
-    limit: int | None = None,
-) -> list[dict[str, str]]:
-    """Compact, project-local node identifiers for structured link-target resolution."""
-    if limit is None:
-        limit = settings.GRAPH_CANDIDATES_CAP_FULL
-    project = store.get_project(project_id)
-    candidates = [
-        node
-        for node in store.list_nodes(project_id)
-        if node.node_kind.value in {"ROOT", "INSIGHT", "CONCEPT_M"}
-    ]
-    candidates.sort(
-        key=lambda node: (
-            node.id != project.genesis_node_id,
-            node.node_kind.value != "ROOT",
-            node.title.casefold(),
-        )
-    )
-    return [graph_candidate_row(node) for node in candidates[:limit]]
-
-
-def graph_candidates_merged_with_node_ids(
-    store,
-    project_id: str,
-    candidates: list[dict[str, str]],
-    node_ids: list[str],
-) -> list[dict[str, str]]:
-    """Append menu rows for resolved ids missing from a capped candidate slice."""
-    existing = {str(row.get("id")) for row in candidates if row.get("id")}
-    out = list(candidates)
-    for raw_id in node_ids:
-        nid = str(raw_id or "").strip()
-        if not nid or nid in existing:
-            continue
-        try:
-            node = store.get_node(nid)
-        except NotFoundError:
-            continue
-        if node.project_id != project_id:
-            continue
-        out.append(graph_candidate_row(node))
-        existing.add(node.id)
-    return out
 
 
 def crowded_hubs_for_supervisor(

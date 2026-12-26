@@ -12,7 +12,7 @@ def test_dispatch_root_id_from_decision():
 def test_dispatch_root_id_single_selected_root():
     ctx = {
         "selected_node_ids": ["root_a", "hub_b"],
-        "graph_candidates": [
+        "referenced_nodes": [
             {"id": "root_a", "node_kind": "ROOT"},
             {"id": "hub_b", "node_kind": "CONCEPT_M"},
         ],
@@ -25,3 +25,4 @@ def test_apply_dispatch_root_updates_selection():
     assert merged["supervisor_decision"]["root_id"] == "root_9"
     assert merged["selected_node_ids"] == ["root_9"]
     assert merged["resolved_refs"]["node_ids"] == ["root_9"]
+    assert merged["pinned_root_id"] == "root_9"

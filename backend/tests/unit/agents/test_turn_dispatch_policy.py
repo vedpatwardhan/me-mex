@@ -42,11 +42,14 @@ def test_link_normalization_keeps_supervisor_root_and_removes_reversed_root_targ
         target_ids=["genesis"],
     )
     context = {
-        "graph_candidates": [
+        "referenced_nodes": [
             {"id": "older-root", "title": "Older paper", "node_kind": "ROOT"},
             {"id": "current-root", "title": "Current paper", "node_kind": "ROOT"},
             {"id": "genesis", "title": "Genesis", "node_kind": "CONCEPT_M"},
         ],
+        "resolved_refs": {
+            "node_ids": ["older-root", "current-root", "genesis"],
+        },
         "routing_hints": {
             "current_source": {"worker": "gist", "root_id": "current-root"},
         },
@@ -69,11 +72,12 @@ def test_link_normalization_clarifies_when_multiple_roots_have_no_current_source
         target_id="genesis",
     )
     context = {
-        "graph_candidates": [
+        "referenced_nodes": [
             {"id": "root-a", "title": "Paper A", "node_kind": "ROOT"},
             {"id": "root-b", "title": "Paper B", "node_kind": "ROOT"},
             {"id": "genesis", "title": "Genesis", "node_kind": "CONCEPT_M"},
         ],
+        "resolved_refs": {"node_ids": ["root-a", "root-b", "genesis"]},
         "routing_hints": {},
     }
 
@@ -95,10 +99,10 @@ def test_link_does_not_fall_back_to_an_older_root_for_unrooted_current_source():
         target_id="genesis",
     )
     context = {
-        "graph_candidates": [
-            {"id": "older-root", "title": "Older paper", "node_kind": "ROOT"},
+        "referenced_nodes": [
             {"id": "genesis", "title": "Genesis", "node_kind": "CONCEPT_M"},
         ],
+        "resolved_refs": {"node_ids": ["genesis"]},
         "routing_hints": {
             "focus_root": {"id": "older-root", "title": "Older paper", "node_kind": "ROOT"},
             "current_source": {
@@ -115,8 +119,7 @@ def test_link_does_not_fall_back_to_an_older_root_for_unrooted_current_source():
     assert resolved.worker == "conversation"
     assert resolved.dispatch is False
     assert resolved.source_error == "link_resolution"
-    assert "Available ROOTs" in (resolved.content or "")
-    assert "Older paper" in (resolved.content or "")
+    assert "Older paper" not in (resolved.content or "")
     assert "does not have a ROOT" in (resolved.content or "")
 
 
@@ -135,9 +138,10 @@ def test_link_defers_root_resolution_when_blocked_after_running_gist():
         after_job_ids=[gist_job_id],
     )
     context = {
-        "graph_candidates": [
+        "referenced_nodes": [
             {"id": "genesis_global", "title": "Genesis", "node_kind": "CONCEPT_M"},
         ],
+        "resolved_refs": {"node_ids": ["genesis_global"]},
         "routing_hints": {
             "current_source": {
                 "worker": "gist",
@@ -169,7 +173,7 @@ def test_link_explicit_dawn_while_other_gist_unrooted_current_source():
         target_ids=["genesis_global"],
     )
     context = {
-        "graph_candidates": [
+        "referenced_nodes": [
             {"id": "genesis_global", "title": "Genesis", "node_kind": "CONCEPT_M"},
             {
                 "id": "root_dawn",
@@ -177,6 +181,7 @@ def test_link_explicit_dawn_while_other_gist_unrooted_current_source():
                 "node_kind": "ROOT",
             },
         ],
+        "resolved_refs": {"node_ids": ["genesis_global", "root_dawn"]},
         "routing_hints": {
             "focus_root": {
                 "id": "root_dawn",
@@ -209,7 +214,7 @@ def test_link_utterance_title_match_single_root():
         target_id="genesis_global",
     )
     context = {
-        "graph_candidates": [
+        "referenced_nodes": [
             {"id": "genesis_global", "title": "Genesis", "node_kind": "CONCEPT_M"},
             {
                 "id": "root_dawn",
@@ -222,6 +227,9 @@ def test_link_utterance_title_match_single_root():
                 "node_kind": "ROOT",
             },
         ],
+        "resolved_refs": {
+            "node_ids": ["genesis_global", "root_dawn", "root_lev"],
+        },
         "routing_hints": {
             "current_source": {
                 "worker": "gist",

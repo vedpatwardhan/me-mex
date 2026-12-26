@@ -1,7 +1,6 @@
 """Live Supervisor output before materializer (no structural plan synthesis)."""
 
 import pytest
-from app.agents.routing.context_preprocessor import graph_candidates_for_supervisor
 from app.agents.routing.supervisor_routing_budget import plan_incomplete
 from app.agents.routing.turn_dispatch import resolve_turn_route
 from app.config import settings
@@ -28,10 +27,9 @@ def _supervisor_decision(
     routing_hints: dict | None = None,
 ) -> dict:
     _skip_unless_live()
-    graph_candidates = graph_candidates_for_supervisor(store, project_id, limit=80)
     context = {
         "custom_fields": fields,
-        "graph_candidates": graph_candidates,
+        "resolved_refs": {"node_ids": [], "symbols": {}},
         "session_state": session_state
         or {
             "active_jobs": [],

@@ -8,7 +8,7 @@ def test_build_turn_context_merges_fields(store, project):
         thread_id="thread-ctx-1",
         ctx_json={"custom_fields": {"paper": "https://example.com/a.pdf"}},
     )
-    assert "graph_candidates" in ctx
+    assert "graph_candidates" not in ctx
     assert ctx["custom_fields"].get("paper") == "https://example.com/a.pdf"
     assert "session_state" in ctx
     assert briefing is not None
@@ -22,7 +22,7 @@ def test_apply_resolved_refs_merges_selected(store, project):
     assert base["resolved_name_rows"][0]["node_id"] == "b"
 
 
-def test_apply_resolved_refs_backfills_graph_candidates(store, project):
+def test_apply_resolved_refs_does_not_add_graph_candidates(store, project):
     from app.models import Node, NodeKind, new_id
 
     root = Node(
@@ -33,17 +33,12 @@ def test_apply_resolved_refs_backfills_graph_candidates(store, project):
         project_id=project.id,
     )
     store.upsert_node(root)
-    base = {
-        "graph_candidates": [
-            {"id": project.genesis_node_id, "title": "Genesis", "node_kind": "CONCEPT_M"}
-        ]
-    }
+    base: dict = {"selected_node_ids": []}
     refs = {
         "node_ids": [root.id],
         "by_name": {},
         "ui_selected": [],
-        "routing_hints": {},
     }
     merge_resolved_refs_in_place(base, refs, store=store, project_id=project.id)
-    ids = [row["id"] for row in base["graph_candidates"]]
-    assert root.id in ids
+    assert "graph_candidates" not in base
+    assert root.id in base["selected_node_ids"]

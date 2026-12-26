@@ -276,7 +276,7 @@ The **Supervisor LLM** is the sole **planner** for multi-action turns. It must e
 | [`supervisor_invoke.invoke_supervisor_route`](../backend/app/agents/routing/supervisor_invoke.py) | One `supervisor.invoke` → `WorkerRoute` JSON |
 | [`workers.apply_protocol_overrides`](../backend/app/agents/workers.py) | `force_*` / `promote_todo_id` custom-field protocol only |
 | [`dispatch_materializer.materialize_dispatches`](../backend/app/agents/dispatch_materializer.py) | Validate tasks, fan out routes (`chain_plan_incomplete`, missing link `target_ids` → clarify); **no** auto `defer` / `after_affinity_keys` wiring |
-| [`turn_dispatch.normalize_link_decision`](../backend/app/agents/turn_dispatch.py) | Validate link `root_id` / `target_ids` against `graph_candidates`; clarify on failure (no swap-root repair) |
+| [`turn_dispatch.normalize_link_decision`](../backend/app/agents/turn_dispatch.py) | Validate link `root_id` / `target_ids` against referenced nodes (`resolved_refs` + store rows); clarify on failure (no swap-root repair) |
 | [`job_chain_resolve`](../backend/app/agents/job_chain_resolve.py) + [`job_chain`](../backend/app/agents/job_chain.py) | Execute declared blockers; materialize successor context when deferred jobs run |
 | [`supervisor_routing_budget`](../backend/app/agents/supervisor_routing_budget.py) | Completion token budget + binding hints for the prompt (no plan synthesis) |
 

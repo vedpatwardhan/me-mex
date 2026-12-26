@@ -2,7 +2,6 @@ import pytest
 
 pytestmark = [pytest.mark.llm, pytest.mark.xdist_group(name="llm")]
 
-from app.agents.routing.context_preprocessor import graph_candidates_for_supervisor
 from app.agents.routing.turn_dispatch import normalize_link_decision
 from app.agents.turn.conversation_utterance import (
     astream_dock_conversation_reply,
@@ -188,7 +187,11 @@ def test_live_supervisor_resolves_recent_node_pronoun_for_link(store, project_sc
 
     turn_context = {
         "custom_fields": {},
-        "graph_candidates": graph_candidates_for_supervisor(store, project_scoped.id),
+        "resolved_refs": {
+            "node_ids": ["root_dawn"],
+            "symbols": {"genesis": project.genesis_node_id},
+        },
+        "selected_node_ids": ["root_dawn"],
         "routing_hints": {
             "summary": "gist_root ROOT 'The DAWN paper' (id=root_dawn)",
             "focus_root": {

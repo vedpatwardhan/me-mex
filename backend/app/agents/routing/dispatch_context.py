@@ -4,24 +4,33 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.agents.routing.referenced_nodes import referenced_node_row_map
 from app.errors import NotFoundError
 
 
-def graph_candidates_map(context: dict[str, Any]) -> dict[str, dict[str, Any]]:
-    """Map node id → candidate row from routing ``graph_candidates``."""
-    return {
-        str(node.get("id")): node
-        for node in (context.get("graph_candidates") or [])
-        if node.get("id")
-    }
+def referenced_row_map(
+    context: dict[str, Any],
+    *,
+    store: Any | None = None,
+    project_id: str = "",
+) -> dict[str, dict[str, Any]]:
+    """Referenced id → row map for dispatch snapshots."""
+    if store is not None and project_id:
+        return referenced_node_row_map(store, project_id, context)
+    explicit = context.get("referenced_nodes")
+    if isinstance(explicit, list):
+        return {str(row["id"]): row for row in explicit if isinstance(row, dict) and row.get("id")}
+    return {}
 
 
-def root_ids_from_graph_candidates(context: dict[str, Any]) -> list[str]:
-    """ROOT node ids implied by ``selected_node_ids`` and graph candidate rows."""
-    candidates = graph_candidates_map(context)
+def root_ids_from_referenced_rows(
+    context: dict[str, Any],
+    row_map: dict[str, dict[str, Any]],
+) -> list[str]:
+    """ROOT node ids implied by ``selected_node_ids`` and referenced rows."""
     roots: list[str] = []
     for node_id in context.get("selected_node_ids") or []:
-        if candidates.get(str(node_id), {}).get("node_kind") == "ROOT":
+        if row_map.get(str(node_id), {}).get("node_kind") == "ROOT":
             roots.append(str(node_id))
     return list(dict.fromkeys(roots))
 
@@ -62,7 +71,8 @@ def dispatch_root_id(
             return str(rid)
     if context.get("pinned_root_id"):
         return str(context["pinned_root_id"])
-    roots = root_ids_from_graph_candidates(context)
+    row_map = referenced_row_map(context, store=store, project_id=project_id)
+    roots = root_ids_from_referenced_rows(context, row_map)
     if len(roots) == 1:
         return roots[0]
     if store and project_id:
@@ -105,6 +115,5 @@ def apply_dispatch_root(context: dict[str, Any], root_id: str) -> dict[str, Any]
     resolved["node_ids"] = node_ids
     out["resolved_refs"] = resolved
 
-    if graph_candidates_map(out).get(rid, {}).get("node_kind") == "ROOT":
-        out["pinned_root_id"] = rid
+    out["pinned_root_id"] = rid
     return out

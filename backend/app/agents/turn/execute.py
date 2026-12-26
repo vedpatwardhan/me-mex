@@ -173,13 +173,13 @@ def materialize_dispatches_node(state: TurnState) -> dict[str, Any]:
         sub_kind = sub.worker
         sub_dispatch = needs_foreground_dispatch(sub, scope_blocked=scope_blocked)
         if sub_dispatch and sub_kind in {"gist", "intradoc"}:
+            from app.agents.routing.referenced_nodes import referenced_node_row_map
+
+            row_map = referenced_node_row_map(store, project_id, turn_context)
             selected_roots = [
                 node_id
                 for node_id in turn_context.get("selected_node_ids") or []
-                if any(
-                    node.get("id") == node_id and node.get("node_kind") == "ROOT"
-                    for node in turn_context.get("graph_candidates") or []
-                )
+                if row_map.get(str(node_id), {}).get("node_kind") == "ROOT"
             ]
             source = resolve_source_reference(
                 effective_text,

@@ -4,25 +4,32 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.agents.routing.referenced_nodes import referenced_node_row_map
 from app.agents.routing.supervisor_routing_budget import (
     routing_binding_hints,
     supervisor_max_tokens,
 )
 from app.agents.turn.context import TurnContext
+from app.db import Store
 
 RoutingBinding = dict[str, Any]
 
 
-def prepare_supervisor_fields(turn: TurnContext, project: Any) -> RoutingBinding:
+def prepare_supervisor_fields(
+    turn: TurnContext,
+    project: Any,
+    *,
+    store: Store | None = None,
+) -> RoutingBinding:
     """Write Supervisor-derived fields onto ``turn``; return binding hints for the user JSON payload."""
     fields = turn.get("custom_fields") or {}
     intro = (project.introduction or "").strip()
     turn["project_scope_status"] = "committed" if intro else "unset"
     turn["scope_approval_pending"] = False
 
-    candidates = {
-        str(row.get("id")): row for row in (turn.get("graph_candidates") or []) if row.get("id")
-    }
+    row_map: dict[str, dict[str, Any]] = {}
+    if store is not None:
+        row_map = referenced_node_row_map(store, project.id, turn)
     resolved = turn.get("resolved_refs") or {}
     pin_ids = list(
         dict.fromkeys(
@@ -34,11 +41,11 @@ def prepare_supervisor_fields(turn: TurnContext, project: Any) -> RoutingBinding
     )
     turn.pop("pinned_root_id", None)
     for node_id in pin_ids:
-        if candidates.get(str(node_id), {}).get("node_kind") == "ROOT":
+        if row_map.get(str(node_id), {}).get("node_kind") == "ROOT":
             turn["pinned_root_id"] = str(node_id)
             break
 
-    hints = routing_binding_hints(turn)
+    hints = routing_binding_hints(turn, store=store, project_id=project.id)
     url_field_count = len(hints.get("url_field_rows") or [])
     link_target_ids = [
         str(row["id"]) for row in (hints.get("link_target_rows") or []) if row.get("id")

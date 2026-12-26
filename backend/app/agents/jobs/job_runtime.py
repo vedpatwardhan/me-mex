@@ -445,28 +445,11 @@ def _activate_pending_job(
     _publish_job_update(record, source="chain")
 
     dispatch_ctx = dict(dispatch_context)
-    dispatch_ctx.pop("graph_candidates", None)
     dispatch_ctx.setdefault("affinity_key", record.get("affinity_key"))
     if worker_kind == "link":
-        from app.agents.routing.context_preprocessor import (
-            graph_candidates_for_supervisor,
-            graph_candidates_merged_with_node_ids,
-        )
-        from app.agents.routing.routing_payload import needs_full_graph_candidates
+        from app.agents.routing.dispatch_context import apply_dispatch_root, dispatch_root_id
         from app.agents.routing.turn_dispatch import normalize_link_decision
         from app.llm.schemas import WorkerRoute
-
-        cap = 80 if needs_full_graph_candidates(dispatch_ctx) else 15
-        base_candidates = graph_candidates_for_supervisor(ctx.store, ctx.project_id, limit=cap)
-        resolved = (dispatch_ctx.get("resolved_refs") or {}).get("node_ids") or []
-        dispatch_ctx["graph_candidates"] = graph_candidates_merged_with_node_ids(
-            ctx.store,
-            ctx.project_id,
-            base_candidates,
-            [str(nid) for nid in resolved],
-        )
-
-        from app.agents.routing.dispatch_context import apply_dispatch_root, dispatch_root_id
 
         raw_decision = dispatch_ctx.get("supervisor_decision") or {}
         if isinstance(raw_decision, dict):
@@ -487,6 +470,8 @@ def _activate_pending_job(
                     route,
                     dispatch_ctx,
                     utterance=text,
+                    store=ctx.store,
+                    project_id=ctx.project_id,
                 )
                 dispatch_ctx["supervisor_decision"] = normalized.model_dump()
                 if normalized.root_id:

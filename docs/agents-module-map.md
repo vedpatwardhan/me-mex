@@ -69,7 +69,8 @@ flowchart TB
 | `supervisor_invoke.py` | Yes | `invoke_supervisor_route` |
 | `supervisor_routing_budget.py` | Yes | Token floors, `plan_incomplete` |
 | `planning_contract.py` | Yes | Prompt-only planning examples |
-| `context_preprocessor.py` | Yes | Graph candidates, scope flags |
+| `context_preprocessor.py` | Yes | Crowded-hub hints, scope flags, `graph_candidate_row` shape |
+| `referenced_nodes.py` | Yes | Reference-only ids + store rows for Supervisor/link |
 | `routing_payload.py` | Yes | Structure session context for routing |
 | `graph_reference_resolver.py` | Yes | Pre-Supervisor refs (`reference_resolution`: menu, structurer, scorer BFS bind) |
 | `reference_resolution.py` | Yes | Authoritative ids, proxy menu, LLM structurer, mention-query scorer BFS bind |

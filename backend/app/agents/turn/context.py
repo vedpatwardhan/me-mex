@@ -4,19 +4,13 @@ from __future__ import annotations
 
 from typing import Any, TypedDict
 
-from app.agents.routing.context_preprocessor import (
-    crowded_hubs_for_supervisor,
-    graph_candidates_for_supervisor,
-    graph_candidates_merged_with_node_ids,
-)
-from app.agents.routing.routing_payload import needs_full_graph_candidates
+from app.agents.routing.context_preprocessor import crowded_hubs_for_supervisor
 from app.agents.session.session_plane import (
     build_routing_hints,
     build_session_briefing,
     merge_persisted_custom_fields,
 )
 from app.agents.turn.state import ResolvedRefs
-from app.config import settings
 from app.db import Store
 
 
@@ -25,7 +19,6 @@ class TurnContext(TypedDict, total=False):
 
     custom_fields: dict[str, Any]
     selected_node_ids: list[str]
-    graph_candidates: list[dict[str, str]]
     session_state: dict[str, Any]
     routing_hints: dict[str, Any]
     reorg_hub_candidates: list[dict[str, Any]]
@@ -93,16 +86,6 @@ def build_turn_context(
         },
     }
 
-    # Link/supervisor target menu: 15 default, 80 when the turn needs broader graph context.
-    # ToDo: To be removed as it will use graph traversal for nodes outside the resolved refs.
-    graph_cap = (
-        settings.GRAPH_CANDIDATES_CAP_FULL
-        if needs_full_graph_candidates(turn)
-        else settings.GRAPH_CANDIDATES_CAP
-    )
-    turn["graph_candidates"] = list(
-        graph_candidates_for_supervisor(store, project_id, limit=graph_cap)
-    )
     return turn, briefing
 
 
@@ -116,7 +99,7 @@ def merge_resolved_refs_in_place(
     """Merge ``resolved_refs`` into ``turn_context`` for Supervisor and workers.
 
     Does not re-resolve names; only attaches ids from ``resolve_graph_references``
-    to ``selected_node_ids`` and ``graph_candidates`` on the canonical turn packet.
+    to ``selected_node_ids`` on the canonical turn packet.
     """
     turn["resolved_refs"] = resolved_refs  # type: ignore[typeddict-item]
     node_ids = list(resolved_refs.get("node_ids") or [])
@@ -131,12 +114,6 @@ def merge_resolved_refs_in_place(
             if name not in known:
                 rows.append({"name": name, "node_id": nid})
         turn["resolved_name_rows"] = rows
-    turn["graph_candidates"] = graph_candidates_merged_with_node_ids(
-        store,
-        project_id,
-        list(turn.get("graph_candidates") or []),
-        [str(nid) for nid in node_ids],
-    )
 
 
 def dispatch_snapshot(

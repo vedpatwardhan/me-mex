@@ -7,22 +7,6 @@ from typing import Any
 from app.config import settings
 
 
-def needs_full_graph_candidates(context: dict[str, Any] | None) -> bool:
-    """Whether Supervisor routing should load a larger ``graph_candidates`` cap.
-
-    Args:
-        context: Dock routing context with custom fields and selection.
-
-    Returns:
-        True when ROOT is pinned or nodes are selected (needs broader graph slice).
-    """
-    ctx = context or {}
-    fields = ctx.get("custom_fields") or {}
-    if fields.get("root_id") or ctx.get("pinned_root_id"):
-        return True
-    return bool(ctx.get("selected_node_ids"))
-
-
 def slim_routing_context(context: dict[str, Any]) -> dict[str, Any]:
     """Drop bulky copies from Supervisor human message while keeping routing essentials.
 
@@ -50,7 +34,7 @@ def slim_routing_context(context: dict[str, Any]) -> dict[str, Any]:
     return {
         "custom_fields": context.get("custom_fields") or {},
         "selected_node_ids": context.get("selected_node_ids") or [],
-        "graph_candidates": context.get("graph_candidates") or [],
+        "resolved_refs": context.get("resolved_refs") or {},
         "routing_hints": slim_hints,
         "session_state": slim_session,
         "project_scope_status": context.get("project_scope_status"),

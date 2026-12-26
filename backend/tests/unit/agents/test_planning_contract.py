@@ -1,7 +1,7 @@
 from app.agents.routing.planning_contract import enrich_planning_contract
 from app.agents.routing.supervisor_context import prepare_supervisor_fields
 from app.agents.turn.context import TurnContext
-from app.models import Project
+from app.models import Node, NodeKind, new_id
 
 
 def test_enrich_planning_contract_gist_link_example():
@@ -28,21 +28,27 @@ def test_enrich_planning_contract_gist_link_example():
     assert tasks[1]["after_affinity_keys"] == ["gist"]
 
 
-def test_prepare_supervisor_fields_includes_staging_protocol():
-    project = Project(_id="p", name="n", introduction="Committed scope.")
+def test_prepare_supervisor_fields_includes_staging_protocol(store, project):
+    root = Node(
+        _id=new_id("root"),
+        title="Staging paper",
+        description="",
+        node_kind=NodeKind.ROOT,
+        project_id=project.id,
+    )
+    store.upsert_node(root)
+    root_id = root.id
     turn: TurnContext = {
         "custom_fields": {
             "raw_text": "Excerpt about methods and results for staging.",
         },
-        "selected_node_ids": ["root_abc"],
-        "graph_candidates": [
-            {"id": "root_abc", "node_kind": "ROOT", "title": "Paper A"},
-        ],
+        "selected_node_ids": [root_id],
+        "resolved_refs": {"node_ids": [root_id]},
     }
     turn_id = id(turn)
-    prepare_supervisor_fields(turn, project)
+    prepare_supervisor_fields(turn, project, store=store)
     assert id(turn) == turn_id
     protocol = (turn.get("planning_contract") or {}).get("intradoc_staging_protocol")
     assert protocol is not None
     assert protocol["worker"] == "intradoc"
-    assert protocol["root_id"] == "root_abc"
+    assert protocol["root_id"] == root_id
