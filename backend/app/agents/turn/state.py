@@ -5,13 +5,6 @@ from __future__ import annotations
 import operator
 from typing import Annotated, Any, TypedDict
 
-from app.config import settings
-
-
-def max_supervisor_passes() -> int:
-    """Maximum Supervisor LLM calls allowed in one dock turn."""
-    return settings.MAX_SUPERVISOR_PASSES
-
 
 class ResolvedRefs(TypedDict, total=False):
     """Node bindings for routing: this pass plus transcript-window ref_bindings."""
@@ -23,16 +16,6 @@ class ResolvedRefs(TypedDict, total=False):
     routing_hints: dict[str, Any]
     unresolved_names: list[str]
     symbols: dict[str, str]
-
-
-class SupervisorPassRecord(TypedDict, total=False):
-    """One Supervisor routing invocation within a capped multi-pass loop."""
-
-    pass_index: int
-    worker: str
-    intent: str
-    needs_reference_resolution: bool
-    unresolved_names: list[str]
 
 
 class TurnState(TypedDict, total=False):
@@ -47,7 +30,6 @@ class TurnState(TypedDict, total=False):
     scope_blocked: bool
     introduction_complete: bool
     supervisor_pass: int
-    supervisor_history: list[SupervisorPassRecord]
     supervisor_decision: dict[str, Any]
     materialized_decisions: list[dict[str, Any]]
     work_queue: list[dict[str, Any]]

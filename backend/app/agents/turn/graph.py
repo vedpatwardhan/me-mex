@@ -18,7 +18,7 @@ from app.agents.session.session_plane import flush_turn_ref_ledger, write_dock_t
 from app.agents.turn.context import build_turn_context, merge_resolved_refs_in_place
 from app.agents.turn.execute import dispatch_jobs_node, materialize_dispatches_node
 from app.agents.turn.journal import append_turn_effect
-from app.agents.turn.state import SupervisorPassRecord, TurnState
+from app.agents.turn.state import TurnState
 from app.db import get_store
 
 _log = logging.getLogger("memex.v2.turn_graph")
@@ -73,32 +73,29 @@ def supervisor_route_node(state: TurnState) -> dict[str, Any]:
         effective=state["text"],
         turn_context=turn_context,
     )
-    primary = decision.tasks[0] if decision.tasks else None
-    record: SupervisorPassRecord = {
-        "pass_index": pass_index,
-        "worker": primary.worker if primary else "conversation",
-        "intent": primary.intent if primary else "conversation",
-        "needs_reference_resolution": False,
-        "unresolved_names": list(
-            (turn_context.get("resolved_refs") or {}).get("unresolved_names") or []
-        ),
-    }
-    history = list(state.get("supervisor_history") or [])
-    history.append(record)
     turn_id = state.get("turn_id") or ""
     thread_id = state.get("thread_id") or ""
     if turn_id and thread_id:
         append_turn_effect(
             thread_id,
             turn_id=turn_id,
-            kind="supervisor_pass",
-            forward={"pass": pass_index, "worker": record["worker"]},
+            kind="supervisor_plan",
+            forward={
+                "pass": pass_index,
+                "tasks": [
+                    {
+                        "worker": task.worker,
+                        "intent": task.intent,
+                        "dispatch": task.dispatch,
+                    }
+                    for task in decision.tasks
+                ],
+            },
             inverse={},
         )
     return {
         **state,
         "supervisor_pass": pass_index,
-        "supervisor_history": history,
         "supervisor_decision": decision.model_dump(),
         "effective_text": effective,
         "scope_blocked": scope_blocked,
@@ -143,7 +140,7 @@ def build_turn_graph():
     # ``turn_context`` is built in ``invoke_turn_graph`` only — not a graph node.
     # UI pins, ledger, utterance → resolved_refs before Supervisor plans workers.
     graph.add_node("resolve_references", resolve_references_node)
-    # Single sync Supervisor call per visit; increments supervisor_pass and journals the pass.
+    # Single sync Supervisor call per visit; journals full ``tasks`` on the turn effect.
     graph.add_node("supervisor_route", supervisor_route_node)
     # Expand WorkerRoute into work_queue / speak_plan / clarify; may do sync scratch writes here.
     graph.add_node("materialize_dispatches", materialize_dispatches_node)
@@ -221,7 +218,6 @@ def invoke_turn_graph(
         "thread_id": thread_id,
         "turn_id": turn_id,
         "supervisor_pass": 0,
-        "supervisor_history": [],
     }
     config = {"configurable": {"thread_id": f"dock-turn:{thread_id}:{turn_id}"}}
     final = get_compiled_turn_graph().invoke(initial, config=config)
