@@ -1,4 +1,4 @@
-"""Materialize Supervisor plans and enqueue jobs (turn LangGraph execution nodes)."""
+"""Post-Supervisor turn execution: materialize plans and enqueue jobs."""
 
 from __future__ import annotations
 
@@ -35,8 +35,8 @@ def _clarify_payload(
     return {"error_code": error_code, "detail": detail or {}, "route": route}
 
 
-def materialize_dispatches_node(state: TurnState) -> dict[str, Any]:
-    """Expand ``dispatch_tasks``; run job_control / reorg sync; enqueue background workers."""
+def materialize_turn_dispatches(state: TurnState) -> dict[str, Any]:
+    """Expand ``dispatch_tasks``; run job_control / reorg sync; build ``work_queue``."""
     store = get_store()
     project_id = state["project_id"]
     thread_id = state["thread_id"]
@@ -393,7 +393,7 @@ def _build_speak_plan(
     }
 
 
-def dispatch_jobs_node(state: TurnState) -> dict[str, Any]:
+def dispatch_turn_jobs(state: TurnState) -> dict[str, Any]:
     """Enqueue pending and background jobs from ``work_queue``."""
     if state.get("clarify"):
         return state

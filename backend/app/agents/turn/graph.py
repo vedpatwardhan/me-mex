@@ -16,7 +16,7 @@ from app.agents.routing.graph_reference_resolver import (
 from app.agents.routing.turn_dispatch import resolve_turn_route
 from app.agents.session.session_plane import flush_turn_ref_ledger, write_dock_turn_projection
 from app.agents.turn.context import build_turn_context, merge_resolved_refs_in_place
-from app.agents.turn.execute import dispatch_jobs_node, materialize_dispatches_node
+from app.agents.turn.execute import dispatch_turn_jobs, materialize_turn_dispatches
 from app.agents.turn.journal import append_turn_effect
 from app.agents.turn.state import TurnState
 from app.db import get_store
@@ -101,6 +101,16 @@ def supervisor_route_node(state: TurnState) -> dict[str, Any]:
         "scope_blocked": scope_blocked,
         "turn_context": turn_context,
     }
+
+
+def materialize_dispatches_node(state: TurnState) -> dict[str, Any]:
+    """LangGraph node: Supervisor plan → work_queue, speak_plan, sync job_control/reorg."""
+    return materialize_turn_dispatches(state)
+
+
+def dispatch_jobs_node(state: TurnState) -> dict[str, Any]:
+    """LangGraph node: enqueue jobs from ``work_queue``."""
+    return dispatch_turn_jobs(state)
 
 
 def _after_materialize(state: TurnState) -> Literal["dispatch_jobs", "finalize_turn"]:
