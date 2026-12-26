@@ -25,7 +25,6 @@ from app.llm.schemas import (
     IntradocManifestResult,
     PassageExtractResult,
     ProjectScopeResult,
-    WorkerRoute,
 )
 from app.prompts import load_prompt
 from app.services.phase_timing import log_phase
@@ -64,10 +63,11 @@ def _supervisor_system_prompt(inp: dict) -> str:
 
 
 def _live_supervisor() -> Runnable:
-    """Worker LLM: structured ``WorkerRoute`` for Supervisor classify."""
+    """Worker LLM: structured ``SupervisorPlan`` for Supervisor classify."""
     from app.agents.routing.supervisor_prep import supervisor_completion_floor
+    from app.llm.schemas import SupervisorPlan
 
-    def _run(inp: dict) -> WorkerRoute:
+    def _run(inp: dict) -> SupervisorPlan:
         """Invoke prompt + structured LLM with dynamic system prompt."""
         max_tokens = int(inp.get("supervisor_max_tokens") or supervisor_completion_floor())
         prompt = ChatPromptTemplate.from_messages(
@@ -77,7 +77,7 @@ def _live_supervisor() -> Runnable:
             ]
         )
         chain = prompt | structured_llm(
-            WorkerRoute,
+            SupervisorPlan,
             caller="Supervisor.classify",
             max_tokens=max_tokens,
             max_retries=4,

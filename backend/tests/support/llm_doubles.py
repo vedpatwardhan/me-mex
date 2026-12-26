@@ -20,7 +20,9 @@ from app.llm.schemas import (
     ProjectScopeResult,
     ReferenceMention,
     ReferenceResolutionResult,
+    RouteTask,
     SectionRoleEntry,
+    SupervisorPlan,
     WorkerRoute,
 )
 from app.models import Project
@@ -89,8 +91,16 @@ def structure_references_heuristic(
     return ReferenceResolutionResult(references=refs)
 
 
-def keyword_route(text: str, context: dict, project: Project) -> WorkerRoute:
-    """Test-only keyword supervisor double — forbidden on ``@pytest.mark.llm`` tests."""
+def _worker_route_to_plan(route: WorkerRoute) -> SupervisorPlan:
+    return SupervisorPlan(
+        reply=route.reply,
+        tasks=[RouteTask.model_validate(route.model_dump())],
+        source_error=route.source_error,
+    )
+
+
+def _keyword_worker_route(text: str, context: dict, project: Project) -> WorkerRoute:
+    """Inner stub route as a single ``WorkerRoute`` row."""
     t = text.lower()
     fields = context.get("custom_fields") or {}
     source = resolve_source_reference(text, fields)
@@ -213,6 +223,11 @@ def keyword_route(text: str, context: dict, project: Project) -> WorkerRoute:
     return WorkerRoute(worker="conversation", intent="conversation", dispatch=False)
 
 
+def keyword_route(text: str, context: dict, project: Project) -> SupervisorPlan:
+    """Test-only keyword supervisor double — forbidden on ``@pytest.mark.llm`` tests."""
+    return _worker_route_to_plan(_keyword_worker_route(text, context, project))
+
+
 def _intradoc_from_recorded(text: str) -> dict[str, Any] | None:
     if not _recorded_intradoc:
         return None
@@ -241,7 +256,7 @@ def _intradoc_from_recorded(text: str) -> dict[str, Any] | None:
 def stub_agent_chains() -> AgentChains:
     """Bundle of deterministic runnables for monkeypatching ``get_chains`` in unit tests."""
 
-    def _stub_supervisor_run(inp: dict) -> WorkerRoute:
+    def _stub_supervisor_run(inp: dict) -> SupervisorPlan:
         intro = inp.get("introduction")
         if intro is None:
             intro = inp.get("project_scope") or ""

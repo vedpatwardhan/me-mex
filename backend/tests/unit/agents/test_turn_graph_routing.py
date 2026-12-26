@@ -1,7 +1,7 @@
 from unittest.mock import patch
 
 from app.agents.turn.graph import invoke_turn_graph
-from app.llm.schemas import WorkerRoute
+from app.llm.schemas import RouteTask, SupervisorPlan
 
 
 @patch("app.agents.turn.graph.resolve_turn_route")
@@ -9,7 +9,7 @@ def test_invoke_turn_graph_single_supervisor_pass(mock_route, store, project_sco
     project_id = project_scoped.id
     thread_id = "dock-routing-thread"
     mock_route.return_value = (
-        WorkerRoute(worker="conversation", intent="conversation", dispatch=False, reply="hi"),
+        SupervisorPlan(reply="hi", tasks=[]),
         "hello",
         False,
     )
@@ -31,12 +31,15 @@ def test_invoke_turn_graph_resolve_before_supervisor(mock_route, store, project_
     """Supervisor runs once after resolve_references; no second pass for unresolved_names."""
     project_id = project_scoped.id
     mock_route.return_value = (
-        WorkerRoute(
-            worker="conversation",
-            intent="conversation",
-            dispatch=False,
-            needs_reference_resolution=True,
-            unresolved_names=["Genesis Hub"],
+        SupervisorPlan(
+            reply=None,
+            tasks=[
+                RouteTask(
+                    worker="conversation",
+                    intent="conversation",
+                    dispatch=False,
+                ),
+            ],
         ),
         "link genesis",
         False,

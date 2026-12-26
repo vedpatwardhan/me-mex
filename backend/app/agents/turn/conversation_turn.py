@@ -8,6 +8,7 @@ from collections.abc import AsyncIterator
 from typing import Any
 
 from app.agents.jobs import job_runtime
+from app.agents.routing.supervisor_prep import plan_status_intent
 from app.agents.session.session_plane import (
     build_session_briefing,
     persisted_custom_fields_for_checkpoint,
@@ -24,7 +25,7 @@ from app.agents.turn.journal import (
 from app.agents.turn.speak import astream_post_graph_reply
 from app.config import settings
 from app.db import get_store
-from app.llm.schemas import WorkerRoute
+from app.llm.schemas import SupervisorPlan
 
 _log = logging.getLogger("memex.v2.conversation_turn")
 
@@ -58,15 +59,15 @@ async def astream_conversation_turn(
         turn_id=turn_id,
     )
     turn_context = turn_state.get("turn_context") or {}
-    decision = WorkerRoute.model_validate(turn_state.get("supervisor_decision") or {})
+    decision = SupervisorPlan.model_validate(turn_state.get("supervisor_decision") or {})
     effective_text = str(turn_state.get("effective_text") or text)
     merged_fields = turn_context.get("custom_fields") or {}
-    worker_kind = decision.worker
+    worker_kind = decision.tasks[0].worker if decision.tasks else "conversation"
     scope = project.introduction or ""
     briefing = build_session_briefing(
         project_id=project_id,
         thread_id=thread_id,
-        include_worker_result=decision.intent == "status",
+        include_worker_result=plan_status_intent(decision),
     )
 
     for row in turn_state.get("dispatched_jobs") or []:

@@ -73,12 +73,15 @@ def supervisor_route_node(state: TurnState) -> dict[str, Any]:
         effective=state["text"],
         turn_context=turn_context,
     )
+    primary = decision.tasks[0] if decision.tasks else None
     record: SupervisorPassRecord = {
         "pass_index": pass_index,
-        "worker": decision.worker,
-        "intent": decision.intent,
-        "needs_reference_resolution": bool(decision.needs_reference_resolution),
-        "unresolved_names": list(decision.unresolved_names or []),
+        "worker": primary.worker if primary else "conversation",
+        "intent": primary.intent if primary else "conversation",
+        "needs_reference_resolution": False,
+        "unresolved_names": list(
+            (turn_context.get("resolved_refs") or {}).get("unresolved_names") or []
+        ),
     }
     history = list(state.get("supervisor_history") or [])
     history.append(record)
@@ -89,7 +92,7 @@ def supervisor_route_node(state: TurnState) -> dict[str, Any]:
             thread_id,
             turn_id=turn_id,
             kind="supervisor_pass",
-            forward={"pass": pass_index, "worker": decision.worker},
+            forward={"pass": pass_index, "worker": record["worker"]},
             inverse={},
         )
     return {

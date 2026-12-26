@@ -13,7 +13,7 @@ from langchain_text_splitters import RecursiveCharacterTextSplitter
 from app.agents.routing.dispatch_materializer import ordered_field_references
 from app.agents.routing.routing_payload import build_structure_session_context
 from app.agents.routing.source_reference import resolve_source_reference
-from app.agents.routing.supervisor_invoke import invoke_supervisor_route
+from app.agents.routing.supervisor_invoke import invoke_supervisor_route, plan_to_worker_route
 from app.agents.routing.supervisor_prep import (
     apply_intradoc_staging_protocol,
     prepare_supervisor_fields,
@@ -24,7 +24,7 @@ from app.errors import NotFoundError
 from app.ingest.document_structure import resolve_document_structure, text_from_sections
 from app.llm import get_chains
 from app.llm.budget import passage_chunk_size_chars
-from app.llm.schemas import WorkerRoute
+from app.llm.schemas import RouteTask, SupervisorPlan, WorkerRoute
 from app.services.decision_scorer import ScorerNode, get_decision_scorer
 from app.services.decision_trace_context import decision_trace_scope
 from app.services.phase_timing import log_phase
@@ -74,36 +74,49 @@ def reconcile_supervisor_source_fields(
     )
     has_raw_source = bool(str(fields.get("raw_text") or "").strip())
 
-    # Multi-step plans carry per-task source picks; materializer validates those separately.
-    if not decision.dispatch_tasks:
-        url_rows = ordered_field_references(fields)
-        # Several URL fields + conversation worker: no single canonical URL; Supervisor answers in chat.
-        if len(url_rows) >= 2 and decision.worker == "conversation":
-            return decision.model_copy(update={"source_error": None})
+    url_rows = ordered_field_references(fields)
+    if len(url_rows) >= 2 and decision.worker == "conversation":
+        return decision.model_copy(update={"source_error": None})
 
-        # Ground Supervisor's source_field / source_reference in links the user actually sent.
-        source = resolve_source_reference(
-            text,
-            fields,
-            selected_reference=decision.source_reference,
-            selected_field=decision.source_field,
+    source = resolve_source_reference(
+        text,
+        fields,
+        selected_reference=decision.source_reference,
+        selected_field=decision.source_field,
+    )
+    if source.error:
+        return decision.model_copy(update={"source_reference": None, "source_error": source.error})
+    if source.url:
+        return decision.model_copy(update={"source_reference": source.url})
+    if needs_source and not has_raw_source:
+        return decision.model_copy(
+            update={
+                "source_error": (
+                    "The selected source field doesn't contain a readable link or arXiv ID."
+                )
+            }
         )
-        if source.error:
-            return decision.model_copy(
-                update={"source_reference": None, "source_error": source.error}
-            )
-        if source.url:
-            return decision.model_copy(update={"source_reference": source.url})
-        # Pasted body (raw_text) satisfies source_analysis without a URL; missing link only errors when required.
-        if needs_source and not has_raw_source:
-            return decision.model_copy(
-                update={
-                    "source_error": (
-                        "The selected source field doesn't contain a readable link or arXiv ID."
-                    )
-                }
-            )
     return decision
+
+
+def reconcile_supervisor_plan(
+    plan: SupervisorPlan,
+    *,
+    text: str,
+    fields: dict,
+) -> SupervisorPlan:
+    """Run ``reconcile_supervisor_source_fields`` on each ``tasks`` row."""
+    if not plan.tasks:
+        return plan
+    tasks: list[RouteTask] = []
+    for task in plan.tasks:
+        route = reconcile_supervisor_source_fields(
+            plan_to_worker_route(task),
+            text=text,
+            fields=fields,
+        )
+        tasks.append(RouteTask.model_validate(route.model_dump()))
+    return plan.model_copy(update={"tasks": tasks})
 
 
 def route_intent(
@@ -112,10 +125,10 @@ def route_intent(
     project: Any,
     *,
     store: Store,
-) -> WorkerRoute:
+) -> SupervisorPlan:
     """Choose worker/intent: Supervisor prep → LLM → staging normalize → source reconcile.
 
-    Entry point for one dock turn before ``dispatch_materializer`` expands ``dispatch_tasks``.
+    Entry point for one dock turn before ``dispatch_materializer`` expands ``tasks``.
     ``text`` is the effective utterance (custom fields already merged by the turn graph).
     ``turn_context`` is the mutable TurnContext bag (session, resolved_refs, custom_fields, …).
     """
@@ -124,33 +137,32 @@ def route_intent(
     # 1) Prep: scope status + planning_contract on turn_context (link_target_rows set at resolve).
     prepare_supervisor_fields(turn_context, project)
 
-    # 2) Single Supervisor LLM call → WorkerRoute (worker, intent, dispatch_tasks, sources, …).
-    decision = invoke_supervisor_route(text, turn_context, project=project)
+    # 2) Single Supervisor LLM call → ``SupervisorPlan`` (``reply`` + ``tasks``, sources, …).
+    plan = invoke_supervisor_route(text, turn_context, project=project)
 
-    # 3) Post-LLM rule: pasted raw_text + exactly one selected paper ROOT → intradoc uses inline
+    # 3) Post-LLM rule: pasted raw_text + exactly one selected paper ROOT → intradoc rows use inline
     #    text; drop source_reference so workers do not try to fetch a URL field instead.
-    decision = apply_intradoc_staging_protocol(
-        decision, turn_context, store=store, project_id=project.id
-    )
+    plan = apply_intradoc_staging_protocol(plan, turn_context, store=store, project_id=project.id)
 
-    # 4) Fast fail when the model picked a source-consuming intent but named no field, link, or paste.
+    # 4) Fast fail when a single ingest task names no field, link, or paste.
     has_raw_source = bool(str(fields.get("raw_text") or "").strip())
-    needs_source = decision.intent in {"source_summary", "source_analysis"} or (
-        decision.intent == "commit_gist" and not (decision.content or fields.get("gist"))
-    )
-    if (
-        needs_source
-        and not decision.dispatch_tasks
-        and not (decision.source_reference or decision.source_field or has_raw_source)
-    ):
-        return decision.model_copy(
-            update={
-                "source_error": "I couldn't identify which supplied source to use. Please select or resend its link."
-            }
+    if len(plan.tasks) == 1:
+        task = plan.tasks[0]
+        needs_source = task.intent in {"source_summary", "source_analysis"} or (
+            task.intent == "commit_gist" and not (task.content or fields.get("gist"))
         )
+        if needs_source and not (task.source_reference or task.source_field or has_raw_source):
+            return plan.model_copy(
+                update={
+                    "source_error": (
+                        "I couldn't identify which supplied source to use. "
+                        "Please select or resend its link."
+                    )
+                }
+            )
 
-    # 5) Validate / normalize source_reference against utterance + custom_fields (see reconcile_*).
-    return reconcile_supervisor_source_fields(decision, text=text, fields=fields)
+    # 5) Validate / normalize source_reference per task (see ``reconcile_supervisor_plan``).
+    return reconcile_supervisor_plan(plan, text=text, fields=fields)
 
 
 def conversation_worker(

@@ -9,7 +9,7 @@ from app.agents.routing.dispatch_materializer import ordered_field_references
 from app.agents.turn.context import TurnContext
 from app.config import settings
 from app.db import Store
-from app.llm.schemas import WorkerRoute
+from app.llm.schemas import RouteTask, SupervisorPlan
 
 
 def _url_count(context: dict[str, Any] | None) -> int:
@@ -22,18 +22,14 @@ def _active_job_count(context: dict[str, Any] | None) -> int:
     return len(session.get("active_jobs") or [])
 
 
-def plan_incomplete(decision: WorkerRoute, context: dict[str, Any] | None) -> bool:
-    """True when Supervisor claimed multi-action but emitted no expandable plan.
-
-    Multi-URL and multi-job validation lives in ``dispatch_materializer``; this only
-    catches ``multi_action`` with empty ``dispatch_tasks`` and no ``fan_out_same_worker``.
-    """
-    tasks = decision.dispatch_tasks or []
-    if tasks:
+def plan_incomplete(plan: SupervisorPlan, context: dict[str, Any] | None) -> bool:
+    """True when the Supervisor emitted no ``tasks`` and no conversation ``reply``."""
+    _ = context
+    if plan.tasks:
         return False
-    if decision.fan_out_same_worker and decision.dispatch:
+    if plan.source_error:
         return False
-    return bool(decision.multi_action)
+    return not bool((plan.reply or "").strip())
 
 
 def supervisor_completion_floor() -> int:
@@ -66,10 +62,21 @@ def supervisor_max_tokens(context: dict[str, Any] | None) -> int:
     return min(cap, max(scaled, floor))
 
 
-def should_append_supervisor_reply(decision: WorkerRoute, *, had_executable_tasks: bool) -> bool:
-    if not had_executable_tasks or not decision.reply:
+def should_append_supervisor_reply(plan: SupervisorPlan, *, had_executable_tasks: bool) -> bool:
+    if not had_executable_tasks or not plan.reply:
         return False
-    return bool(decision.dispatch_tasks)
+    return bool(plan.tasks)
+
+
+def plan_needs_foreground_dispatch(plan: SupervisorPlan, *, scope_blocked: bool = False) -> bool:
+    """True when any task requests a non-conversation foreground worker."""
+    return any(
+        not scope_blocked and task.dispatch and task.worker != "conversation" for task in plan.tasks
+    )
+
+
+def plan_status_intent(plan: SupervisorPlan) -> bool:
+    return any(task.intent == "status" for task in plan.tasks)
 
 
 def supervisor_human_payload(text: str, turn: TurnContext) -> dict[str, Any]:
@@ -113,27 +120,41 @@ def prepare_supervisor_fields(turn: TurnContext, project: Any) -> None:
     }
 
 
-def apply_intradoc_staging_protocol(
-    decision: Any,
+def _apply_intradoc_staging_to_task(
+    task: RouteTask,
     routing_context: dict[str, Any],
     *,
     store: Store,
     project_id: str,
-) -> Any:
-    """Post-LLM: intradoc on ``custom_fields.raw_text`` with a single selected paper ROOT."""
-    if not isinstance(decision, WorkerRoute):
-        return decision
+) -> RouteTask:
     fields = routing_context.get("custom_fields") or {}
     raw = str(fields.get("raw_text") or "").strip()
     root_id = dispatch_root_id(routing_context, store=store, project_id=project_id)
     if not raw or not root_id:
-        return decision
-    if decision.worker != "intradoc" or decision.intent != "source_analysis":
-        return decision
-    return decision.model_copy(
+        return task
+    if task.worker != "intradoc" or task.intent != "source_analysis":
+        return task
+    return task.model_copy(
         update={
             "root_id": str(root_id),
             "source_field": None,
             "source_reference": None,
         }
     )
+
+
+def apply_intradoc_staging_protocol(
+    plan: SupervisorPlan,
+    routing_context: dict[str, Any],
+    *,
+    store: Store,
+    project_id: str,
+) -> SupervisorPlan:
+    """Post-LLM: intradoc on ``custom_fields.raw_text`` with a single selected paper ROOT."""
+    if not plan.tasks:
+        return plan
+    tasks = [
+        _apply_intradoc_staging_to_task(task, routing_context, store=store, project_id=project_id)
+        for task in plan.tasks
+    ]
+    return plan.model_copy(update={"tasks": tasks})

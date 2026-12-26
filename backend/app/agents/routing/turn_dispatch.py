@@ -7,8 +7,9 @@ from typing import Any
 
 from app.agents.jobs.job_chain_resolve import link_route_awaits_predecessor_root
 from app.agents.routing.referenced_nodes import link_validation_candidate_map
+from app.agents.routing.supervisor_invoke import plan_to_worker_route
 from app.db import Store
-from app.llm.schemas import WorkerRoute
+from app.llm.schemas import RouteTask, SupervisorPlan, WorkerRoute
 
 
 def needs_foreground_dispatch(
@@ -290,16 +291,16 @@ def resolve_turn_route(
     thread_id: str,
     effective: str,
     turn_context: dict[str, Any],
-) -> tuple[WorkerRoute, str, bool]:
+) -> tuple[SupervisorPlan, str, bool]:
     """Run Supervisor routing for one dock turn (sync; may invoke LLM/HTTP).
 
     Called from ``supervisor_route_node`` with the same ``turn_context`` object that
     reference resolve already mutated. ``effective`` is post-``apply_custom_fields_to_text``.
 
     Returns:
-        ``(WorkerRoute, effective, scope_blocked)`` for graph state / materializer.
+        ``(SupervisorPlan, effective, scope_blocked)`` for graph state / materializer.
     """
-    from app.agents.routing.context_preprocessor import apply_project_scope_routing
+    from app.agents.routing.context_preprocessor import apply_project_scope_plan
     from app.agents.workers import route_intent
 
     # Reserved for callers (graph passes session id); routing does not read thread state here yet.
@@ -308,26 +309,42 @@ def resolve_turn_route(
     project = store.get_project(project_id)
 
     # Caller-supplied ``effective`` text (with custom fields) and ``turn_context`` (dock state).
-    decision = route_intent(effective, turn_context, project, store=store)
+    plan = route_intent(effective, turn_context, project, store=store)
 
-    # Bind link targets to store ids (menu + resolved_refs); may set source_error → clarify.
-    if decision.worker == "link" and decision.intent == "link":
-        decision = normalize_link_decision(
-            decision,
-            turn_context,
-            utterance=effective,
-            store=store,
-            project_id=project_id,
-        )
+    # Bind link targets to store ids (menu + resolved_refs) per link row; may set source_error → clarify.
+    updated_tasks: list[RouteTask] = []
+    for task in plan.tasks:
+        if task.worker == "link" and task.intent == "link":
+            route = normalize_link_decision(
+                plan_to_worker_route(task),
+                turn_context,
+                utterance=effective,
+                store=store,
+                project_id=project_id,
+            )
+            if route.source_error == "link_resolution":
+                return (
+                    SupervisorPlan(
+                        reply=None,
+                        tasks=[],
+                        source_error="link_resolution",
+                    ),
+                    effective,
+                    False,
+                )
+            updated_tasks.append(RouteTask.model_validate(route.model_dump()))
+        else:
+            updated_tasks.append(task)
+    plan = plan.model_copy(update={"tasks": updated_tasks})
 
-    # P1: redirect write workers to project_scope when introduction unset (no utterance matching).
-    decision, _worker, scope_blocked = apply_project_scope_routing(
-        decision,
+    # P1: redirect write tasks to project_scope when introduction unset (no utterance matching).
+    plan, _worker, scope_blocked = apply_project_scope_plan(
+        plan,
         introduction=project.introduction,
         effective_text=effective,
         context_json=turn_context,
     )
-    return decision, effective, scope_blocked
+    return plan, effective, scope_blocked
 
 
 async def resolve_turn_route_async(**kwargs):

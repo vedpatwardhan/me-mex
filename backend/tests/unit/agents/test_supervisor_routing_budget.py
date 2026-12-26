@@ -4,45 +4,31 @@ from app.agents.routing.supervisor_prep import (
     supervisor_completion_floor,
     supervisor_max_tokens,
 )
-from app.llm.schemas import DispatchTask, WorkerRoute
+from app.llm.schemas import RouteTask, SupervisorPlan
 
 
-def test_plan_incomplete_multi_action_without_tasks():
-    decision = WorkerRoute(
-        worker="conversation",
-        intent="conversation",
-        dispatch=False,
-        multi_action=True,
-        reply=None,
-    )
-    assert plan_incomplete(decision, {"custom_fields": {}}) is True
+def test_plan_incomplete_empty_without_reply():
+    plan = SupervisorPlan(reply=None, tasks=[])
+    assert plan_incomplete(plan, {"custom_fields": {}}) is True
 
 
 def test_plan_incomplete_three_urls_conversation_not_flagged():
     """Multi-URL clarify is enforced in dispatch_materializer, not plan_incomplete."""
-    decision = WorkerRoute(
-        worker="conversation",
-        intent="conversation",
-        dispatch=False,
-        reply="Which paper should I summarize?",
-    )
+    plan = SupervisorPlan(reply="Which paper should I summarize?", tasks=[])
     ctx = {
         "custom_fields": {
             "paper1": "https://arxiv.org/pdf/1",
             "paper2": "https://arxiv.org/pdf/2",
         },
     }
-    assert plan_incomplete(decision, ctx) is False
+    assert plan_incomplete(plan, ctx) is False
 
 
-def test_plan_incomplete_with_dispatch_tasks_false():
-    decision = WorkerRoute(
-        worker="conversation",
-        intent="conversation",
-        dispatch=False,
-        multi_action=True,
-        dispatch_tasks=[
-            DispatchTask(
+def test_plan_incomplete_with_tasks_false():
+    plan = SupervisorPlan(
+        reply=None,
+        tasks=[
+            RouteTask(
                 worker="gist",
                 intent="source_summary",
                 dispatch=True,
@@ -51,17 +37,14 @@ def test_plan_incomplete_with_dispatch_tasks_false():
             ),
         ],
     )
-    assert plan_incomplete(decision, {"custom_fields": {}}) is False
+    assert plan_incomplete(plan, {"custom_fields": {}}) is False
 
 
 def test_should_append_reply_only_with_tasks_and_executable():
-    partial = WorkerRoute(
-        worker="conversation",
-        intent="conversation",
-        dispatch=False,
+    partial = SupervisorPlan(
         reply="Starting gist for paper1.",
-        dispatch_tasks=[
-            DispatchTask(
+        tasks=[
+            RouteTask(
                 worker="gist",
                 intent="source_summary",
                 dispatch=True,

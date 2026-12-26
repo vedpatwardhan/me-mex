@@ -13,32 +13,18 @@ from app.agents.routing.supervisor_prep import (
 )
 from app.agents.turn.context import TurnContext
 from app.llm import get_chains
-from app.llm.schemas import WorkerRoute
+from app.llm.schemas import RouteTask, SupervisorPlan, WorkerRoute
 
 _log = logging.getLogger("memex.v2.supervisor_invoke")
 
 
-def parse_supervisor_invoke_result(result: Any) -> WorkerRoute:
-    """Normalize Supervisor chain output into a ``WorkerRoute`` with cleared source errors."""
-    if isinstance(result, WorkerRoute):
-        return result.model_copy(update={"source_error": None})
-    return WorkerRoute(
-        worker="conversation",
-        intent="conversation",
-        dispatch=False,
+def supervisor_plan_on_invoke_failure(*, message: str | None = None) -> SupervisorPlan:
+    """Safe plan when the Supervisor LLM call raises."""
+    _ = message
+    return SupervisorPlan(
+        reply=None,
+        tasks=[],
         source_error="supervisor_invoke_failed",
-        content="I couldn't interpret the routing plan for this turn. Please try again.",
-    )
-
-
-def supervisor_route_on_invoke_failure() -> WorkerRoute:
-    """Return a safe conversation-only route when the Supervisor LLM call raises."""
-    return WorkerRoute(
-        worker="conversation",
-        intent="conversation",
-        dispatch=False,
-        source_error="supervisor_invoke_failed",
-        content="Routing is temporarily unavailable. Please try again.",
     )
 
 
@@ -47,7 +33,7 @@ def invoke_supervisor_route(
     turn_context: TurnContext,
     *,
     project: Any,
-) -> WorkerRoute:
+) -> SupervisorPlan:
     """One Supervisor LLM call; ``turn_context`` must already include ``prepare_supervisor_fields``."""
     intro = (project.introduction or "").strip()
     payload = json.dumps(
@@ -55,7 +41,7 @@ def invoke_supervisor_route(
         ensure_ascii=False,
     )
     try:
-        result = get_chains().supervisor.invoke(
+        plan: SupervisorPlan = get_chains().supervisor.invoke(
             {
                 "text": text,
                 "context": turn_context,
@@ -70,5 +56,12 @@ def invoke_supervisor_route(
         )
     except Exception:  # noqa: BLE001 - routing failure must not swallow the conversation turn
         _log.exception("Supervisor routing failed; falling back to conversation-only")
-        return supervisor_route_on_invoke_failure()
-    return parse_supervisor_invoke_result(result)
+        return supervisor_plan_on_invoke_failure()
+    if plan.source_error:
+        return plan
+    return plan.model_copy(update={"source_error": None})
+
+
+def plan_to_worker_route(task: RouteTask) -> WorkerRoute:
+    """Materializer helper: one task row → ``WorkerRoute``."""
+    return WorkerRoute.model_validate(task.model_dump())

@@ -54,8 +54,8 @@ ScopeRevisionMode = Literal["incremental", "replace"]
 JobAction = Literal["pause", "resume", "cancel", "delete", "run"]
 
 
-class DispatchTask(BaseModel):
-    """One executable action inside a multi-action Supervisor plan (``dispatch_tasks`` row)."""
+class RouteTask(BaseModel):
+    """One row in a Supervisor ``tasks`` list (one specialist or control action)."""
 
     worker: WorkerName = Field(
         description="Specialist or conversation worker that should run this action.",
@@ -143,33 +143,45 @@ class DispatchTask(BaseModel):
     )
 
 
-class WorkerRoute(BaseModel):
-    """Supervisor routing decision for one dock turn (top-level plan plus optional ``dispatch_tasks``)."""
+# Back-compat name used in older tests and docs.
+DispatchTask = RouteTask
 
-    worker: WorkerName = Field(
-        description=(
-            "Primary worker for a single-action turn; use conversation when "
-            "``multi_action`` with a task list."
-        ),
-    )
-    intent: WorkerIntent = Field(
-        description=(
-            "Primary intent for a single-action turn; each ``dispatch_tasks`` row "
-            "has its own intent when multi-action."
-        ),
-    )
-    dispatch: bool = Field(
-        description=(
-            "True when the top-level worker should run this turn; false for "
-            "conversation-only or plan-only multi-action."
-        ),
-    )
+
+class SupervisorPlan(BaseModel):
+    """Supervisor LLM output for one dock turn: optional chat ``reply`` plus ordered ``tasks``."""
+
     reply: str | None = Field(
         default=None,
         description=(
-            "User-facing chat text when ``worker=conversation`` and no specialist dispatch; "
-            "null when jobs are planned."
+            "User-facing chat when the turn needs no specialist jobs (`tasks` empty); "
+            "null when work is listed in `tasks`."
         ),
+    )
+    tasks: list[RouteTask] = Field(
+        default_factory=list,
+        description="Ordered actions for this turn; one row per job or chained step.",
+    )
+    source_error: str | None = Field(
+        default=None,
+        description="Set by Python when routing fails; Supervisor should leave null.",
+    )
+
+
+class WorkerRoute(BaseModel):
+    """Single materialized action for dispatch, link normalize, or job snapshots."""
+
+    worker: WorkerName = Field(
+        description="Worker that runs this action.",
+    )
+    intent: WorkerIntent = Field(
+        description="Task intent within the worker.",
+    )
+    dispatch: bool = Field(
+        description="True when this action should create or run a dock job.",
+    )
+    reply: str | None = Field(
+        default=None,
+        description="Optional short text on a conversation-only materialized row.",
     )
     source_field: str | None = Field(
         default=None,
@@ -181,7 +193,7 @@ class WorkerRoute(BaseModel):
         default=None,
         description=(
             "Selected URL or arXiv id on a single-action ingest route; null when using "
-            "``source_field`` or ``dispatch_tasks``."
+            "``source_field`` or other tasks rows."
         ),
     )
     source_error: str | None = Field(
@@ -221,28 +233,7 @@ class WorkerRoute(BaseModel):
     )
     target_ids: list[str] | None = Field(
         default=None,
-        description=(
-            "Link destination ids on a single-action route; must match resolved turn context ids."
-        ),
-    )
-    dispatch_tasks: list[DispatchTask] = Field(
-        default_factory=list,
-        description=(
-            "Ordered list of actions when the user requested two or more things in one turn."
-        ),
-    )
-    fan_out_same_worker: bool = Field(
-        default=False,
-        description=(
-            "Expand one worker/intent across every URL-bearing ``custom_fields`` key "
-            "without listing each row manually."
-        ),
-    )
-    multi_action: bool = Field(
-        default=False,
-        description=(
-            "True when the turn combines multiple sources, jobs, or chained specialist work."
-        ),
+        description=("Link destination ids; must match resolved turn context ids."),
     )
     defer: bool = Field(
         default=False,
@@ -257,21 +248,7 @@ class WorkerRoute(BaseModel):
     after_affinity_keys: list[str] | None = Field(
         default=None,
         description=(
-            "Top-level DAG predecessors resolved via worker/affinity keys "
-            "when job ids are not named."
-        ),
-    )
-    needs_reference_resolution: bool = Field(
-        default=False,
-        description=(
-            "Recorded on the supervisor pass when graph reference binding was incomplete; "
-            "usually false from the LLM."
-        ),
-    )
-    unresolved_names: list[str] = Field(
-        default_factory=list,
-        description=(
-            "Graph names the user named that could not be bound; optional echo for clarify flows."
+            "DAG predecessors resolved via worker/affinity keys when job ids are not named."
         ),
     )
 

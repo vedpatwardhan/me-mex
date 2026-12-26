@@ -2,18 +2,23 @@ from unittest.mock import patch
 
 from app.agents.turn.graph import invoke_turn_graph
 from app.db import ToolContext
-from app.llm.schemas import WorkerRoute
+from app.llm.schemas import RouteTask, SupervisorPlan
 from app.tools import gist
 
 
 @patch("app.agents.turn.graph.resolve_turn_route")
 def test_invoke_dock_promotes_todo_sync(mock_route, store, project_scoped):
     mock_route.return_value = (
-        WorkerRoute(
-            worker="scratch",
-            intent="promote_todo",
-            dispatch=True,
-            target_id="",
+        SupervisorPlan(
+            reply=None,
+            tasks=[
+                RouteTask(
+                    worker="scratch",
+                    intent="promote_todo",
+                    dispatch=True,
+                    target_id="",
+                ),
+            ],
         ),
         "promote the todo to a concept",
         False,
@@ -26,11 +31,16 @@ def test_invoke_dock_promotes_todo_sync(mock_route, store, project_scoped):
     )
     todo_id = ctx["node_id"]
     mock_route.return_value = (
-        WorkerRoute(
-            worker="scratch",
-            intent="promote_todo",
-            dispatch=True,
-            target_id=todo_id,
+        SupervisorPlan(
+            reply=None,
+            tasks=[
+                RouteTask(
+                    worker="scratch",
+                    intent="promote_todo",
+                    dispatch=True,
+                    target_id=todo_id,
+                ),
+            ],
         ),
         "promote the todo to a concept",
         False,

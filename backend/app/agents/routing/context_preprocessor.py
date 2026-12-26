@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.llm.schemas import WorkerRoute
+from app.llm.schemas import RouteTask, SupervisorPlan, WorkerRoute
 
 
 def apply_custom_fields_to_text(text: str, context_json: dict[str, Any] | None) -> str:
@@ -126,3 +126,45 @@ def apply_project_scope_routing(
         )
         scope_blocked = False
     return decision, worker, scope_blocked
+
+
+def apply_project_scope_plan(
+    plan: SupervisorPlan,
+    *,
+    introduction: str | None,
+    effective_text: str,
+    context_json: dict[str, Any] | None,
+) -> tuple[SupervisorPlan, str, bool]:
+    """P1 gate on each task when project scope is unset (no utterance routing)."""
+    _ = effective_text
+    if not plan.tasks:
+        return plan, "conversation", False
+
+    new_tasks: list[RouteTask] = []
+    for task in plan.tasks:
+        worker = prioritize_project_scope_until_complete(introduction, task.worker, context_json)
+        if worker != task.worker:
+            new_tasks.append(
+                task.model_copy(
+                    update={
+                        "worker": worker,
+                        "intent": "scope_conversation",
+                        "dispatch": True,
+                    }
+                )
+            )
+        elif block_graph_writes_without_scope(introduction, task.worker):
+            new_tasks.append(
+                task.model_copy(
+                    update={
+                        "worker": "project_scope",
+                        "intent": "scope_conversation",
+                        "dispatch": True,
+                    }
+                )
+            )
+        else:
+            new_tasks.append(task)
+
+    primary = new_tasks[0].worker
+    return plan.model_copy(update={"tasks": new_tasks}), primary, False

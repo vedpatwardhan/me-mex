@@ -63,7 +63,7 @@ flowchart TB
 | Module | On dock path | Role |
 |--------|--------------|------|
 | `turn_dispatch.py` | Yes | `resolve_turn_route`, link normalize, dispatch policy |
-| `dispatch_materializer.py` | Yes | Expand `dispatch_tasks` |
+| `dispatch_materializer.py` | Yes | Expand `SupervisorPlan.tasks` |
 | `supervisor_prep.py` | Yes | `prepare_supervisor_fields`, human payload, `plan_incomplete`, tokens |
 | `supervisor_invoke.py` | Yes | `invoke_supervisor_route` |
 | `context_preprocessor.py` | Yes | Crowded-hub hints, scope flags, `graph_candidate_row` shape |

@@ -35,22 +35,22 @@ def _route(utterance: str, fields: dict, *, store, project_id: str) -> dict:
     return decision.model_dump()
 
 
-def test_live_route_intent_gist_then_link_dispatch_tasks(store, project_scoped):
+def test_live_route_intent_gist_then_link_tasks(store, project_scoped):
     fields = {"paper": "https://arxiv.org/pdf/2610.38568"}
     utterance = (
         "Provide me with a high level summary of this paper and also get it connected "
         "to the Genesis node."
     )
     raw = _route(utterance, fields, store=store, project_id=project_scoped.id)
-    tasks = raw.get("dispatch_tasks") or []
+    tasks = raw.get("tasks") or []
     workers = [t.get("worker") for t in tasks]
     assert "gist" in workers and "link" in workers, raw
 
 
-def test_live_route_intent_intradoc_then_link_dispatch_tasks(store, project_scoped):
+def test_live_route_intent_intradoc_then_link_tasks(store, project_scoped):
     fields = {"paper": "https://arxiv.org/pdf/2610.38568"}
     utterance = "Do a deep read of this paper and also connect it to the Genesis node when done."
     raw = _route(utterance, fields, store=store, project_id=project_scoped.id)
-    tasks = raw.get("dispatch_tasks") or []
+    tasks = raw.get("tasks") or []
     workers = [t.get("worker") for t in tasks]
     assert "intradoc" in workers and "link" in workers, raw

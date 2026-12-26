@@ -14,7 +14,7 @@ from app.agents.jobs.job_chain_resolve import resolve_chain_blockers, should_cre
 from app.agents.jobs.job_runtime import worker_handler
 from app.agents.routing.dispatch_materializer import materialize_dispatches
 from app.agents.routing.source_reference import resolve_source_reference
-from app.agents.routing.supervisor_prep import plan_incomplete
+from app.agents.routing.supervisor_prep import plan_incomplete, plan_needs_foreground_dispatch
 from app.agents.routing.turn_dispatch import needs_foreground_dispatch, normalize_link_decision
 from app.agents.session.session_plane import record_routing_source
 from app.agents.turn.context import dispatch_snapshot
@@ -23,7 +23,7 @@ from app.agents.turn.journal import append_turn_effect
 from app.agents.turn.state import TurnState
 from app.agents.workers import job_control_worker
 from app.db import ToolContext, get_store
-from app.llm.schemas import WorkerRoute
+from app.llm.schemas import SupervisorPlan, WorkerRoute
 
 
 def _clarify_payload(
@@ -42,7 +42,7 @@ def materialize_dispatches_node(state: TurnState) -> dict[str, Any]:
     thread_id = state["thread_id"]
     turn_id = state.get("turn_id") or ""
     turn_context = state["turn_context"]
-    decision = WorkerRoute.model_validate(state.get("supervisor_decision") or {})
+    decision = SupervisorPlan.model_validate(state.get("supervisor_decision") or {})
     effective_text = state.get("effective_text") or state["text"]
     scope_blocked = bool(state.get("scope_blocked"))
     project = store.get_project(project_id)
@@ -53,7 +53,7 @@ def materialize_dispatches_node(state: TurnState) -> dict[str, Any]:
             "turn_outcome": "clarify",
             "clarify": _clarify_payload(
                 error_code=str(decision.source_error),
-                detail={"message": str(decision.content or "")},
+                detail={"message": str(decision.reply or "")},
                 route=(
                     "link_clarification"
                     if decision.source_error == "link_resolution"
@@ -62,7 +62,7 @@ def materialize_dispatches_node(state: TurnState) -> dict[str, Any]:
             ),
         }
 
-    dispatch = needs_foreground_dispatch(decision, scope_blocked=scope_blocked)
+    dispatch = plan_needs_foreground_dispatch(decision, scope_blocked=scope_blocked)
     fields = turn_context.get("custom_fields") or {}
     session_jobs = turn_context.get("session_state") or {}
     expanded = materialize_dispatches(
@@ -300,9 +300,10 @@ def materialize_dispatches_node(state: TurnState) -> dict[str, Any]:
 
     multi_count = len(background_decisions) if background_decisions else len(dispatch_decisions)
     had_executable = dispatch_pending or bool(job_control_results) or had_sync_scratch
+    primary_worker = decision.tasks[0].worker if decision.tasks else "conversation"
     speak_plan = _build_speak_plan(
         decision=decision,
-        worker_kind=decision.worker,
+        worker_kind=primary_worker,
         job_control_results=job_control_results,
         dispatch_pending=dispatch_pending,
         background_decisions=background_decisions,
@@ -334,7 +335,7 @@ def materialize_dispatches_node(state: TurnState) -> dict[str, Any]:
 
 def _build_speak_plan(
     *,
-    decision: WorkerRoute,
+    decision: SupervisorPlan,
     worker_kind: str,
     job_control_results: list[dict[str, Any]],
     dispatch_pending: bool,
@@ -393,7 +394,9 @@ def _build_speak_plan(
     if had_executable and segments:
         mode = "segments"
     elif not had_executable:
-        if decision.intent == "status":
+        from app.agents.routing.supervisor_prep import plan_status_intent
+
+        if plan_status_intent(decision):
             mode = "job_status"
         elif decision.reply and conversation_only:
             mode = "supervisor_reply"

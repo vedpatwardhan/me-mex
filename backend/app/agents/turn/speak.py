@@ -19,7 +19,7 @@ from app.agents.turn.conversation_utterance import (
     segments_coalesce_compatible,
 )
 from app.agents.turn.utterance_facts import job_status_utterance_facts
-from app.llm.schemas import WorkerRoute
+from app.llm.schemas import SupervisorPlan
 
 
 def _intent_from_name(name: str) -> UtteranceIntent:
@@ -63,7 +63,7 @@ async def astream_post_graph_reply(
 ) -> AsyncIterator[dict[str, Any]]:
     """Stream one user-facing reply from graph ``speak_plan`` or ``clarify``."""
     clarify = turn_state.get("clarify")
-    decision = WorkerRoute.model_validate(turn_state.get("supervisor_decision") or {})
+    decision = SupervisorPlan.model_validate(turn_state.get("supervisor_decision") or {})
     effective_text = str(turn_state.get("effective_text") or text)
     user_message = effective_text or text
 

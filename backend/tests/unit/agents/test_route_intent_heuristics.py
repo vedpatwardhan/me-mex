@@ -1,6 +1,6 @@
 """Post-supervisor route heuristics without invoking Colab."""
 
-from app.agents.routing.supervisor_invoke import supervisor_route_on_invoke_failure
+from app.agents.routing.supervisor_invoke import supervisor_plan_on_invoke_failure
 from app.agents.workers import reconcile_supervisor_source_fields
 from app.llm.schemas import WorkerRoute
 from app.prompts import load_prompt
@@ -43,18 +43,15 @@ def test_supervisor_source_selection_validates_arbitrary_custom_field():
 
 
 def test_supervisor_invoke_failure_falls_back_to_conversation_only():
-    decision = supervisor_route_on_invoke_failure()
-    assert (decision.worker, decision.intent, decision.dispatch) == (
-        "conversation",
-        "conversation",
-        False,
-    )
+    plan = supervisor_plan_on_invoke_failure()
+    assert plan.source_error == "supervisor_invoke_failed"
+    assert plan.tasks == []
 
 
-def test_worker_route_prompt_covers_scope_and_dispatch_tasks():
+def test_worker_route_prompt_covers_scope_and_tasks():
     prompt = load_prompt("worker_route", project_scope="x")
     assert "project_scope_status" in prompt
-    assert "dispatch_tasks" in prompt
-    assert "Chained work overrides" in prompt
+    assert "`tasks`" in prompt
+    assert "Chained gist" in prompt
     assert "resolved_refs" in prompt
     assert "x" in prompt

@@ -1,4 +1,4 @@
-"""Mechanical expansion of Supervisor dispatch_tasks (no utterance pattern matching)."""
+"""Mechanical expansion of Supervisor ``tasks`` (no utterance pattern matching)."""
 
 from __future__ import annotations
 
@@ -7,12 +7,11 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from app.agents.routing.source_reference import _references_in, resolve_source_reference
-from app.llm.schemas import DispatchTask, WorkerRoute
+from app.llm.schemas import RouteTask, SupervisorPlan, WorkerRoute
 
 CLARIFICATION_CODES = {
     "multi_source_plan_required": (
-        "Multiple sources or jobs need an explicit per-item plan "
-        "(dispatch_tasks or one action per source)."
+        "Multiple sources or jobs need an explicit per-item plan (one task per source)."
     ),
     "job_action_missing": (
         "Each job control action needs job_action: pause, resume, cancel, or delete."
@@ -22,12 +21,12 @@ CLARIFICATION_CODES = {
         "The selected source field does not contain a readable link or arXiv ID."
     ),
     "job_not_in_queue": "That job could not be found among open jobs for this thread.",
-    "dispatch_tasks_empty": "No actions were listed in dispatch_tasks.",
+    "tasks_empty": "No actions were listed in tasks.",
     "supervisor_source_error": "Supervisor reported a source resolution problem.",
     "task_validation_error": "A dispatch task failed validation.",
     "link_resolution": "Link placement needs a clear ROOT and destination node.",
     "chain_plan_incomplete": (
-        "Chained work in dispatch_tasks must set defer, after_job_ids, or after_affinity_keys "
+        "Chained work in tasks must set defer, after_job_ids, or after_affinity_keys "
         "on each successor task."
     ),
     "supervisor_invoke_failed": "Routing could not be planned for this turn. Please try again.",
@@ -35,6 +34,9 @@ CLARIFICATION_CODES = {
         "The routing plan looked incomplete for this turn. Please try again or split the request."
     ),
 }
+
+# Legacy code keys map to new messages where tests still assert old codes.
+CLARIFICATION_CODES["dispatch_tasks_empty"] = CLARIFICATION_CODES["tasks_empty"]
 
 
 @dataclass(frozen=True)
@@ -47,7 +49,7 @@ class ClarificationDetail:
 
 @dataclass(frozen=True)
 class MultiDispatchResult:
-    """Outcome of expanding a Supervisor decision into zero or more ``WorkerRoute`` rows."""
+    """Outcome of expanding a Supervisor plan into zero or more ``WorkerRoute`` rows."""
 
     decisions: list[WorkerRoute]
     clarification: ClarificationDetail | None = None
@@ -59,15 +61,7 @@ class MultiDispatchResult:
 
 
 def clarification_message(code: str, *, extra: str = "") -> str:
-    """Map a materializer clarification code to user-visible text.
-
-    Args:
-        code: Key in ``CLARIFICATION_CODES``.
-        extra: Optional override for supervisor or validation errors.
-
-    Returns:
-        Human-readable clarification string.
-    """
+    """Map a materializer clarification code to user-visible text."""
     base = CLARIFICATION_CODES.get(code, CLARIFICATION_CODES["task_validation_error"])
     if extra and code == "supervisor_source_error":
         return extra
@@ -77,27 +71,12 @@ def clarification_message(code: str, *, extra: str = "") -> str:
 
 
 def _field_sort_key(name: str) -> tuple[int, str]:
-    """Sort custom field names by embedded numeric suffix, then lexicographically.
-
-    Args:
-        name: Custom field key from the dock.
-
-    Returns:
-        Tuple suitable for ``sorted(..., key=...)``.
-    """
     match = re.search(r"(\d+)", name)
     return (int(match.group(1)) if match else 999, name)
 
 
 def ordered_field_references(fields: dict[str, Any]) -> list[tuple[str, str]]:
-    """List ``(field_name, first_url_or_arxiv_ref)`` pairs in stable field order.
-
-    Args:
-        fields: Dock custom fields (skips ``raw_text`` and empty values).
-
-    Returns:
-        Ordered pairs of fields that contain at least one source reference.
-    """
+    """List ``(field_name, first_url_or_arxiv_ref)`` pairs in stable field order."""
     rows: list[tuple[str, str]] = []
     for name, value in sorted((fields or {}).items(), key=lambda item: _field_sort_key(item[0])):
         if name == "raw_text" or value is None:
@@ -109,14 +88,6 @@ def ordered_field_references(fields: dict[str, Any]) -> list[tuple[str, str]]:
 
 
 def _known_job_ids(session_jobs: dict[str, Any] | None) -> set[str]:
-    """Collect job ids from session briefing active and recent job buckets.
-
-    Args:
-        session_jobs: ``session_state`` or compatible dict with job lists.
-
-    Returns:
-        Set of string job ids visible to validation.
-    """
     ids: set[str] = set()
     for bucket in ("active_jobs", "recent_jobs"):
         for job in (session_jobs or {}).get(bucket) or []:
@@ -126,60 +97,15 @@ def _known_job_ids(session_jobs: dict[str, Any] | None) -> set[str]:
     return ids
 
 
-def _task_to_route(task: DispatchTask) -> WorkerRoute:
-    """Convert one Supervisor ``DispatchTask`` into a ``WorkerRoute``.
-
-    Args:
-        task: Single entry from ``WorkerRoute.dispatch_tasks``.
-
-    Returns:
-        Equivalent ``WorkerRoute`` for downstream dispatch and validation.
-    """
-    return WorkerRoute(
-        worker=task.worker,
-        intent=task.intent,
-        dispatch=task.dispatch,
-        reply=task.reply,
-        source_field=task.source_field,
-        source_reference=task.source_reference,
-        source_error=task.source_error,
-        title=task.title,
-        content=task.content,
-        target_id=task.target_id,
-        job_action=task.job_action,
-        root_id=task.root_id,
-        target_ids=task.target_ids,
-        defer=task.defer,
-        after_job_ids=task.after_job_ids,
-        after_affinity_keys=task.after_affinity_keys,
-    )
-
-
 _CHAIN_SPECIALISTS = frozenset({"gist", "intradoc", "link", "reorg", "retrieval"})
+_INGEST_WORKERS = frozenset({"gist", "intradoc"})
 
 
-def _parallel_dispatch_pair(prev: DispatchTask, curr: DispatchTask) -> bool:
-    """Return True when adjacent tasks are independent parallel source dispatches.
-
-    Args:
-        prev: Earlier task in ``dispatch_tasks``.
-        curr: Following task in the same list.
-
-    Returns:
-        True when both specify different ``source_field`` values (no chain blockers).
-    """
+def _parallel_dispatch_pair(prev: RouteTask, curr: RouteTask) -> bool:
     return bool(prev.source_field and curr.source_field and prev.source_field != curr.source_field)
 
 
-def _validate_dispatch_tasks_chain(tasks: list[DispatchTask]) -> ClarificationDetail | None:
-    """Require explicit defer or ``after_*`` fields on chained specialist tasks.
-
-    Args:
-        tasks: Ordered ``dispatch_tasks`` from the Supervisor.
-
-    Returns:
-        ``chain_plan_incomplete`` clarification when ordering is ambiguous, else None.
-    """
+def _validate_tasks_chain(tasks: list[RouteTask]) -> ClarificationDetail | None:
     for index in range(1, len(tasks)):
         prev, curr = tasks[index - 1], tasks[index]
         if prev.worker not in _CHAIN_SPECIALISTS or curr.worker not in _CHAIN_SPECIALISTS:
@@ -203,17 +129,7 @@ def _validate_task(
     custom_fields: dict[str, Any],
     session_jobs: dict[str, Any] | None,
 ) -> ClarificationDetail | None:
-    """Validate one materialized route before enqueue (jobs, sources, links).
-
-    Args:
-        route: Candidate ``WorkerRoute`` from a dispatch task or fan-out.
-        effective_text: User utterance after custom-field injection.
-        custom_fields: Dock custom fields for source resolution.
-        session_jobs: Session job snapshot for id validation.
-
-    Returns:
-        ``ClarificationDetail`` when invalid, else None.
-    """
+    """Validate one materialized route before enqueue (jobs, sources, links)."""
     if route.worker == "job_control" or route.intent == "job_control":
         if route.job_action not in {"pause", "resume", "cancel", "delete", "run"}:
             return ClarificationDetail(code="job_action_missing")
@@ -272,16 +188,6 @@ def _apply_source_resolution(
     effective_text: str,
     custom_fields: dict[str, Any],
 ) -> WorkerRoute:
-    """Fill ``source_reference`` / ``source_field`` from utterance and custom fields.
-
-    Args:
-        route: Route for a source worker intent.
-        effective_text: User text used to resolve URLs and arXiv ids.
-        custom_fields: Dock fields passed to ``resolve_source_reference``.
-
-    Returns:
-        Original route or a copy with resolved source fields when a URL is found.
-    """
     if route.intent not in {"source_summary", "source_analysis"}:
         return route
     source = resolve_source_reference(
@@ -298,39 +204,32 @@ def _apply_source_resolution(
     return route
 
 
-def _multi_source_gate_violation(decision: WorkerRoute, fields: dict[str, Any]) -> bool:
-    """True when multiple URL fields require ``dispatch_tasks`` or fan-out plan.
-
-    Args:
-        decision: Top-level Supervisor decision before expansion.
-        fields: Custom fields containing two or more source references.
-
-    Returns:
-        True if the decision is an underspecified multi-source dispatch.
-    """
+def _multi_source_gate_violation(plan: SupervisorPlan, fields: dict[str, Any]) -> bool:
+    """True when multiple URL fields need explicit per-source ``tasks``."""
     url_fields = ordered_field_references(fields)
     if len(url_fields) < 2:
         return False
-    if decision.dispatch_tasks or decision.fan_out_same_worker:
+    tasks = plan.tasks
+    if len(tasks) >= 2:
         return False
-    if (
-        decision.worker == "conversation"
-        and not decision.dispatch
-        and decision.reply
-        and not decision.dispatch_tasks
-    ):
+    if not tasks:
+        return bool(plan.reply)
+    task = tasks[0]
+    if task.worker == "conversation" and not task.dispatch and plan.reply:
         return True
-    if not decision.multi_action:
+    if not task.dispatch:
         return False
-    if not decision.dispatch:
+    if task.worker not in _INGEST_WORKERS | {"link", "reorg", "retrieval"}:
         return False
-    if decision.worker not in {"gist", "intradoc", "link", "reorg", "retrieval"}:
-        return False
-    return bool(decision.source_field or decision.source_reference)
+    return bool(task.source_field or task.source_reference)
+
+
+def _plan_to_route(task: RouteTask) -> WorkerRoute:
+    return WorkerRoute.model_validate(task.model_dump())
 
 
 def materialize_dispatches(
-    decision: WorkerRoute,
+    decision: SupervisorPlan | dict[str, Any] | Any,
     *,
     effective_text: str,
     custom_fields: dict[str, Any] | None,
@@ -340,100 +239,72 @@ def materialize_dispatches(
     introduction: str = "",
     routing_context: dict[str, Any] | None = None,
 ) -> MultiDispatchResult:
-    """Validate Supervisor output and emit one ``WorkerRoute`` per action.
-
-    Handles ``dispatch_tasks``, gist/intradoc fan-out across URL fields, multi-source
-    gates, source errors, and per-task chain validation.
-
-    Args:
-        decision: Raw Supervisor ``WorkerRoute``.
-        effective_text: Utterance after custom-field preprocessing.
-        custom_fields: Dock custom fields for references and fan-out.
-        session_jobs: Job lists for control/status validation.
-        dispatch_allowed: Whether foreground dock dispatch is permitted.
-        project_id: Project id (reserved for future validation hooks).
-        introduction: Project scope text (reserved for future validation hooks).
-
-    Returns:
-        ``MultiDispatchResult`` with routes and optional ``clarification``.
-    """
-    from app.agents.routing.supervisor_prep import apply_intradoc_staging_protocol
-
+    """Validate Supervisor plan and emit one ``WorkerRoute`` per ``tasks`` row."""
+    _ = dispatch_allowed, project_id, introduction, routing_context
+    plan = (
+        decision
+        if isinstance(decision, SupervisorPlan)
+        else SupervisorPlan.model_validate(decision)
+    )
     fields = custom_fields or {}
-    staging_context = routing_context or {"custom_fields": fields}
-    decision = apply_intradoc_staging_protocol(decision, staging_context)
 
-    if decision.source_error and decision.source_error in CLARIFICATION_CODES:
+    if plan.source_error and plan.source_error in CLARIFICATION_CODES:
         return MultiDispatchResult(
             decisions=[],
             clarification=ClarificationDetail(
-                code=str(decision.source_error),
-                detail={"message": str(decision.content or "")} if decision.content else {},
+                code=str(plan.source_error),
+                detail={},
             ),
         )
 
-    if decision.dispatch_tasks:
-        chain_err = _validate_dispatch_tasks_chain(list(decision.dispatch_tasks))
-        if chain_err:
-            return MultiDispatchResult(decisions=[], clarification=chain_err)
-        routes: list[WorkerRoute] = []
-        for task in decision.dispatch_tasks:
-            route = _task_to_route(task)
-            error = _validate_task(
-                route,
-                effective_text=effective_text,
-                custom_fields=fields,
-                session_jobs=session_jobs,
-            )
-            if error:
-                return MultiDispatchResult(decisions=[], clarification=error)
-            route = _apply_source_resolution(
-                route,
-                effective_text=effective_text,
-                custom_fields=fields,
-            )
-            routes.append(route)
-        if not routes:
+    tasks = list(plan.tasks)
+    if not tasks:
+        if _multi_source_gate_violation(plan, fields):
             return MultiDispatchResult(
                 decisions=[],
-                clarification=ClarificationDetail(code="dispatch_tasks_empty"),
+                clarification=ClarificationDetail(code="multi_source_plan_required"),
             )
-        return MultiDispatchResult(decisions=routes)
+        if plan.source_error:
+            return MultiDispatchResult(
+                decisions=[],
+                clarification=ClarificationDetail(
+                    code="supervisor_source_error",
+                    detail={"message": str(plan.source_error)},
+                ),
+            )
+        return MultiDispatchResult(decisions=[])
 
-    if decision.fan_out_same_worker and dispatch_allowed and decision.dispatch:
-        if decision.worker not in {"gist", "intradoc"}:
-            return MultiDispatchResult(decisions=[decision])
-        if decision.intent not in {"source_summary", "source_analysis"}:
-            return MultiDispatchResult(decisions=[decision])
-        field_refs = ordered_field_references(fields)
-        if len(field_refs) <= 1:
-            return MultiDispatchResult(decisions=[decision])
-        clones: list[WorkerRoute] = []
-        for field_name, ref in field_refs:
-            cloned = decision.model_copy(deep=True)
-            cloned.source_field = field_name
-            cloned.source_reference = ref
-            clones.append(cloned)
-        return MultiDispatchResult(decisions=clones)
-
-    if _multi_source_gate_violation(decision, fields):
+    if _multi_source_gate_violation(plan, fields):
         return MultiDispatchResult(
             decisions=[],
             clarification=ClarificationDetail(code="multi_source_plan_required"),
         )
 
-    if decision.source_error:
+    chain_err = _validate_tasks_chain(tasks)
+    if chain_err:
+        return MultiDispatchResult(decisions=[], clarification=chain_err)
+
+    routes: list[WorkerRoute] = []
+    for task in tasks:
+        route = _plan_to_route(task)
+        error = _validate_task(
+            route,
+            effective_text=effective_text,
+            custom_fields=fields,
+            session_jobs=session_jobs,
+        )
+        if error:
+            return MultiDispatchResult(decisions=[], clarification=error)
+        route = _apply_source_resolution(
+            route,
+            effective_text=effective_text,
+            custom_fields=fields,
+        )
+        routes.append(route)
+
+    if not routes:
         return MultiDispatchResult(
             decisions=[],
-            clarification=ClarificationDetail(
-                code="supervisor_source_error",
-                detail={"message": str(decision.source_error)},
-            ),
+            clarification=ClarificationDetail(code="tasks_empty"),
         )
-
-    single = _apply_source_resolution(
-        decision,
-        effective_text=effective_text,
-        custom_fields=fields,
-    )
-    return MultiDispatchResult(decisions=[single])
+    return MultiDispatchResult(decisions=routes)

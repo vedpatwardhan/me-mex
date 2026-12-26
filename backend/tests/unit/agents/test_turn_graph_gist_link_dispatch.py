@@ -3,7 +3,7 @@
 from unittest.mock import patch
 
 from app.agents.turn.graph import invoke_turn_graph
-from app.llm.schemas import DispatchTask, WorkerRoute
+from app.llm.schemas import RouteTask, SupervisorPlan
 
 
 @patch("app.agents.turn.execute.job_runtime.dispatch_background_worker")
@@ -21,20 +21,17 @@ def test_invoke_dock_gist_link_creates_pending_link_sse_path(
     paper = "https://arxiv.org/pdf/2610.38568"
     genesis_id = project_scoped.genesis_node_id
 
-    decision = WorkerRoute(
-        worker="conversation",
-        intent="conversation",
-        dispatch=False,
-        multi_action=True,
-        dispatch_tasks=[
-            DispatchTask(
+    decision = SupervisorPlan(
+        reply=None,
+        tasks=[
+            RouteTask(
                 worker="gist",
                 intent="source_summary",
                 dispatch=True,
                 source_field="paper",
                 source_reference=paper,
             ),
-            DispatchTask(
+            RouteTask(
                 worker="link",
                 intent="link",
                 dispatch=True,

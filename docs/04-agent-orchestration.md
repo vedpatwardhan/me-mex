@@ -269,7 +269,7 @@ Until scope is saved, **no** gist ROOT / intra-doc / link / reorg **writes** (in
 
 ### 8.1 Supervisor-only planning (normative)
 
-The **Supervisor LLM** is the sole **planner** for multi-action turns. It must emit a complete `dispatch_tasks` array (or `fan_out_same_worker`) when the user requests multiple sources, chained specialist+link work, or several dock job operations.
+The **Supervisor LLM** is the sole **planner** for every turn. It emits `SupervisorPlan` (`reply` + ordered `tasks`) — one row per source, chained step, or job action.
 
 | Layer | Role |
 |-------|------|

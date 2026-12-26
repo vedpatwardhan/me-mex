@@ -51,7 +51,7 @@ def _supervisor_decision(
 
 
 def _assert_gist_genesis_chain(raw: dict, *, source_substr: str, genesis_id: str) -> None:
-    tasks = raw.get("dispatch_tasks") or []
+    tasks = raw.get("tasks") or []
     workers = [t.get("worker") for t in tasks]
     assert "gist" in workers and "link" in workers, raw
     gist_rows = [t for t in tasks if t.get("worker") == "gist"]
@@ -69,7 +69,7 @@ def _assert_gist_genesis_chain(raw: dict, *, source_substr: str, genesis_id: str
 
 
 @pytest.mark.llm
-def test_live_supervisor_raw_gist_then_link_dispatch_tasks(store, project_scoped):
+def test_live_supervisor_raw_gist_then_link_tasks(store, project_scoped):
     fields = {"paper": "https://arxiv.org/pdf/2610.38568"}
     utterance = (
         "Provide me with a high level summary of this paper and also get it connected "
@@ -84,11 +84,11 @@ def test_live_supervisor_raw_gist_then_link_dispatch_tasks(store, project_scoped
 
 
 @pytest.mark.llm
-def test_live_supervisor_raw_intradoc_then_link_dispatch_tasks(store, project_scoped):
+def test_live_supervisor_raw_intradoc_then_link_tasks(store, project_scoped):
     fields = {"paper": "https://arxiv.org/pdf/2610.38568"}
     utterance = "Do a deep read of this paper and also connect it to the Genesis node when done."
     raw = _supervisor_decision(utterance, fields, store=store, project_id=project_scoped.id)
-    tasks = raw.get("dispatch_tasks") or []
+    tasks = raw.get("tasks") or []
     workers = [t.get("worker") for t in tasks]
     assert "intradoc" in workers and "link" in workers, raw
 
@@ -161,7 +161,7 @@ def test_live_supervisor_raw_gist_genesis_while_other_paper_jobs_open(store, pro
         source_substr="2610.20951",
         genesis_id=project_scoped.genesis_node_id,
     )
-    link_rows = [t for t in raw.get("dispatch_tasks") or [] if t.get("worker") == "link"]
+    link_rows = [t for t in raw.get("tasks") or [] if t.get("worker") == "link"]
     after = link_rows[0].get("after_job_ids") or []
     assert "job_b41a6a54d8ff" not in after
     assert "job_21fef0531764" not in after
@@ -181,14 +181,14 @@ THREE_PAPER_FIELDS = {
 
 
 @pytest.mark.llm
-def test_live_supervisor_raw_three_paper_mixed_dispatch_tasks(store, project_scoped):
+def test_live_supervisor_raw_three_paper_mixed_tasks(store, project_scoped):
     raw = _supervisor_decision(
         THREE_PAPER_TEXT, THREE_PAPER_FIELDS, store=store, project_id=project_scoped.id
     )
-    assert len(raw.get("dispatch_tasks") or []) == 3, raw
-    workers = {t.get("worker") for t in raw["dispatch_tasks"]}
+    assert len(raw.get("tasks") or []) == 3, raw
+    workers = {t.get("worker") for t in raw["tasks"]}
     assert workers == {"gist", "intradoc"}
-    gist_count = sum(1 for t in raw["dispatch_tasks"] if t.get("worker") == "gist")
+    gist_count = sum(1 for t in raw["tasks"] if t.get("worker") == "gist")
     assert gist_count == 2
-    fields = {t.get("source_field") for t in raw["dispatch_tasks"]}
+    fields = {t.get("source_field") for t in raw["tasks"]}
     assert fields == {"paper1", "paper2", "paper3"}
