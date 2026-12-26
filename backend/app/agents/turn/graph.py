@@ -40,7 +40,7 @@ def resolve_references_node(state: TurnState) -> dict[str, Any]:
     """LangGraph node: utterance + pins → ``resolved_refs``, then enrich ``turn_context``.
 
     Calls ``resolve_graph_references`` then ``merge_resolved_refs_in_place`` so the
-    Supervisor sees ``resolved_refs`` and binding hints on the canonical ``turn_context``.
+    Supervisor sees ``resolved_refs`` and ``link_target_rows`` on the canonical ``turn_context``.
     """
     store = get_store()
     turn_context = state["turn_context"]

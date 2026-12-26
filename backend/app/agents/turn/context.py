@@ -26,6 +26,7 @@ class TurnContext(TypedDict, total=False):
     resolved_name_rows: list[dict[str, Any]]
     project_scope_status: str
     planning_contract: dict[str, Any]
+    link_target_rows: list[dict[str, str]]
 
 
 def build_turn_context(
@@ -112,6 +113,27 @@ def merge_resolved_refs_in_place(
             if name not in known:
                 rows.append({"name": name, "node_id": nid})
         turn["resolved_name_rows"] = rows
+    attach_link_targets_in_place(turn, store=store, project_id=project_id)
+
+
+def attach_link_targets_in_place(
+    turn: TurnContext,
+    *,
+    store: Store,
+    project_id: str,
+) -> None:
+    """Store-backed link menu rows for ``resolved_refs.node_ids`` (once per resolve pass)."""
+    from app.agents.routing.referenced_nodes import (
+        link_target_rows_from_referenced,
+        referenced_node_row_map,
+    )
+
+    resolved = turn.get("resolved_refs") or {}
+    resolved_ids = {str(nid) for nid in (resolved.get("node_ids") or [])}
+    row_map = referenced_node_row_map(store, project_id, turn)
+    turn["link_target_rows"] = link_target_rows_from_referenced(
+        row_map, resolved_node_ids=resolved_ids
+    )
 
 
 def dispatch_snapshot(

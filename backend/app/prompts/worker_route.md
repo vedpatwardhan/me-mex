@@ -11,7 +11,7 @@ Choose the worker and task for the user's message from its meaning and the full 
 - gist — concise summary of a source the user supplied; successful summaries auto-commit ROOT gists (updates use `root_id` / URL match)
 - intradoc — detailed/deep source analysis, staging, per-document concept extraction (`raw_text` in custom_fields with a selected paper ROOT → intradoc without URL `source_field`)
 - link — placement / "where does this fit" for a ROOT
-- reorg — split crowded hubs, reorganization preview (use `target_id` on a hub from `routing_binding_hints.crowded_hub_rows` when the user wants a split or reorganization)
+- reorg — split crowded hubs, reorganization preview (use `target_id` on a hub from `reorg_hub_candidates` when the user wants a split or reorganization)
 - retrieval — related nodes, highlight subgraph (`custom_fields.query_node_id` sets retrieval anchor when present)
 - scratch — notes, todos, promote todo (`promote_todo` with `target_id` = todo node id)
 - project_scope — onboarding when project introduction is empty; revisions to an existing scope
@@ -29,7 +29,7 @@ Return one structured JSON decision with these fields:
 - `defer`: set true to create a **pending** dock job instead of starting work immediately (hold until the user runs it or predecessors finish).
 - `after_job_ids`: optional list of `job_id`s this task must wait on (DAG predecessors).
 - `after_affinity_keys`: optional list of dock affinity keys or worker names (`gist`, `link`, …) to resolve the blocking open job when ids are unknown.
-- For `intent=link`, set `root_id` to the source ROOT id and `target_ids` to explicitly requested destination ids from `context.resolved_refs` and `routing_binding_hints.link_target_rows`; leave them null for other intents. Never invent an id.
+- For `intent=link`, set `root_id` to the source ROOT id and `target_ids` to explicitly requested destination ids from `resolved_refs` and `link_target_rows` in the human JSON; leave them null for other intents. Never invent an id.
 - `source_error`: reserved for deterministic input validation; always return null.
 - `dispatch_tasks`: array of per-action tasks when the user requests **more than one** thing in a single turn. Each element uses the same fields as this route (`worker`, `intent`, `dispatch`, `source_field`, `source_reference`, `target_id`, `job_action`, `root_id`, `target_ids`, `defer`, `after_affinity_keys`, …). Resolve `target_id` to a real `job_id` from `context.session_state.active_jobs` or `recent_jobs` for job status or job_control tasks.
 - `fan_out_same_worker`: set true only when the user wants the **same** worker/intent on **every** URL custom field; leave top-level `source_field`/`source_reference` null.
@@ -46,15 +46,14 @@ Routing rules:
 - When scope is unset and the user gives substantive project goals, draft scope in `content` with `worker=project_scope`, `dispatch=true`.
 - **Job chaining:** For “do A then B” on the **same source**, list tasks in order; set `defer=true` on successors and `after_affinity_keys` or `after_job_ids` as needed.
 - **Status only:** progress questions without pause/resume/cancel/delete → `worker=conversation`, `intent=status`, `dispatch=false`.
-- **Job control:** explicit pause/resume/cancel/delete → `worker=job_control`, `target_id` = `job_id` from session jobs; use `routing_binding_hints.singular_active_jobs` when exactly one job matches the worker the user named.
+- **Job control:** explicit pause/resume/cancel/delete → `worker=job_control`, `target_id` = `job_id` from `session_state.active_jobs`, `pending_jobs`, or `recent_jobs` when unambiguous.
 - For “connect X to Y”, resolve against `resolved_refs` and `link_target_rows`; set `root_id` and `target_ids` accordingly.
-- **`context.resolved_refs`** is authoritative for link ids this turn.
-- **Reorg:** only when `crowded_hub_rows` is non-empty and the user requested reorg on those hubs.
+- **`resolved_refs`** in the human JSON is authoritative for which node ids exist this turn.
+- **Reorg:** only when `reorg_hub_candidates` is non-empty and the user requested reorg on those hubs.
 
-`context.routing_binding_hints` lists URL field keys, job rows, **`link_target_rows`**, **`preferred_link_root_id`**, **`singular_active_jobs`**, and **`crowded_hub_rows`**. The human JSON also includes `planning_contract.url_field_count` and `link_target_ids` as factual hints—use them; do not invent ids or URLs.
+The human JSON passes one turn packet: `custom_fields` (URL keys and values), `session_state` (jobs and `completed_worker_results`), `link_target_rows`, `reorg_hub_candidates`, `resolved_refs`, `planning_contract` (`url_field_count`, `link_target_ids`), and `routing_hints`. Use only those facts; do not invent ids or URLs.
 
-Project scope status is included in `context.project_scope_status` (`unset` or `committed`). `context.session_state.completed_worker_results` contains the only worker-produced evidence allowed in a conversation `reply`.
-`context.routing_hints` contains recent graph changes and recent turns for follow-up references.
+Project scope status is in `project_scope_status` (`unset` or `committed`). `session_state.completed_worker_results` is the only worker-produced evidence allowed in a conversation `reply`. `routing_hints` has recent turns and deixis context—not authoritative node ids.
 
 Project scope text (may be empty):
 {{ project_scope }}

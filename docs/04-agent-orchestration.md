@@ -127,7 +127,7 @@ Every turn (voice or REST):
 **Supervisor graph node** (entry; deterministic prep + routing LLM):
 
 - **`custom_fields` → utterance merge** happens once at **`invoke_turn_graph`** entry (`apply_custom_fields_to_text`).
-- **`TurnState.turn_context`** is the single stored routing packet; reference resolve mutates it in place; **`prepare_supervisor_fields`** adds Supervisor-only keys on the same object; jobs get an ephemeral **`dispatch_snapshot`** only.
+- **`TurnState.turn_context`** is the single stored routing packet; reference resolve mutates it in place (`resolved_refs`, `link_target_rows`); **`prepare_supervisor_fields`** adds scope/planning keys; Supervisor human JSON slices that packet; jobs get an ephemeral **`dispatch_snapshot`** only.
 - **`route_intent`** → **`invoke_supervisor_route`** ([§8](#8-supervisor-routing-intent--agent)); P1 **scope_blocked** until introduction is set (see §7).
 - Project introduction is injected into worker/supervisor prompts at invoke time—not inside this node.
 
@@ -273,7 +273,7 @@ The **Supervisor LLM** is the sole **planner** for multi-action turns. It must e
 
 | Layer | Role |
 |-------|------|
-| [`supervisor_prep.prepare_supervisor_fields`](../backend/app/agents/routing/supervisor_prep.py) | Binding hints + slim `planning_contract` on `turn_context` |
+| [`supervisor_prep.prepare_supervisor_fields`](../backend/app/agents/routing/supervisor_prep.py) | Scope status + slim `planning_contract` on `turn_context` |
 | [`supervisor_invoke.invoke_supervisor_route`](../backend/app/agents/routing/supervisor_invoke.py) | One `supervisor.invoke` → `WorkerRoute` JSON |
 | [`workers.route_intent`](../backend/app/agents/workers/__init__.py) | Always Supervisor (no routing shortcuts); staging + source reconcile |
 | [`dispatch_materializer.materialize_dispatches`](../backend/app/agents/dispatch_materializer.py) | Validate tasks, fan out routes (`chain_plan_incomplete`, `multi_source_plan_required` → clarify); **no** auto `defer` / `after_affinity_keys` wiring |
@@ -286,7 +286,7 @@ The **Supervisor LLM** is the sole **planner** for multi-action turns. It must e
 
 **Allowed:** P1 write-worker scope gate, source URL validation, post-LLM intradoc staging normalize (`raw_text` + ROOT), runtime [`materialize_successor_context`](../backend/app/agents/job_chain.py) for declared deferred links, affinity resolution for Supervisor-provided `after_*`.
 
-Single Supervisor system prompt ([`worker_route.md`](../backend/app/prompts/worker_route.md)); per-turn facts live in the human JSON (`routing_binding_hints`, `custom_fields`, jobs). No `force_gist_commit` / `force_scope_commit` routing flags.
+Single Supervisor system prompt ([`worker_route.md`](../backend/app/prompts/worker_route.md)); per-turn facts live in the human JSON (sliced from `turn_context`). No `force_gist_commit` / `force_scope_commit` routing flags.
 
 Live tests that assert chaining call **`invoke_supervisor_route`** or **`route_intent`**—see [11-testing.md](./11-testing.md) §10.
 

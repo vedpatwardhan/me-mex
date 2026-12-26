@@ -29,8 +29,8 @@ def _route(utterance: str, *, introduction: str, store) -> dict:
             "pending_approval_count": 0,
         },
     }
-    binding = prepare_supervisor_fields(turn, project, store=store)
-    decision = invoke_supervisor_route(utterance, turn, project=project, routing_binding=binding)
+    prepare_supervisor_fields(turn, project)
+    decision = invoke_supervisor_route(utterance, turn, project=project)
     decision = reconcile_supervisor_source_fields(decision, text=utterance, fields={})
     assert not plan_incomplete(decision, turn), decision.model_dump()
     return decision.model_dump()

@@ -110,5 +110,4 @@ def apply_dispatch_root(context: dict[str, Any], root_id: str) -> dict[str, Any]
         node_ids.append(rid)
     resolved["node_ids"] = node_ids
     out["resolved_refs"] = resolved
-    out.pop("pinned_root_id", None)
     return out

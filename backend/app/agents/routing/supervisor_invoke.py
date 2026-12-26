@@ -47,12 +47,11 @@ def invoke_supervisor_route(
     turn_context: TurnContext,
     *,
     project: Any,
-    routing_binding: dict[str, Any],
 ) -> WorkerRoute:
     """One Supervisor LLM call; ``turn_context`` must already include ``prepare_supervisor_fields``."""
     intro = (project.introduction or "").strip()
     payload = json.dumps(
-        supervisor_human_payload(text, turn_context, routing_binding),
+        supervisor_human_payload(text, turn_context),
         ensure_ascii=False,
     )
     try:

@@ -25,4 +25,3 @@ def test_apply_dispatch_root_updates_selection():
     assert merged["supervisor_decision"]["root_id"] == "root_9"
     assert merged["selected_node_ids"] == ["root_9"]
     assert merged["resolved_refs"]["node_ids"] == ["root_9"]
-    assert "pinned_root_id" not in merged

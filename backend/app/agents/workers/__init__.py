@@ -121,12 +121,11 @@ def route_intent(
     """
     fields = turn_context.get("custom_fields") or {}
 
-    # 1) Prep: stamp scope status, pin a ROOT from selection/refs, build planning_contract +
-    #    routing_binding_hints (URLs, jobs, link targets, reorg hubs) for the Supervisor JSON.
-    binding = prepare_supervisor_fields(turn_context, project, store=store)
+    # 1) Prep: scope status + planning_contract on turn_context (link_target_rows set at resolve).
+    prepare_supervisor_fields(turn_context, project)
 
     # 2) Single Supervisor LLM call → WorkerRoute (worker, intent, dispatch_tasks, sources, …).
-    decision = invoke_supervisor_route(text, turn_context, project=project, routing_binding=binding)
+    decision = invoke_supervisor_route(text, turn_context, project=project)
 
     # 3) Post-LLM rule: pasted raw_text + exactly one selected paper ROOT → intradoc uses inline
     #    text; drop source_reference so workers do not try to fetch a URL field instead.
