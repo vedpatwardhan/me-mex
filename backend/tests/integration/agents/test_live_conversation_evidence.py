@@ -50,7 +50,14 @@ async def test_live_conversation_defers_source_claims_until_gist_is_complete():
     assert answer
     assert len(answer.split()) <= 65
     says_pending = any(
-        phrase in answer for phrase in ("still", "currently", "being processed", "being read")
+        phrase in answer
+        for phrase in (
+            "still",
+            "currently",
+            "being processed",
+            "being read",
+            "in progress",
+        )
     )
     defers_claims = any(
         phrase in answer

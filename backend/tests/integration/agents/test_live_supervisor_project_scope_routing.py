@@ -30,40 +30,49 @@ def _primary_task(utterance: str, *, introduction: str, store):
     plan = route_intent(utterance, ctx, project, store=store)
     assert not plan_incomplete(plan, ctx), plan.model_dump()
     assert plan.tasks, plan.model_dump()
-    return plan.tasks[0]
+    return plan.tasks
 
 
 @pytest.mark.llm
 def test_live_supervisor_scope_onboarding_when_intro_empty(store):
-    task = _primary_task(
+    tasks = _primary_task(
         "My project studies robotic manipulation and sim-to-real transfer for warehouse picking.",
         introduction="",
         store=store,
     )
-    assert task.worker == "project_scope"
-    assert task.intent == "save_scope"
-    assert task.dispatch is True
+    scope_rows = [
+        t for t in tasks if t.worker == "project_scope" and t.intent == "save_scope" and t.dispatch
+    ]
+    assert len(scope_rows) == 1, [t.model_dump() for t in tasks]
+    conv = [
+        t
+        for t in tasks
+        if t.worker == "conversation" and t.intent == "conversation" and not t.dispatch
+    ]
+    assert len(conv) == 1 and (conv[0].reply or conv[0].content)
 
 
 @pytest.mark.llm
 def test_live_supervisor_retrieval_when_scope_committed(store):
-    task = _primary_task(
+    tasks = _primary_task(
         "What in the knowledge graph relates to grasping and manipulation?",
         introduction="Robotics manipulation and sim-to-real research.",
         store=store,
     )
-    assert task.worker == "retrieval"
-    assert task.intent == "query_related"
-    assert task.dispatch is True
+    retrieval = [
+        t for t in tasks if t.worker == "retrieval" and t.intent == "query_related" and t.dispatch
+    ]
+    assert len(retrieval) == 1, [t.model_dump() for t in tasks]
 
 
 @pytest.mark.llm
 def test_live_supervisor_scope_revision_when_committed(store):
-    task = _primary_task(
+    tasks = _primary_task(
         "Start over — this project is computational biology, not robotics.",
         introduction="Robotics manipulation baseline scope.",
         store=store,
     )
-    assert task.worker == "project_scope"
-    assert task.intent == "save_scope"
-    assert task.dispatch is True
+    scope_rows = [
+        t for t in tasks if t.worker == "project_scope" and t.intent == "save_scope" and t.dispatch
+    ]
+    assert len(scope_rows) == 1, [t.model_dump() for t in tasks]

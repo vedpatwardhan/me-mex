@@ -28,11 +28,13 @@ def _supervisor_decision(
     thread_id: str = "live-raw-supervisor",
     session_state: dict | None = None,
     routing_hints: dict | None = None,
+    selected_node_ids: list[str] | None = None,
 ) -> tuple[dict, dict]:
     _skip_unless_live()
     context = {
         "custom_fields": fields,
         "resolved_refs": {"node_ids": [], "symbols": {}},
+        "selected_node_ids": list(selected_node_ids or []),
         "session_state": session_state
         or {
             "active_jobs": [],
@@ -113,6 +115,49 @@ def test_live_supervisor_raw_gist_then_link_tasks(store, project_scoped):
         utterance=utterance,
         fields=fields,
     )
+
+
+@pytest.mark.llm
+def test_live_supervisor_raw_intradoc_paste_on_selected_root(store, project_scoped):
+    """W3/W7: pasted raw_text on an existing ROOT → create_intradoc (not gist URL ask)."""
+    root_id = "root_paste_w3"
+    store.upsert_node(
+        Node(
+            _id=root_id,
+            title="Paper",
+            description="",
+            node_kind=NodeKind.ROOT,
+            project_id=project_scoped.id,
+        )
+    )
+    fields = {
+        "raw_text": (
+            "A source excerpt describing the paper's method and results. "
+            "The method uses sim-to-real transfer."
+        ),
+    }
+    utterance = "deep read this paper using the pasted excerpt"
+    raw, context = _supervisor_decision(
+        utterance,
+        fields,
+        store=store,
+        project_id=project_scoped.id,
+        selected_node_ids=[root_id],
+    )
+    _ = context
+    tasks = raw.get("tasks") or []
+    intradoc = [
+        t
+        for t in tasks
+        if t.get("worker") == "intradoc"
+        and t.get("intent") == "create_intradoc"
+        and t.get("dispatch")
+    ]
+    assert len(intradoc) == 1, raw
+    row = intradoc[0]
+    assert str(row.get("root_id") or "") == root_id
+    conv = [t for t in tasks if t.get("worker") == "conversation" and not t.get("dispatch")]
+    assert len(conv) == 1 and (conv[0].get("reply") or conv[0].get("content")), raw
 
 
 @pytest.mark.llm

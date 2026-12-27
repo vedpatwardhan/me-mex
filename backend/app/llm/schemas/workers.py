@@ -134,10 +134,11 @@ INTENT_DESCRIPTIONS: dict[str, dict[str, str]] = {
     },
     "intradoc": {
         "create_intradoc": (
-            "Deep-read and commit immutable CONCEPT_I nodes under a paper ROOT. When "
+            "Deep-read and commit CONCEPT_I under a paper ROOT. **Deep read** / **pasted "
+            "excerpt** with ``custom_fields.raw_text`` → this intent, not gist. When "
             "``planning_contract.intradoc_raw_text_anchor`` is present, set ``root_id`` to "
-            "that id and leave ``source_field`` / ``source_reference`` null (use pasted "
-            "``raw_text``). Do not dispatch when project scope is unset."
+            "that id and leave ``source_field`` / ``source_reference`` null. Do not dispatch "
+            "when project scope is unset."
         ),
         "update_intradoc": (
             "Revise title/description on a CONCEPT_I (``target_id``) or on a ROOT that already "
@@ -275,8 +276,17 @@ def format_worker_route_intent_guide() -> str:
             "= hub); then `approve_reorg` (`target_id` = dock `approval_id`)."
         ),
         (
-            "- **Scope unset** — no graph-write tasks; use `save_scope` or `conversation` "
-            "(see `planning_contract.scope_gate_active`)."
+            "- **Scope unset** — no gist/intradoc/link/reorg; first substantive intro → "
+            "`save_scope` (`dispatch=true`) + `conversation` row (see scope gate examples)."
+        ),
+        (
+            "- **Pasted excerpt intradoc** — `raw_text` + `intradoc_raw_text_anchor` → "
+            "`create_intradoc` with `root_id` only (no URL `source_field`)."
+        ),
+        (
+            "- **New paper + Genesis with other jobs open** — gist for `custom_fields` URL, "
+            'deferred link with `after_affinity_keys: ["gist"]` only on same-turn chains; '
+            "never copy all `active_jobs` `job_id`s into `after_job_ids`."
         ),
         (
             "- **`dispatch`** — `conversation` row always `dispatch=false`; every worker "

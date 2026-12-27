@@ -33,6 +33,10 @@ def test_worker_route_prompt_covers_scope_and_tasks():
     assert "Chained ingest" in prompt
     assert "Pronoun link" in prompt
     assert "Do not copy `resolved_refs.node_ids`" in prompt
+    assert "Intradoc from pasted excerpt" in prompt
+    assert "First project scope" in prompt
+    assert "Invalid link blockers" in prompt
+    assert "intradoc without conversation" in prompt
     assert "resolved_refs" in prompt
     assert "x" in prompt
     assert "scope_gate_active" in prompt
