@@ -171,7 +171,7 @@ The module [`context_preprocessor.py`](../backend/app/agents/context_preprocesso
 | **LinkPlaceWorker** | `query_node` = `ROOT`; frontier = hub/`INSIGHT` shortlist; full prob vector → dock | `enqueue_pending_approval`, `create_root_insight_edges` on approve |
 | **Reorg (propose)** | Crowded hub from `reorg_hub_candidates` (`DEGREE_THRESHOLD`); no partition LLM | `write_reorg_proposal`, dock approval per hub |
 | **Reorg (approve)** | User utterance = partition guidance on `approve_reorg` turn | `build_split_command_for_hub` → `apply_split_concept` |
-| **RetrievalWorker** | **Seed:** Genesis (or selected node). Bounded **BFS**: each hop `DecisionScorer(query, frontier_neighbors)` with **title + description** text → expand **top‑k**; then Ministral summary | `highlight_nodes`, `query_nodes_by_embedding`, `open_passages` |
+| **RetrievalWorker** | **Seed:** `ui_selected` ∪ `bindings_this_turn`; Genesis if empty. Multi-frontier **BFS**: each wave `DecisionScorer(session summary + utterance, frontier)` → **top‑k** expand; then Ministral summary | `highlight_nodes`, `query_nodes_by_embedding`, `open_passages` |
 | **ProjectScopeWorker** | Onboarding dialogue, structured `ProjectScopeResult` (`incremental` / `replace` + complete proposal) | `update_project_scope` in the worker job after `save_scope` |
 
 Intra-doc **extract** is **not** a tool named `stage_intra_doc_concepts`; the **IntraDocWorker agent** runs the LLM pipeline, then **`upsert_staging_bundle`** + **`enqueue_pending_approval`** (“Review / commit intra-doc graph”).
@@ -573,7 +573,7 @@ Honest gap table — engineering backlog after this spec:
 
 | Behavior | Spec (this doc) | Code on `main` today |
 |----------|-----------------|----------------------|
-| Conversation outside LangGraph on voice | Yes (plane 1) | Voice **dialogue** is plane 1; **dock routing** on `/api/conversation/turn/stream` is always the LangGraph subgraph (scope → context → **`resolve_references`** → capped Supervisor); **`resolved_refs`** is built once (menu + structurer + **mention-query DecisionScorer BFS** on structurer −1)—same gateway `/decision/score` contract as W11 retrieval, different query node (phrase text); no Supervisor→resolve loop; SSE dispatch/stream unchanged |
+| Conversation outside LangGraph on voice | Yes (plane 1) | Voice **dialogue** is plane 1; **dock routing** on `/api/conversation/turn/stream` is always the LangGraph subgraph (scope → context → **`resolve_references`** → capped Supervisor); **`resolved_refs`** is built once (menu + structurer + **mention-query DecisionScorer BFS** on structurer −1)—same gateway `/decision/score` contract as W11 retrieval (bind uses mention text; retrieval uses session summary + utterance); no Supervisor→resolve loop; SSE dispatch/stream unchanged |
 | Conversation tools on voice | **None** | `conversation_worker` may call LLM only; routing still sync worker |
 | WorkflowObserver always feeds briefing | Yes | Observer runs only after `_worker_node` |
 | WorkflowAgent dock cards | Yes (small LLM) | Not present — workers call `enqueue_pending_approval` directly |

@@ -130,6 +130,8 @@ class Settings:
     # Graph traversal (RetrievalWorker BFS)
     MAX_TRAVERSAL_DEPTH: int = int(os.getenv("MAX_TRAVERSAL_DEPTH", "5"))
     RETRIEVAL_TRAVERSAL_TOP_K: int = int(os.getenv("RETRIEVAL_TRAVERSAL_TOP_K", "3"))
+    RETRIEVAL_MAX_NODES_SCORED: int = _env_int("RETRIEVAL_MAX_NODES_SCORED", 200, minimum=4)
+    RETRIEVAL_MIN_SCORE: float = float(os.getenv("RETRIEVAL_MIN_SCORE", "0.25"))
     DEGREE_THRESHOLD: int = int(os.getenv("DEGREE_THRESHOLD", "7"))
     REORG_PARTITION_MAX_TOKENS: int = int(os.getenv("REORG_PARTITION_MAX_TOKENS", "8192"))
     REORG_PARTITION_ENABLE_REASONING: bool = _env_bool("REORG_PARTITION_ENABLE_REASONING", "false")

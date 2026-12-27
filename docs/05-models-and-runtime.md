@@ -48,12 +48,12 @@ v1 **`GraphNavigator.subgraph_expansion`**: each BFS hop called the chat LLM to 
 
 v2 **DecisionScorer**: same traversal shape, **no generative hop**. At each step:
 
-1. Hold the **query node** — the concept you are checking (retrieval **current** node after seed, selected canvas node, `ROOT` you are placing, hub in reorg, etc.).
+1. Hold the **query node** — the concept you are checking (placement shortlist root, hub in reorg, reference-bind **mention** text, …). **Retrieval** is different: one fixed query built from **session summary + current utterance** for every hop.
 2. Gather the **frontier** — all nodes to compare in **this** step (BFS neighbors, placement shortlist, relocation options, …).
 3. Reranker returns **relevance probabilities for every frontier node** w.r.t. the query—**full vector over the input list** (softmax over batched pair scores), not top‑k inside the server.
 4. The **agent** sorts, takes **top‑k** (or threshold), **expands** those next—bounded BFS / highlight.
 
-**Retrieval seed:** default **Genesis** when no `query_node_id` / selection; override via context ([06 W11](./06-workflows.md#10-w11--retrieval)).
+**Retrieval seed:** `resolved_refs.ui_selected` ∪ values of `bindings_this_turn` (current-turn mentions only); **Genesis** when that set is empty ([06 W11](./06-workflows.md#10-w11--retrieval)).
 
 **Pair text:** encode `title` + `description` + `node_kind` for query and each frontier node (same field as graph `Node.description`; gist/intradoc *actions* write that field).
 

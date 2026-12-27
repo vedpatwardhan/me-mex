@@ -30,7 +30,7 @@ def test_w11_retrieval_highlight(client, store, project_scoped):
         text="what relates to manipulation?",
         thread_id="w11",
         project_id=pid,
-        custom_fields={"query_node_id": seed.id},
+        context_json={"selected_node_ids": [seed.id]},
     )
     assert end.get("graph_write") is False
     if end.get("job_id"):

@@ -4,11 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from app.graph.mutable_parent import (
-    MUTABLE_PARENT_META_KEY,
-    is_genesis_node,
-    legacy_infer_mutable_parent_id,
-)
+from app.graph.constants import MUTABLE_PARENT_META_KEY
+from app.graph.mutable_parent import is_genesis_node, legacy_infer_mutable_parent_id
 from app.models import Node, NodeKind
 
 if TYPE_CHECKING:
