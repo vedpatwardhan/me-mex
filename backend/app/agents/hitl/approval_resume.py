@@ -1,4 +1,4 @@
-"""HITL approval resume for dock reorg and auto-commit approval types."""
+"""HITL approval resume for dock reorg (only remaining confirm gate)."""
 
 from __future__ import annotations
 
@@ -6,8 +6,11 @@ import logging
 
 from app.agents.jobs import job_runtime
 from app.db import ToolContext
+from app.errors import NotFoundError
 
 _log = logging.getLogger("memex.v2.approval_resume")
+
+_REMOVED_APPROVAL_TYPES = frozenset({"link", "intradoc", "gist", "project_scope"})
 
 
 def resume_approval(
@@ -19,21 +22,25 @@ def resume_approval(
     action: str,
     context_json: dict | None = None,
 ) -> dict:
-    """Resolve a dock approval (placement, reorg, gist, scope) and update jobs.
+    """Resolve a pending **reorg** approval and apply split when guidance is present.
 
-    Args:
-        store: Persistence store.
-        project_id: Active project id.
-        thread_id: Conversation thread id.
-        approval_id: Pending approval row id.
-        action: ``approve`` or dismiss-style action strings.
-        context_json: Optional turn context (e.g. ``turn_id`` for journal effects).
-
-    Returns:
-        Result dict with status, reply, and graph_write flags for the client.
+    Called from ``POST /api/agent/resume`` (reorg-only) and legacy resume paths.
+    Other approval types auto-commit in workers; dismiss still clears any pending row.
     """
     from app.services.hitl_traces import append_hitl_label_trace, log_hitl_action
-    from app.tools import reorg
+
+    pending = store._db.pending_approvals.find_one({"_id": approval_id})
+    if not pending:
+        raise NotFoundError(approval_id)
+    approval_type = pending.get("approval_type") or ""
+
+    if action == "approve" and approval_type != "reorg":
+        if approval_type in _REMOVED_APPROVAL_TYPES:
+            raise ValueError(
+                f"{approval_type} dock approvals are removed; changes commit in the worker job. "
+                "Only reorg layout confirm uses resume_approval."
+            )
+        raise ValueError(f"Unsupported approval_type for resume: {approval_type}")
 
     ctx = ToolContext(project_id=project_id, thread_id=thread_id, store=store)
     item = store.resolve_approval(approval_id, action)
@@ -44,6 +51,7 @@ def resume_approval(
         project_id=project_id,
         approval_type=item.approval_type,
     )
+
     if action != "approve":
         job_runtime.resolve_approval_job(thread_id, approval_id, action)
         return {
@@ -54,63 +62,91 @@ def resume_approval(
             "reply": _approval_reply(item.approval_type, item.title, {}, action="dismiss"),
         }
 
-    def _resolved(result: dict) -> dict:
-        """Finalize runtime job state and enrich approval result metadata."""
-        job_runtime.resolve_approval_job(thread_id, approval_id, action)
-        from app.agents.session.session_plane import record_recent_graph_change
+    from app.agents.reorg.commit import commit_reorg_split
+    from app.agents.turn.context import dispatch_user_text
 
-        record_recent_graph_change(
-            store=store,
-            project_id=project_id,
-            thread_id=thread_id,
-            operation=item.approval_type,
-            payload=item.payload,
-            result=result,
-        )
+    append_hitl_label_trace(ctx, item)
+    guidance = dispatch_user_text(context_json or {})
+    if not guidance:
+        return {
+            "status": "approved",
+            "approval_id": approval_id,
+            "approval_type": "reorg",
+            "graph_write": False,
+            "reply": "Add how to split this hub in your next message (approve_reorg with guidance).",
+        }
+    result = commit_reorg_split(
+        ctx,
+        approval_id=approval_id,
+        user_guidance=guidance,
+        resolve_approval=False,
+    )
+    if result.get("error"):
         result.setdefault("status", "approved")
         result.setdefault("approval_id", approval_id)
-        result.setdefault("approval_type", item.approval_type)
-        result.setdefault("graph_write", True)
-        result["reply"] = result.get("reply") or _approval_reply(
-            item.approval_type,
-            item.title,
-            result,
-        )
+        result.setdefault("approval_type", "reorg")
+        result.setdefault("graph_write", False)
         return result
+    return _resolved_reorg(
+        store=store,
+        project_id=project_id,
+        thread_id=thread_id,
+        approval_id=approval_id,
+        title=item.title,
+        payload=item.payload or {},
+        result=result,
+    )
 
-    from app.agents.jobs import artifact_commit
 
-    payload = item.payload
-    turn_id = (context_json or {}).get("turn_id")
-    if item.approval_type == "link":
-        targets = [c[0] for c in payload.get("candidates", [])[:2]]
-        append_hitl_label_trace(ctx, item, chosen_ids=targets)
-        result = artifact_commit.apply_placement(
-            ctx,
-            payload=payload,
-            thread_id=thread_id,
-            turn_id=turn_id,
-        )
-        return _resolved(result)
-    if item.approval_type == "intradoc":
-        raise ValueError("intradoc dock approvals are removed; deep read commits in the worker job")
-    if item.approval_type == "reorg":
-        append_hitl_label_trace(ctx, item)
-        return _resolved(reorg.apply_reorg_plan(ctx, proposal_id=payload["proposal_id"]))
-    if item.approval_type == "gist":
-        return _resolved(
-            artifact_commit.apply_gist_root(
-                ctx,
-                payload=payload,
-                thread_id=thread_id,
-                turn_id=turn_id,
-            )
-        )
-    if item.approval_type == "project_scope":
-        raise ValueError(
-            "project_scope dock approvals are removed; scope commits in the worker job"
-        )
-    return _resolved({"status": "approved", "approval_id": approval_id})
+def _resolved_reorg(
+    *,
+    store,
+    project_id: str,
+    thread_id: str,
+    approval_id: str,
+    title: str,
+    payload: dict,
+    result: dict,
+) -> dict:
+    job_runtime.resolve_approval_job(thread_id, approval_id, "approve")
+    from app.agents.session.session_plane import record_recent_graph_change
+
+    record_recent_graph_change(
+        store=store,
+        project_id=project_id,
+        thread_id=thread_id,
+        operation="reorg",
+        payload=payload,
+        result=result,
+    )
+    result.setdefault("status", "approved")
+    result.setdefault("approval_id", approval_id)
+    result.setdefault("approval_type", "reorg")
+    result.setdefault("graph_write", True)
+    result["reply"] = result.get("reply") or _approval_reply("reorg", title, result)
+    return result
+
+
+def finalize_reorg_commit_result(
+    *,
+    store,
+    project_id: str,
+    thread_id: str,
+    approval_id: str,
+    result: dict,
+    context_json: dict | None = None,
+) -> dict:
+    """Close job ledger and session journal after a successful reorg split from the worker."""
+    item_doc = store._db.pending_approvals.find_one({"_id": approval_id}) or {}
+    return _resolved_reorg(
+        store=store,
+        project_id=project_id,
+        thread_id=thread_id,
+        approval_id=approval_id,
+        title=str(item_doc.get("title") or "reorg"),
+        payload=dict(item_doc.get("payload") or {}),
+        result=result,
+    )
 
 
 def _approval_reply(
@@ -120,7 +156,7 @@ def _approval_reply(
     *,
     action: str = "approve",
 ) -> str:
-    """Generate natural acknowledgement for a generic graph approval dismiss/approve."""
+    """Generate natural acknowledgement for reorg approval dismiss/approve."""
     from app.agents.turn.conversation_utterance import (
         EMERGENCY_FALLBACK,
         UtteranceIntent,

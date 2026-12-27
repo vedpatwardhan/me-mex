@@ -163,8 +163,9 @@ INTENT_DESCRIPTIONS: dict[str, dict[str, str]] = {
     },
     "reorg": {
         "propose_reorg": (
-            "Preview splitting a crowded mutable hub; queues dock approval (no immediate "
-            "graph write)."
+            "Preview splitting one crowded hub from ``reorg_hub_candidates``; set ``target_id`` "
+            "to that hub's id (one task row per hub). Queues dock approval — no immediate "
+            "graph write."
         ),
         "approve_reorg": (
             "Apply a pending reorg preview the user confirmed (``target_id`` = "
@@ -267,7 +268,10 @@ def format_worker_route_intent_guide() -> str:
             "- **Mutable** — `CONCEPT_M`, `NOTE`, `TODO` → **reorg** "
             "`create_mutable` / `update_mutable` / `delete_mutable`."
         ),
-        "- **Hub split** — `propose_reorg` then `approve_reorg` (`target_id` = `approval_id`).",
+        (
+            "- **Hub split** — one `propose_reorg` row per `reorg_hub_candidates` id (`target_id` "
+            "= hub); then `approve_reorg` (`target_id` = dock `approval_id`)."
+        ),
         (
             "- **Scope unset** — no graph-write tasks; use `save_scope` or `conversation` "
             "(see `planning_contract.scope_gate_active`)."

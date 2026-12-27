@@ -50,12 +50,47 @@ def test_w5_reorg_preview_then_apply(client, store, project_scoped):
         output = (job or {}).get("output") or {}
         aid = output.get("approval_id")
     assert aid
-    client.post(
-        "/api/agent/resume",
-        json={
-            "thread_id": "w5",
-            "approval_id": aid,
-            "action": "approve",
-            "context_json": {"active_project_id": pid},
-        },
-    )
+    split_notes = [
+        n.id
+        for n in store.list_nodes(pid)
+        if n.node_kind == NodeKind.NOTE and store.degree(n.id) == 1
+    ][:4]
+    split_command = {
+        "action": "SPLIT_CONCEPT",
+        "concept_id": next(
+            n.id
+            for n in store.list_nodes(pid)
+            if n.title == "Crowded" and n.node_kind == NodeKind.CONCEPT_M
+        ),
+        "parent_title": "Crowded",
+        "parent_description": "Split umbrella after user guidance.",
+        "partition_neighbor_ids": split_notes,
+        "sub_concepts": [
+            {"sub_id_alias": "sub_1", "title": "A", "description": "First group theme for notes."},
+            {"sub_id_alias": "sub_2", "title": "B", "description": "Second group theme for notes."},
+        ],
+        "rewired_edges": [
+            {"neighbor_id": split_notes[0], "connect_to_sub_alias": "sub_1"},
+            {"neighbor_id": split_notes[1], "connect_to_sub_alias": "sub_1"},
+            {"neighbor_id": split_notes[2], "connect_to_sub_alias": "sub_2"},
+            {"neighbor_id": split_notes[3], "connect_to_sub_alias": "sub_2"},
+        ],
+    }
+    from unittest.mock import patch
+
+    with patch(
+        "app.agents.reorg.partition.build_split_command_for_hub",
+        return_value=split_command,
+    ):
+        end2, _ = post_conversation_turn_stream(
+            client,
+            text=f"approve the reorg preview {aid}: group neighbors into two sub-hubs",
+            thread_id="w5-approve",
+            project_id=pid,
+            custom_fields={"approval_id": aid},
+        )
+    if end2.get("job_id"):
+        job = wait_job_terminal(str(end2["job_id"]))
+        assert (job or {}).get("output", {}).get("graph_write") is True
+    else:
+        assert end2.get("graph_write") is True

@@ -53,47 +53,30 @@ def append_hitl_label_trace(
     payload = item.payload or {}
     approval_type = item.approval_type
 
-    if approval_type == "link":
-        candidates = payload.get("candidates") or []
-        frontier_ids = [c[0] if isinstance(c, (list, tuple)) else str(c) for c in candidates]
-        if not frontier_ids:
-            return
-        root_id = payload.get("root_id", "")
-        positive = set(chosen_ids or [])
-        row = {
-            "scenario": "placement_hitl",
-            "thread_id": ctx.thread_id,
-            "approval_id": item.id,
-            "query_node": {"id": root_id, "title": "", "node_kind": "ROOT"},
-            "frontier": [{"id": fid, "title": "", "node_kind": ""} for fid in frontier_ids],
-            "label_relevance": _normalize_labels(frontier_ids, positive),
-            "user_chosen_ids": list(positive),
-        }
-        append_decision_trace_row(ctx.project_id, row)
+    if approval_type != "reorg":
         return
 
-    if approval_type == "reorg":
-        proposal_id = payload.get("proposal_id")
-        if proposal_id:
-            doc = ctx.store._db.reorg_proposals.find_one({"_id": proposal_id})
-            if doc:
-                payload = {**payload, **{k: v for k, v in doc.items() if k != "_id"}}
-        moves = payload.get("moves") or []
-        if isinstance(moves, list) and moves:
-            frontier_ids = [m.get("node_id") for m in moves if m.get("node_id")]
-        else:
-            scores = payload.get("scores") or []
-            frontier_ids = [s[0] if isinstance(s, (list, tuple)) else str(s) for s in scores]
-        if not frontier_ids:
-            return
-        hub_id = (payload.get("before") or {}).get("hub_id", "")
-        row = {
-            "scenario": "reorg_hitl",
-            "thread_id": ctx.thread_id,
-            "approval_id": item.id,
-            "query_node": query_node_dict({"id": hub_id, "title": "", "node_kind": "CONCEPT_M"}),
-            "frontier": [{"id": fid, "title": "", "node_kind": ""} for fid in frontier_ids],
-            "label_relevance": _normalize_labels(frontier_ids, set(frontier_ids)),
-            "user_chosen_ids": frontier_ids,
-        }
-        append_decision_trace_row(ctx.project_id, row)
+    proposal_id = payload.get("proposal_id")
+    if proposal_id:
+        doc = ctx.store._db.reorg_proposals.find_one({"_id": proposal_id})
+        if doc:
+            payload = {**payload, **{k: v for k, v in doc.items() if k != "_id"}}
+    before = payload.get("before") or {}
+    frontier_ids = list(before.get("neighbor_ids") or [])
+    if not frontier_ids:
+        frontier_ids = [
+            str(p.get("id")) for p in (payload.get("neighbor_preview") or []) if p.get("id")
+        ]
+    if not frontier_ids:
+        return
+    hub_id = (payload.get("before") or {}).get("hub_id", "")
+    row = {
+        "scenario": "reorg_hitl",
+        "thread_id": ctx.thread_id,
+        "approval_id": item.id,
+        "query_node": query_node_dict({"id": hub_id, "title": "", "node_kind": "CONCEPT_M"}),
+        "frontier": [{"id": fid, "title": "", "node_kind": ""} for fid in frontier_ids],
+        "label_relevance": _normalize_labels(frontier_ids, set(frontier_ids)),
+        "user_chosen_ids": frontier_ids,
+    }
+    append_decision_trace_row(ctx.project_id, row)

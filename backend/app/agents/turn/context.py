@@ -144,6 +144,7 @@ def dispatch_snapshot(
     supervisor_decision: dict[str, Any] | None = None,
     turn_id: str | None = None,
     foreground_dispatch: bool | None = None,
+    user_text: str | None = None,
 ) -> dict[str, Any]:
     """Ephemeral worker/job dispatch dict; not stored on ``TurnState``.
 
@@ -156,4 +157,11 @@ def dispatch_snapshot(
         snap["turn_id"] = turn_id
     if foreground_dispatch is not None:
         snap["foreground_dispatch"] = foreground_dispatch
+    if user_text is not None:
+        snap["user_text"] = user_text
     return snap
+
+
+def dispatch_user_text(context: dict[str, Any]) -> str:
+    """Utterance on this dispatch (dock turn text, including custom-field augmentation)."""
+    return str(context.get("user_text") or "").strip()

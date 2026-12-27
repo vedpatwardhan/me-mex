@@ -50,7 +50,7 @@ Existing projects load if schema changes are backward-compatible defaults.
 | `app/db.py` models | Tool adapter layer |
 | `prompt_mapper.py` | Prompt ID isolation if still needed |
 | `graph_analytics.py` | Optional **features** for decision model (degree, depth)—not triggers for v1 reorg |
-| `graph_ingestion_engine.py` reorg / `reorg_queue.py` | **Reference only** for what *not* to run; no production port |
+| `graph_ingestion_engine.py` reorg / `reorg_queue.py` | **Ported** to `app/graph/reorg_apply.py` + `app/agents/reorg/partition.py`; ingest auto-queue still **not** run |
 | `GraphCanvas.tsx`, `physicsPipeline`, `forceLayoutConfig` | **Stabilized layout** (structure key, prewarm, pinned positions, `cooldownTicks={0}`)—draw on load/topology change, not every UI tick ([02-user-experience.md](./02-user-experience.md) §5.4) |
 | `graphRenderers` / node paint | Extend for v2 **color legend** (gist ROOT, deep ROOT, ToDo, etc.) |
 
@@ -62,7 +62,7 @@ Existing projects load if schema changes are backward-compatible defaults.
 |---------|-------------|
 | `app/agents/orchestrator.py` | LangGraph supervisor + composable tools |
 | `app/agents/graph_navigator.py` `subgraph_expansion` | **RetrievalWorker** + gateway **reranker** query/frontier relevance (full prob vector, agent top‑k) + `highlight_nodes` |
-| Auto `reorganize_overclustered_nodes` / `SPLIT_CONCEPT` | **Do not execute v1 engine.** **ReorgRecommendWorker** (DecisionScorer) + user-approved `apply_reorg_plan` |
+| Auto `reorganize_overclustered_nodes` / `SPLIT_CONCEPT` | **Do not auto-cascade.** Dock: `propose_reorg` per crowded hub → user `approve_reorg` with partition guidance → partition LLM + `apply_split_concept` |
 | `POST /api/chat` + scrollback SSE | LiveKit + recommendations dock; REST `thread_id` |
 | Browser Whisper → text box | Whisper-tiny in agent worker |
 | Single ingest pipeline | **Gist / IntraDoc / Link / Reorg** tools |

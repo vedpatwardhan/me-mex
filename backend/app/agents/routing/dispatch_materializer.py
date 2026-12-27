@@ -61,6 +61,9 @@ CLARIFICATION_CODES = {
     ),
     "mutable_target_required": "Select the mutable node (NOTE, TODO, or hub) for this action.",
     "reorg_approval_required": "Set target_id to the pending reorg approval_id to apply.",
+    "reorg_hub_required": (
+        "Each propose_reorg task needs target_id set to one id from reorg_hub_candidates."
+    ),
 }
 
 # Legacy code keys map to new messages where tests still assert old codes.
@@ -436,6 +439,14 @@ def _validate_task(
         and not str(route.target_id or "").strip()
     ):
         return ClarificationDetail(code="reorg_approval_required")
+
+    if (
+        route.worker == "reorg"
+        and route.intent == "propose_reorg"
+        and route.dispatch
+        and not str(route.target_id or "").strip()
+    ):
+        return ClarificationDetail(code="reorg_hub_required")
 
     return None
 

@@ -298,8 +298,12 @@ def _run_inline_dispatch(
 
     return reorg_worker(
         ctx,
-        effective_text,
-        dispatch_snapshot(turn_context, supervisor_decision=route_dump, turn_id=turn_id),
+        dispatch_snapshot(
+            turn_context,
+            supervisor_decision=route_dump,
+            turn_id=turn_id,
+            user_text=effective_text,
+        ),
     )
 
 
@@ -387,6 +391,7 @@ def dispatch_turn_jobs(state: TurnState) -> dict[str, Any]:
                 supervisor_decision=route_dump,
                 turn_id=turn_id,
                 foreground_dispatch=True,
+                user_text=effective_text,
             )
             ctx_json_dispatch["custom_fields"] = fields
             created_by = "hold" if route.defer and not blocked_by else "chain"
@@ -433,6 +438,7 @@ def dispatch_turn_jobs(state: TurnState) -> dict[str, Any]:
                 supervisor_decision=route_dump,
                 turn_id=turn_id,
                 foreground_dispatch=True,
+                user_text=effective_text,
             )
             job = job_runtime.dispatch_background_worker(
                 thread_id=thread_id,

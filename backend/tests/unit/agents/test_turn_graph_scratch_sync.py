@@ -15,6 +15,7 @@ def test_propose_reorg_runs_sync_on_dock_turn(mock_route, store, project_scoped)
                     worker="reorg",
                     intent="propose_reorg",
                     dispatch=True,
+                    target_id="hub_crowded_1",
                 ),
                 RouteTask(
                     worker="conversation",

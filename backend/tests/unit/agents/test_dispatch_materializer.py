@@ -608,6 +608,25 @@ def test_update_gist_without_root_clarifies():
     assert r.clarification.code == "gist_root_required"
 
 
+def test_propose_reorg_without_hub_clarifies():
+    decision = _plan(
+        RouteTask(
+            worker="reorg",
+            intent="propose_reorg",
+            dispatch=True,
+        ),
+    )
+    r = materialize_dispatches(
+        decision,
+        effective_text="split crowded hubs",
+        custom_fields={},
+        session_jobs={},
+    )
+    assert r.decisions == []
+    assert r.clarification is not None
+    assert r.clarification.code == "reorg_hub_required"
+
+
 def test_update_mutable_without_target_clarifies():
     decision = _plan(
         RouteTask(

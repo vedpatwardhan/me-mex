@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
+from app.agents.turn.context import dispatch_user_text
 from app.agents.workers._support import _job_checkpoint
-from app.config import settings
 from app.db import ToolContext
-from app.errors import NotFoundError
+from app.graph.mutable_parent import is_genesis_node
+from app.graph.reorg_rewire import hub_neighbor_ids
 from app.models import NodeKind
-from app.services.decision_scorer import ScorerNode, get_decision_scorer
-from app.services.decision_trace_context import decision_trace_scope
 from app.tools import dock
 from app.tools import reorg as reorg_tools
 
@@ -31,11 +30,13 @@ def reorg_worker(ctx: ToolContext, context: dict) -> dict:
     return _propose_reorg(ctx, context)
 
 
-# Job registry entry (same handler as foreground/sync paths).
 reorg_recommend_worker = reorg_worker
 
 
 def _approve_reorg(ctx: ToolContext, context: dict) -> dict:
+    from app.agents.hitl.approval_resume import finalize_reorg_commit_result
+    from app.agents.reorg.commit import commit_reorg_split
+
     decision = context.get("supervisor_decision") or {}
     fields = context.get("custom_fields") or {}
     approval_id = decision.get("target_id") or fields.get("approval_id")
@@ -45,14 +46,21 @@ def _approve_reorg(ctx: ToolContext, context: dict) -> dict:
             "graph_write": False,
             "error": True,
         }
-    from app.agents.hitl.approval_resume import resume_approval
-
-    return resume_approval(
+    guidance = dispatch_user_text(context)
+    result = commit_reorg_split(
+        ctx,
+        approval_id=str(approval_id),
+        user_guidance=guidance,
+        resolve_approval=True,
+    )
+    if result.get("error"):
+        return result
+    return finalize_reorg_commit_result(
         store=ctx.store,
         project_id=ctx.project_id,
         thread_id=ctx.thread_id,
         approval_id=str(approval_id),
-        action="approve",
+        result=result,
         context_json=context,
     )
 
@@ -86,9 +94,8 @@ def _update_mutable(ctx: ToolContext, context: dict) -> dict:
     node_id = decision.get("target_id") or fields.get("node_id")
     if not node_id:
         return {"reply": "Select the mutable node to update.", "graph_write": False}
-    try:
-        node = ctx.store.get_node(str(node_id))
-    except NotFoundError:
+    node = ctx.store.find_node(str(node_id))
+    if node is None:
         return {"reply": "That node was not found.", "graph_write": False, "error": True}
     if node.node_kind not in _MUTABLE_KINDS:
         return {
@@ -111,9 +118,8 @@ def _delete_mutable(ctx: ToolContext, context: dict) -> dict:
     node_id = decision.get("target_id") or fields.get("node_id")
     if not node_id:
         return {"reply": "Select the mutable node to remove.", "graph_write": False}
-    try:
-        node = ctx.store.get_node(str(node_id))
-    except NotFoundError:
+    node = ctx.store.find_node(str(node_id))
+    if node is None:
         return {"reply": "That node was not found.", "graph_write": False, "error": True}
     if node.node_kind not in _MUTABLE_KINDS:
         return {
@@ -125,56 +131,70 @@ def _delete_mutable(ctx: ToolContext, context: dict) -> dict:
     return {"reply": "Mutable node removed.", "graph_write": True}
 
 
+def _propose_reorg_hub_id(context: dict) -> str | None:
+    decision = context.get("supervisor_decision") or {}
+    hub_id = str(decision.get("target_id") or "").strip()
+    return hub_id or None
+
+
 def _propose_reorg(ctx: ToolContext, context: dict) -> dict:
     _job_checkpoint(context)
-    nodes = ctx.store.list_nodes(ctx.project_id)
-    crowded = [n for n in nodes if ctx.store.degree(n.id) > settings.DEGREE_THRESHOLD]
-    if not crowded:
-        return {"reply": "No crowded hubs.", "graph_write": False}
-    hub = crowded[0]
-    neighbor_ids = ctx.store.neighbors(hub.id)[:12]
-    if not neighbor_ids:
-        return {"reply": "Hub has no neighbors to score.", "graph_write": False}
-    by_id = {n.id: n for n in nodes}
-    query = ScorerNode(
-        id=hub.id,
-        title=hub.title,
-        node_kind=hub.node_kind.value,
-        description=hub.description or "",
-    )
-    front = [
-        ScorerNode(
-            id=nid,
-            title=by_id[nid].title,
-            node_kind=by_id[nid].node_kind.value,
-            description=by_id[nid].description or "",
-        )
-        for nid in neighbor_ids
-        if nid in by_id
-    ]
-    with decision_trace_scope(ctx, "reorg_neighbor"):
-        probs = get_decision_scorer().score(query, front)
-    _job_checkpoint(context)
-    ranked = sorted(probs.items(), key=lambda x: x[1], reverse=True)[:5]
+    hub_id = _propose_reorg_hub_id(context)
+    if not hub_id:
+        return {
+            "reply": "Reorg preview needs a hub id from reorg_hub_candidates on the plan row.",
+            "graph_write": False,
+            "error": True,
+        }
+    hub = ctx.store.find_node(hub_id)
+    if hub is None:
+        return {"reply": "That hub was not found.", "graph_write": False, "error": True}
+    if hub.project_id != ctx.project_id:
+        return {"reply": "That hub is not in this project.", "graph_write": False, "error": True}
+
+    neighbor_ids = sorted(hub_neighbor_ids(ctx.store, ctx.project_id, hub.id))
+    degree = ctx.store.degree(hub.id)
+    strategy = "wrapper" if is_genesis_node(hub) else "replacement"
+    neighbor_preview = []
+    for nid in neighbor_ids[:12]:
+        n = ctx.store.find_node(nid)
+        if n is not None:
+            neighbor_preview.append({"id": n.id, "title": n.title})
+
     prop = reorg_tools.write_reorg_proposal(
         ctx,
         proposal={
-            "before": {"hub_id": hub.id},
+            "before": {
+                "hub_id": hub.id,
+                "hub_title": hub.title,
+                "degree": degree,
+                "strategy": strategy,
+                "neighbor_ids": neighbor_ids,
+            },
             "after": {"split": True},
-            "moves": [{"node_id": nid, "parent_id": hub.id, "score": s} for nid, s in ranked],
-            "scores": ranked,
         },
     )
-    preview = reorg_tools.preview_reorg_diff(ctx, proposal_id=prop["proposal_id"])
+    preview = {
+        "proposal_id": prop["proposal_id"],
+        "hub_id": hub.id,
+        "hub_title": hub.title,
+        "degree": degree,
+        "strategy": strategy,
+        "neighbor_preview": neighbor_preview,
+        "before": {"hub_id": hub.id},
+    }
     _job_checkpoint(context)
     approval_id = dock.enqueue_pending_approval(
         ctx,
         approval_type="reorg",
-        title=f"Reorganize {hub.title}?",
+        title=f"Split crowded hub “{hub.title}”?",
         payload=preview,
     )
     return {
-        "reply": "Reorg preview is ready—confirm with approve_reorg when you want to apply it.",
+        "reply": (
+            "Crowded hub is ready for your split guidance — confirm with approve_reorg "
+            "and say how to group its neighbors."
+        ),
         "approval_id": approval_id,
         "approval_type": "reorg",
         "graph_write": False,

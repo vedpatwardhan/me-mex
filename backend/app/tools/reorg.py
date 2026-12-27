@@ -123,17 +123,9 @@ def merge_mutable_nodes(ctx: ToolContext, *, source_id: str, target_id: str) -> 
 
 
 def relocate_under_parent(ctx: ToolContext, *, node_id: str, new_parent_id: str) -> dict:
-    """Add a parent→child edge without removing existing edges."""
+    """Record mutable tree parent and add child→parent edge."""
     ctx.store.assert_mutable(node_id)
-    eid = new_id("edge")
-    ctx.store.add_edge(
-        Edge(
-            _id=eid,
-            source_id=new_parent_id,
-            target_id=node_id,
-            project_id=ctx.project_id,
-        )
-    )
+    ctx.store.set_mutable_parent(node_id, new_parent_id, ctx.project_id)
     return {"node_id": node_id, "parent_id": new_parent_id}
 
 

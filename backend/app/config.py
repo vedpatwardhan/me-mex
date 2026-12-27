@@ -131,6 +131,8 @@ class Settings:
     MAX_TRAVERSAL_DEPTH: int = int(os.getenv("MAX_TRAVERSAL_DEPTH", "5"))
     RETRIEVAL_TRAVERSAL_TOP_K: int = int(os.getenv("RETRIEVAL_TRAVERSAL_TOP_K", "3"))
     DEGREE_THRESHOLD: int = int(os.getenv("DEGREE_THRESHOLD", "7"))
+    REORG_PARTITION_MAX_TOKENS: int = int(os.getenv("REORG_PARTITION_MAX_TOKENS", "8192"))
+    REORG_PARTITION_ENABLE_REASONING: bool = _env_bool("REORG_PARTITION_ENABLE_REASONING", "false")
 
     # Session checkpoint / turn plane (transcript, ref_bindings, routing hints bounds, Supervisor menu)
     TRANSCRIPT_MAX_TURNS: int = _env_int("TRANSCRIPT_MAX_TURNS", 50, minimum=1)

@@ -172,7 +172,12 @@ def _keyword_worker_route(text: str, context: dict, project: Project) -> WorkerR
     if "where does" in t or "connect" in t or "place" in t:
         return WorkerRoute(worker="link", intent="create_link", dispatch=True)
     if "reorg" in t or "split" in t:
-        return WorkerRoute(worker="reorg", intent="propose_reorg", dispatch=True)
+        return WorkerRoute(
+            worker="reorg",
+            intent="propose_reorg",
+            dispatch=True,
+            target_id="hub_stub_crowded",
+        )
     if "what relates" in t or "retrieval" in t or "highlight" in t:
         return WorkerRoute(worker="retrieval", intent="query_related", dispatch=True)
     if any(phrase in t for phrase in ("pause", "resume", "abort", "delete job", "remove job")):

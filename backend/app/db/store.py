@@ -10,6 +10,7 @@ from pymongo import MongoClient
 
 from app.config import settings
 from app.errors import ImmutableNodeViolation, NotFoundError
+from app.graph.constants import MUTABLE_PARENT_META_KEY
 from app.models import (
     Edge,
     Node,
@@ -117,9 +118,16 @@ class Store:
 
     def get_node(self, node_id: str) -> Node:
         """Fetch one node as ``Node`` or raise ``NotFoundError``."""
+        node = self.find_node(node_id)
+        if node is None:
+            raise NotFoundError(node_id)
+        return node
+
+    def find_node(self, node_id: str) -> Node | None:
+        """Return a node when present, else ``None`` (no exception)."""
         doc = self._db.nodes.find_one({"_id": node_id})
         if not doc:
-            raise NotFoundError(node_id)
+            return None
         return Node.from_mongo(doc)
 
     def upsert_node(self, node: Node) -> None:
@@ -217,6 +225,37 @@ class Store:
     def degree(self, node_id: str) -> int:
         """Count of neighbor nodes for ``node_id``."""
         return len(self.neighbors(node_id))
+
+    def delete_edges_between(self, a_id: str, b_id: str, project_id: str) -> None:
+        """Remove all edges between two node ids in a project."""
+        for edge in self.list_edges(project_id):
+            if (edge.source_id == a_id and edge.target_id == b_id) or (
+                edge.source_id == b_id and edge.target_id == a_id
+            ):
+                self.remove_edge(edge.id)
+
+    def set_mutable_parent(self, child_id: str, parent_id: str, project_id: str) -> None:
+        """Persist tree parent on child metadata and ensure a single child→parent edge."""
+        child = self.get_node(child_id)
+        old_parent = child.metadata.get(MUTABLE_PARENT_META_KEY)
+        meta = dict(child.metadata)
+        meta[MUTABLE_PARENT_META_KEY] = parent_id
+        child.metadata = meta
+        child.updated_at = time.time()
+        self.upsert_node(child)
+
+        if old_parent and old_parent != parent_id:
+            self.delete_edges_between(child_id, old_parent, project_id)
+        self.delete_edges_between(child_id, parent_id, project_id)
+        if not self.find_edge(child_id, parent_id):
+            self.add_edge(
+                Edge(
+                    _id=new_id("edge"),
+                    source_id=child_id,
+                    target_id=parent_id,
+                    project_id=project_id,
+                )
+            )
 
     # --- passages ---
 

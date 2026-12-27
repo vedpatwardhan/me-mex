@@ -169,8 +169,8 @@ The module [`context_preprocessor.py`](../backend/app/agents/context_preprocesso
 | **GistWorker** | Resolve a user-supplied source reference from utterance/custom-field values; fetch and produce a concise source-grounded summary (chunk/reduce for long documents) | `fetch_normalized_text`; enqueue a `gist` review proposal; `create_or_update_root_gist` / `attach_source_uri` only on approval or direct explicit commit |
 | **IntraDocWorker** | Chunk → extract → consolidate **LLM loop** (v1 prompts) | `fetch_normalized_text`, `upsert_staging_bundle`, `edit_staging_concept`, `enqueue_pending_approval`, `commit_intra_doc_graph` |
 | **LinkPlaceWorker** | `query_node` = `ROOT`; frontier = hub/`INSIGHT` shortlist; full prob vector → dock | `enqueue_pending_approval`, `create_root_insight_edges` on approve |
-| **ReorgRecommendWorker** | `query_node` = mutable node in question; frontier = relocation/split targets; full probs | `write_reorg_proposal`, `preview_reorg_diff`, `enqueue_pending_approval` |
-| **ReorgApplyWorker** | None (plan already approved) | `apply_reorg_plan`, `split_section`, `relocate_under_parent`, … |
+| **Reorg (propose)** | Crowded hub from `reorg_hub_candidates` (`DEGREE_THRESHOLD`); no partition LLM | `write_reorg_proposal`, dock approval per hub |
+| **Reorg (approve)** | User utterance = partition guidance on `approve_reorg` turn | `build_split_command_for_hub` → `apply_split_concept` |
 | **RetrievalWorker** | **Seed:** Genesis (or selected node). Bounded **BFS**: each hop `DecisionScorer(query, frontier_neighbors)` with **title + description** text → expand **top‑k**; then Ministral summary | `highlight_nodes`, `query_nodes_by_embedding`, `open_passages` |
 | **ProjectScopeWorker** | Onboarding dialogue, structured `ProjectScopeResult` (`incremental` / `replace` + complete proposal) | `update_project_scope` in the worker job after `save_scope` |
 
@@ -218,7 +218,7 @@ Grouped by **effect**. Every entry is safe to call from pytest **without** mocki
 |------|--------|
 | `write_reorg_proposal` | Store scored options blob from agent (no scoring here) |
 | `preview_reorg_diff` | Format before/after struct from proposal (no Mongo write) |
-| `apply_reorg_plan` | Commit approved plan |
+| `apply_split_concept` | Commit validated `SPLIT_CONCEPT` (wrapper / replacement); `apply_reorg_plan` legacy relocate only |
 | `split_section`, `merge_mutable_nodes`, `relocate_under_parent` | Single-step topology |
 | `add_edge`, `remove_edge`, `update_edge_note` | Edge CRUD |
 | `edit_mutable_node`, `rename_node`, `set_todo_status` | Mutable node CRUD |
