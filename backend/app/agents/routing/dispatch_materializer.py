@@ -49,6 +49,12 @@ CLARIFICATION_CODES = {
     "gist_root_required": (
         "Select one ROOT gist paper or set root_id for this gist update or delete."
     ),
+    "intradoc_target_required": (
+        "Select a concept or intradoc ROOT to update, or set target_id on the plan."
+    ),
+    "intradoc_delete_target_required": (
+        "Select a concept, or a ROOT whose concepts should be removed, for delete_intradoc."
+    ),
 }
 
 # Legacy code keys map to new messages where tests still assert old codes.
@@ -181,6 +187,68 @@ def _gist_mutate_root_resolvable(
     return len(selected) == 1
 
 
+def _intradoc_create_allows_ingest_without_url(
+    route: WorkerRoute,
+    custom_fields: dict[str, Any],
+) -> bool:
+    if route.worker != "intradoc" or route.intent != "create_intradoc":
+        return False
+    raw = str((custom_fields or {}).get("raw_text") or "").strip()
+    if not raw:
+        return False
+    if str(route.root_id or "").strip():
+        return True
+    return bool(raw)
+
+
+def _intradoc_update_target_resolvable(
+    route: WorkerRoute,
+    routing_context: dict[str, Any] | None,
+) -> bool:
+    if route.target_id:
+        return True
+    selected = (routing_context or {}).get("selected_node_ids") or []
+    return len(selected) == 1
+
+
+def _intradoc_delete_target_resolvable(
+    route: WorkerRoute,
+    routing_context: dict[str, Any] | None,
+    *,
+    store: Any | None = None,
+    project_id: str | None = None,
+) -> bool:
+    if route.target_id:
+        return True
+    if route.root_id:
+        return True
+    if store is not None and project_id and routing_context is not None:
+        from app.agents.routing.dispatch_context import dispatch_root_id
+
+        snap = {**routing_context, "supervisor_decision": route.model_dump()}
+        return dispatch_root_id(snap, store=store, project_id=project_id) is not None
+    selected = (routing_context or {}).get("selected_node_ids") or []
+    return len(selected) == 1
+
+
+def _apply_intradoc_ingest_mode(
+    route: WorkerRoute,
+    custom_fields: dict[str, Any],
+) -> WorkerRoute:
+    if route.worker != "intradoc" or route.intent != "create_intradoc":
+        return route
+    fields = custom_fields or {}
+    raw = str(fields.get("raw_text") or "").strip()
+    root_id = str(route.root_id or "").strip()
+    if root_id and raw:
+        return route.model_copy(update={"intradoc_ingest_mode": "anchor_root"})
+    if str(route.source_reference or "").strip():
+        return route.model_copy(update={"intradoc_ingest_mode": "url"})
+    if raw:
+        return route.model_copy(update={"intradoc_ingest_mode": "raw_text"})
+    return route
+
+
 def _apply_gist_ingest_mode(
     route: WorkerRoute,
     custom_fields: dict[str, Any],
@@ -217,6 +285,10 @@ def _validate_task(
         return None
 
     if route.intent in INGEST_SOURCE_INTENTS:
+        if _gist_title_body_commit_ready(route, custom_fields):
+            return None
+        if _intradoc_create_allows_ingest_without_url(route, custom_fields):
+            return None
         source = resolve_source_reference(
             effective_text,
             custom_fields,
@@ -228,8 +300,6 @@ def _validate_task(
                 code="supervisor_source_error",
                 detail={"message": source.error},
             )
-        if _gist_title_body_commit_ready(route, custom_fields):
-            return None
         if not source.url and not str((custom_fields or {}).get("raw_text") or "").strip():
             return ClarificationDetail(
                 code="source_field_unreadable",
@@ -266,6 +336,24 @@ def _validate_task(
         )
     ):
         return ClarificationDetail(code="gist_root_required")
+
+    if (
+        route.worker == "intradoc"
+        and route.intent == "update_intradoc"
+        and route.dispatch
+        and not _intradoc_update_target_resolvable(route, routing_context)
+    ):
+        return ClarificationDetail(code="intradoc_target_required")
+
+    if (
+        route.worker == "intradoc"
+        and route.intent == "delete_intradoc"
+        and route.dispatch
+        and not _intradoc_delete_target_resolvable(
+            route, routing_context, store=store, project_id=project_id
+        )
+    ):
+        return ClarificationDetail(code="intradoc_delete_target_required")
 
     return None
 
@@ -459,11 +547,22 @@ def materialize_dispatches(
             custom_fields=fields,
         )
         route = _apply_gist_ingest_mode(route, fields)
+        route = _apply_intradoc_ingest_mode(route, fields)
         if (
             route.worker == "gist"
             and route.intent == "create_gist"
             and route.dispatch
             and not route.gist_ingest_mode
+        ):
+            return MultiDispatchResult(
+                decisions=[],
+                clarification=ClarificationDetail(code="source_field_unreadable"),
+            )
+        if (
+            route.worker == "intradoc"
+            and route.intent == "create_intradoc"
+            and route.dispatch
+            and not route.intradoc_ingest_mode
         ):
             return MultiDispatchResult(
                 decisions=[],

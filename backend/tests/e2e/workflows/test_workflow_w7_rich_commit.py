@@ -18,16 +18,19 @@ def test_w7_root_then_staging_commit(client, store, project_scoped):
     root_id = gist.create_or_update_root_gist(ctx, title="ERA", gist="Embodied rollout")["root_id"]
     end, _ = post_conversation_turn_stream(
         client,
-        text="deep read staging",
+        text="deep read this paper using the pasted excerpt",
         thread_id="w7",
         project_id=pid,
         custom_fields={
-            "root_id": root_id,
             "raw_text": (
                 "A source excerpt describing the paper's method and results. "
                 "The method uses sim-to-real transfer. Contact-rich manipulation "
                 "requires careful policy design."
             ),
+        },
+        context_json={
+            "selected_node_ids": [root_id],
+            "resolved_refs": {"node_ids": [root_id]},
         },
     )
     assert turn_had_graph_write(end, timeout_s=180.0), end

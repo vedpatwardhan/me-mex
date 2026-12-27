@@ -8,8 +8,8 @@ def test_intradoc_prompt_json_examples_compatible_with_chat_template():
     """JSON schema blocks use literal braces; LangChain f-string templates require doubling."""
     _read_raw_prompt.cache_clear()
     for name, human, kwargs in (
-        ("passage_concept_extraction", "{chunk_payload}", {"doc_title": "{doc_title}"}),
-        ("consolidate_concepts", "{reduce_payload}", {"doc_title": "{doc_title}"}),
+        ("intradoc_extract_passage", "{chunk_payload}", {"doc_title": "{doc_title}"}),
+        ("intradoc_consolidate", "{reduce_payload}", {"doc_title": "{doc_title}"}),
         (
             "worker_route",
             "{payload}",

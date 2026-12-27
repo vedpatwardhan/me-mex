@@ -1,4 +1,4 @@
-"""Ingest pipeline: fetch, structure, and worker-specific LLM prep (gist today; intradoc later)."""
+"""Ingest pipeline: fetch, structure, and worker-specific LLM prep (gist + intradoc)."""
 
 from __future__ import annotations
 
@@ -29,6 +29,18 @@ class GistIngestDraft:
     source_uri: str
     source_title_hint: str
     existing_root_id: str | None
+
+
+@dataclass
+class IntradocAnalysisResult:
+    concepts: list[dict[str, Any]]
+    passages: list[dict[str, Any]]
+    doc_description: str
+    doc_type: str
+    source_title: str
+    pending_url: str | None
+    content_hash: str
+    root_id_hint: str | None
 
 
 def build_ingest_draft(
@@ -294,6 +306,143 @@ def summarize_source_text(
         gist_chunks=len(chunks),
     )
     return final
+
+
+def build_intradoc_analysis(
+    ctx: ToolContext,
+    *,
+    decision: dict[str, Any],
+    fields: dict[str, Any],
+    utterance: str,
+    worker_context: dict[str, Any],
+    checkpoint: Callable[[], None] | None,
+    root_id_hint: str | None = None,
+) -> IntradocAnalysisResult | dict[str, Any]:
+    """Run structure + map-reduce intradoc chain from materialized ``intradoc_ingest_mode``."""
+    mode = decision.get("intradoc_ingest_mode")
+    title_default = str(decision.get("title") or fields.get("title") or "Document").strip()
+    gist_text = str(fields.get("gist") or "").strip()
+
+    if mode == "url":
+        source_url = str(decision.get("source_reference") or "").strip()
+        if not source_url:
+            return _job_error("job_context_incomplete", "Missing source_reference on url route.")
+        fetched = fetch_source_text(ctx, source_url, checkpoint=checkpoint)
+        if isinstance(fetched, dict):
+            return fetched
+        doc_text, content_hash, pending_url = fetched
+        source_title = title_default or _document_title(doc_text) or "Document"
+    elif mode in ("raw_text", "anchor_root"):
+        doc_text = str(fields.get("raw_text") or "").strip()
+        if not doc_text:
+            return _job_error("job_context_incomplete", "Missing raw_text for intradoc ingest.")
+        content_hash = _content_hash_for_text(doc_text)
+        pending_url = None
+        source_title = title_default or _document_title(doc_text) or "Document"
+        if mode == "anchor_root" and not root_id_hint:
+            return _job_error(
+                "job_context_incomplete",
+                "anchor_root intradoc requires a ROOT id on the route or context.",
+            )
+    else:
+        return _job_error(
+            "job_context_incomplete",
+            "Intradoc create job is missing materialized ingest mode.",
+        )
+
+    structure, _structure_ms = structure_for_purpose(
+        doc_text,
+        content_hash,
+        purpose="intradoc",
+        worker_context=worker_context,
+        utterance=utterance,
+        project_id=ctx.project_id,
+        thread_id=ctx.thread_id,
+        checkpoint=checkpoint,
+    )
+    intradoc_body = text_from_sections(doc_text, structure.sections, flag="include_for_intradoc")
+    analyze_text = intradoc_body.strip() or doc_text
+    if checkpoint:
+        checkpoint()
+    analysis = get_chains().intradoc.invoke(
+        {
+            "text": analyze_text,
+            "doc_title": source_title,
+            "user_intent": utterance,
+            "structure_sections": [s.model_dump() for s in structure.sections],
+            "gist_text": gist_text,
+            "checkpoint": checkpoint,
+        }
+    )
+    concepts = list(analysis.get("concepts") or [])
+    if not concepts:
+        return {
+            "reply": "I couldn't extract grounded concepts from that document, so nothing was committed.",
+            "source_url": pending_url,
+            "error": True,
+            "graph_write": False,
+        }
+    return IntradocAnalysisResult(
+        concepts=concepts,
+        passages=list(analysis.get("passages") or []),
+        doc_description=str(analysis.get("doc_description") or ""),
+        doc_type=str(analysis.get("doc_type") or "paper"),
+        source_title=source_title,
+        pending_url=pending_url,
+        content_hash=content_hash,
+        root_id_hint=root_id_hint if mode == "anchor_root" else None,
+    )
+
+
+def fetch_source_text(
+    ctx: ToolContext,
+    source_url: str,
+    *,
+    checkpoint: Callable[[], None] | None,
+) -> tuple[str, str, str] | dict[str, Any]:
+    """Fetch normalized document text; return (text, content_hash, url) or worker error dict."""
+    if checkpoint:
+        checkpoint()
+    fetched = fetch_tool.fetch_normalized_text(ctx, source_url)
+    source_text = (fetched.get("text") or "").strip()
+    if not source_text:
+        return {
+            "reply": (
+                "I couldn't extract readable text from that source, so I haven't staged an "
+                "analysis. Please check the link or send the document text."
+            ),
+            "source_url": source_url,
+            "source_error": fetched.get("error") or "empty_document",
+            "graph_write": False,
+            "error": True,
+        }
+    content_hash = str(fetched.get("content_hash") or _content_hash_for_text(source_text))
+    resolved_url = str(fetched.get("url") or source_url)
+    return source_text, content_hash, resolved_url
+
+
+def structure_for_purpose(
+    source_text: str,
+    content_hash: str,
+    *,
+    purpose: str,
+    worker_context: dict[str, Any],
+    utterance: str,
+    project_id: str,
+    thread_id: str,
+    checkpoint: Callable[[], None] | None,
+) -> tuple[Any, float]:
+    """Thin wrapper over document structure resolution for gist/intradoc ingest."""
+    return _resolve_structure_for_text(
+        source_text,
+        content_hash,
+        purpose=purpose,
+        worker_context=worker_context,
+        utterance=utterance,
+        project_id=project_id,
+        thread_id=thread_id,
+        checkpoint=checkpoint,
+    )
 
 
 def _root_id_for_url(ctx: ToolContext, url: str) -> str | None:

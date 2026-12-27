@@ -305,6 +305,16 @@ def stub_agent_chains() -> AgentChains:
         ids = inp.get("highlighted_ids") or []
         return f"[stub] Highlighted {len(ids)} related nodes for: {inp.get('query', '')[:120]}"
 
+    def _stub_intradoc_revise_run(inp: dict) -> Any:
+        from app.llm.schemas.intradoc import IntradocRevisePayload
+
+        title = str(inp.get("old_title") or "Untitled")
+        description = str(inp.get("old_description") or "")
+        req = str(inp.get("user_request") or "")
+        if "Updated concept body." in req:
+            description = "Updated concept body."
+        return IntradocRevisePayload(title=title, description=description)
+
     def _stub_intradoc_run(inp: dict) -> dict[str, Any]:
         text = (inp.get("text") or "").strip()
         recorded = _intradoc_from_recorded(text)
@@ -381,5 +391,6 @@ def stub_agent_chains() -> AgentChains:
         project_scope=RunnableLambda(_stub_scope_run),
         retrieval_summary=RunnableLambda(_stub_retrieval_run),
         intradoc=RunnableLambda(_stub_intradoc_run),
+        intradoc_revise=RunnableLambda(_stub_intradoc_revise_run),
         document_structure=RunnableLambda(_stub_document_structure_run),
     )

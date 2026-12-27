@@ -1,36 +1,38 @@
+from app.agents.jobs.artifact_commit import apply_intra_doc_commit
 from app.db import ToolContext
 from app.models import NodeKind
-from app.tools import dock, gist, staging
+from app.tools import gist, intradoc_commit
 
 
-def test_staging_commit(store, project):
+def test_commit_intradoc_bundle_under_existing_root(store, project):
     ctx = ToolContext(project_id=project.id, thread_id="t1", store=store)
     root = gist.create_or_update_root_gist(ctx, title="R", gist="g")
-    key = staging.upsert_staging_bundle(
-        ctx,
+    bundle = intradoc_commit.build_intradoc_bundle_from_analysis(
         root_id=root["root_id"],
         pending_url=None,
+        source_title="R",
+        doc_description="g",
+        doc_type="paper",
+        content_hash="",
         concepts=[{"concept_id": "c1", "title": "Claim", "description": "text"}],
+        passages=[],
     )
-    out = staging.commit_intra_doc_graph(
-        ctx, staging_key=key["staging_key"], root_id=root["root_id"]
-    )
+    out = intradoc_commit.commit_intradoc_bundle(ctx, bundle=bundle, root_id=root["root_id"])
     assert len(out["concept_ids"]) == 1
     children = [n for n in store.list_nodes(project.id) if n.node_kind == NodeKind.CONCEPT_I]
     assert len(children) == 1
 
 
 def test_url_only_deep_read_creates_root_and_commits_source_passages(store, project):
-    from app.agents.hitl.approval_resume import resume_approval
-
     ctx = ToolContext(project_id=project.id, thread_id="url-deep-read", store=store)
     source_url = "https://arxiv.org/pdf/2605.11550"
-    staged = staging.upsert_staging_bundle(
-        ctx,
+    bundle = intradoc_commit.build_intradoc_bundle_from_analysis(
         root_id=None,
         pending_url=source_url,
         source_title="Detailed Paper",
         doc_description="A grounded description of the paper.",
+        doc_type="paper",
+        content_hash="source-hash",
         concepts=[
             {
                 "concept_id": "c1",
@@ -43,21 +45,12 @@ def test_url_only_deep_read_creates_root_and_commits_source_passages(store, proj
             {"passage_index": 0, "text": "Original passage about the method."},
             {"passage_index": 1, "text": "Original passage about its evaluation."},
         ],
-        content_hash="source-hash",
     )
-    approval_id = dock.enqueue_pending_approval(
+    result = apply_intra_doc_commit(
         ctx,
-        approval_type="intradoc",
-        title="Review intra-doc staging",
-        payload=staged,
-    )
-
-    result = resume_approval(
-        store=store,
-        project_id=project.id,
+        bundle=bundle,
+        context_json={},
         thread_id=ctx.thread_id,
-        approval_id=approval_id,
-        action="approve",
     )
 
     root_id = result["root_id"]
@@ -76,8 +69,6 @@ def test_url_only_deep_read_creates_root_and_commits_source_passages(store, proj
 
 
 def test_url_only_deep_read_reuses_existing_source_root(store, project):
-    from app.agents.hitl.approval_resume import resume_approval
-
     ctx = ToolContext(project_id=project.id, thread_id="existing-source-root", store=store)
     source_url = "https://arxiv.org/pdf/2605.11550"
     existing = gist.create_or_update_root_gist(
@@ -86,12 +77,13 @@ def test_url_only_deep_read_reuses_existing_source_root(store, project):
         gist="Existing gist.",
     )
     gist.attach_source_uri(ctx, root_id=existing["root_id"], uri=source_url)
-    staged = staging.upsert_staging_bundle(
-        ctx,
+    bundle = intradoc_commit.build_intradoc_bundle_from_analysis(
         root_id=None,
         pending_url=source_url,
         source_title="Fetched title",
         doc_description="Deep-read description.",
+        doc_type="paper",
+        content_hash="hash",
         concepts=[
             {
                 "concept_id": "c1",
@@ -102,19 +94,11 @@ def test_url_only_deep_read_reuses_existing_source_root(store, project):
         ],
         passages=[{"passage_index": 0, "text": "Original source passage."}],
     )
-    approval_id = dock.enqueue_pending_approval(
+    result = apply_intra_doc_commit(
         ctx,
-        approval_type="intradoc",
-        title="Review intra-doc staging",
-        payload=staged,
-    )
-
-    result = resume_approval(
-        store=store,
-        project_id=project.id,
+        bundle=bundle,
+        context_json={},
         thread_id=ctx.thread_id,
-        approval_id=approval_id,
-        action="approve",
     )
 
     roots = [node for node in store.list_nodes(project.id) if node.node_kind == NodeKind.ROOT]

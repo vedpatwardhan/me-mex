@@ -19,7 +19,7 @@ def resume_approval(
     action: str,
     context_json: dict | None = None,
 ) -> dict:
-    """Resolve a dock approval (placement, intradoc, reorg, gist, scope) and update jobs.
+    """Resolve a dock approval (placement, reorg, gist, scope) and update jobs.
 
     Args:
         store: Persistence store.
@@ -93,14 +93,7 @@ def resume_approval(
         )
         return _resolved(result)
     if item.approval_type == "intradoc":
-        result = artifact_commit.apply_intra_doc_staging(
-            ctx,
-            payload=payload,
-            context_json=context_json,
-            thread_id=thread_id,
-            turn_id=turn_id,
-        )
-        return _resolved(result)
+        raise ValueError("intradoc dock approvals are removed; deep read commits in the worker job")
     if item.approval_type == "reorg":
         append_hitl_label_trace(ctx, item)
         return _resolved(reorg.apply_reorg_plan(ctx, proposal_id=payload["proposal_id"]))

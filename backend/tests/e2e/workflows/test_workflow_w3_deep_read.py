@@ -18,16 +18,19 @@ def test_w3_staging_then_commit(client, store, project_scoped):
     root_id = gist.create_or_update_root_gist(ctx, title="Paper", gist="Claim")["root_id"]
     end, _ = post_conversation_turn_stream(
         client,
-        text="deep read this paper",
+        text="deep read this paper using the pasted excerpt",
         thread_id="w3",
         project_id=pid,
         custom_fields={
-            "root_id": root_id,
             "raw_text": (
                 "A source excerpt describing the paper's method and results. "
                 "The method uses sim-to-real transfer. Contact-rich manipulation "
                 "requires careful policy design."
             ),
+        },
+        context_json={
+            "selected_node_ids": [root_id],
+            "resolved_refs": {"node_ids": [root_id]},
         },
     )
     assert turn_had_graph_write(end, timeout_s=180.0), end

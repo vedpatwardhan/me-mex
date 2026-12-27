@@ -16,7 +16,6 @@ from app.models import (
     NodeKind,
     PendingApproval,
     Project,
-    StagingBundle,
     new_id,
 )
 
@@ -36,7 +35,7 @@ class ToolContext:
 
 
 class Store:
-    """Mongo persistence for projects, graph, passages, staging, and dock."""
+    """Mongo persistence for projects, graph, passages, and dock."""
 
     def __init__(self, db_name: str | None = None):
         """Open a Mongo client; default database from settings."""
@@ -238,24 +237,6 @@ class Store:
     def get_passages(self, passage_ids: list[str]) -> list[dict[str, Any]]:
         """Batch-fetch passage documents by id."""
         return list(self._db.passages.find({"_id": {"$in": passage_ids}}))
-
-    # --- staging ---
-
-    def upsert_staging(self, key: str, bundle: StagingBundle) -> None:
-        """Persist intra-doc staging bundle under opaque key."""
-        self._db.staging.replace_one(
-            {"_id": key},
-            {"_id": key, **bundle.model_dump()},
-            upsert=True,
-        )
-
-    def get_staging(self, key: str) -> StagingBundle:
-        """Load staging bundle or raise ``NotFoundError``."""
-        doc = self._db.staging.find_one({"_id": key})
-        if not doc:
-            raise NotFoundError(key)
-        doc.pop("_id", None)
-        return StagingBundle(**doc)
 
     # --- dock ---
 

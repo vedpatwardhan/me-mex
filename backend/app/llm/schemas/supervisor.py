@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field
 from app.llm.schemas.workers import WorkerIntent, WorkerName
 
 GistIngestMode = Literal["url", "raw_text", "title_body"]
+IntradocIngestMode = Literal["url", "raw_text", "anchor_root"]
 
 
 class RouteTask(BaseModel):
@@ -207,5 +208,11 @@ class WorkerRoute(BaseModel):
         default=None,
         description=(
             "Set by Python on materialized create_gist routes: url, raw_text, or title_body."
+        ),
+    )
+    intradoc_ingest_mode: IntradocIngestMode | None = Field(
+        default=None,
+        description=(
+            "Set by Python on materialized create_intradoc routes: url, raw_text, or anchor_root."
         ),
     )

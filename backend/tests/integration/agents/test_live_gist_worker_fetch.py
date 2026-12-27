@@ -95,7 +95,17 @@ def test_live_intradoc_uses_field_independent_source_resolution(store, project, 
     def fetch(_ctx, url):
         fetched_urls.append(url)
         return {
-            "text": "# Detailed Paper\n\nFull extracted text for concept analysis.",
+            "text": (
+                "# Detailed Paper\n\n"
+                "## Methods\n"
+                "The system trains a hierarchical policy with online rollouts and a learned "
+                "value critic that stabilizes long-horizon credit assignment.\n\n"
+                "## Results\n"
+                "On three benchmarks the method improves success rate by 18% over the baseline "
+                "while using half the environment samples.\n\n"
+                "## Limitations\n"
+                "Evaluation is limited to simulation; real-robot transfer remains future work."
+            ),
             "content_hash": "intradoc-content-hash",
             "url": url,
             "status": "SUCCESS",
@@ -104,15 +114,24 @@ def test_live_intradoc_uses_field_independent_source_resolution(store, project, 
     monkeypatch.setattr(workers.fetch_tool, "fetch_normalized_text", fetch)
     ctx = ToolContext(project_id=project.id, thread_id="intradoc-source", store=store)
 
+    from app.llm.schemas import WorkerRoute
+
     out = workers.intradoc_worker(
         ctx,
         "Please provide a detailed analysis of the linked paper.",
-        {"custom_fields": {"reading_material": "https://arxiv.org/abs/2605.11550"}},
+        {
+            "supervisor_decision": WorkerRoute(
+                worker="intradoc",
+                intent="create_intradoc",
+                dispatch=True,
+                intradoc_ingest_mode="url",
+                source_reference="https://arxiv.org/pdf/2605.11550",
+            ).model_dump(),
+            "custom_fields": {"reading_material": "https://arxiv.org/abs/2605.11550"},
+        },
     )
 
     assert fetched_urls == ["https://arxiv.org/pdf/2605.11550"]
     assert out.get("graph_write") is True
-    staging_key = out.get("staging_key")
-    assert staging_key
-    staging_bundle = store.get_staging(staging_key)
-    assert staging_bundle.pending_url == fetched_urls[0]
+    assert out.get("source_url") == fetched_urls[0]
+    assert out.get("result", {}).get("concept_ids")

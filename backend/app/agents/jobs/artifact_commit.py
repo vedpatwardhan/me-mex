@@ -6,7 +6,8 @@ from typing import Any
 
 from app.db import ToolContext
 from app.db.store import Store
-from app.tools import gist, link, project, staging
+from app.models import IntradocBundle
+from app.tools import gist, intradoc_commit, link, project
 
 
 def apply_gist_root(
@@ -89,32 +90,28 @@ def apply_placement(
     }
 
 
-def apply_intra_doc_staging(
+def _resolve_intradoc_commit_root_id(
     ctx: ToolContext,
+    bundle: IntradocBundle,
     *,
-    payload: dict[str, Any],
     context_json: dict[str, Any] | None,
-    thread_id: str,
-    turn_id: str | None = None,
-) -> dict[str, Any]:
-    store = ctx.store
-    project_id = ctx.project_id
-    staging_key = payload.get("staging_key")
-    if not staging_key:
-        raise ValueError("staging_key required")
+    payload_root_id: str | None,
+) -> str:
     from app.agents.routing.dispatch_context import dispatch_root_id
 
-    bundle = store.get_staging(staging_key)
+    store = ctx.store
+    project_id = ctx.project_id
     root_id = (
         dispatch_root_id(context_json or {}, store=store, project_id=project_id)
-        or payload.get("root_id")
+        or payload_root_id
         or bundle.root_id
     )
     if root_id:
         root = store.get_node(str(root_id))
         if root.project_id != project_id or root.node_kind.value != "ROOT":
             raise ValueError("Intra-doc commit requires a ROOT in the active project")
-    elif bundle.pending_url:
+        return str(root_id)
+    if bundle.pending_url:
         existing_root = next(
             (
                 node
@@ -124,33 +121,45 @@ def apply_intra_doc_staging(
             None,
         )
         if existing_root:
-            root_id = existing_root.id
-        else:
-            created = gist.create_or_update_root_gist(
-                ctx,
-                title=bundle.source_title or "Untitled source",
-                gist=bundle.doc_description,
-            )
-            root_id = created["root_id"]
-            gist.attach_source_uri(ctx, root_id=root_id, uri=bundle.pending_url)
-    else:
+            return existing_root.id
         created = gist.create_or_update_root_gist(
             ctx,
             title=bundle.source_title or "Untitled source",
             gist=bundle.doc_description,
         )
-        root_id = created["root_id"]
-    bundle.root_id = str(root_id)
-    store.upsert_staging(staging_key, bundle)
-    result = staging.commit_intra_doc_graph(ctx, staging_key=str(staging_key), root_id=str(root_id))
+        rid = created["root_id"]
+        gist.attach_source_uri(ctx, root_id=rid, uri=bundle.pending_url)
+        return str(rid)
+    created = gist.create_or_update_root_gist(
+        ctx,
+        title=bundle.source_title or "Untitled source",
+        gist=bundle.doc_description,
+    )
+    return str(created["root_id"])
+
+
+def apply_intra_doc_commit(
+    ctx: ToolContext,
+    *,
+    bundle: IntradocBundle,
+    context_json: dict[str, Any] | None,
+    thread_id: str,
+    turn_id: str | None = None,
+    payload_root_id: str | None = None,
+) -> dict[str, Any]:
+    """Commit an in-memory intradoc bundle to the graph (dock create path)."""
+    root_id = _resolve_intradoc_commit_root_id(
+        ctx, bundle, context_json=context_json, payload_root_id=payload_root_id
+    )
+    result = intradoc_commit.commit_intradoc_bundle(ctx, bundle=bundle, root_id=str(root_id))
     from app.agents.session.session_plane import record_recent_graph_change
 
     record_recent_graph_change(
-        store=store,
-        project_id=project_id,
+        store=ctx.store,
+        project_id=ctx.project_id,
         thread_id=thread_id,
         operation="intradoc",
-        payload=payload,
+        payload={"root_id": root_id, "concept_count": len(bundle.concepts)},
         result=result,
     )
     return {

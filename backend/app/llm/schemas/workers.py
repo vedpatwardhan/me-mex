@@ -140,9 +140,10 @@ INTENT_DESCRIPTIONS: dict[str, dict[str, str]] = {
             "``raw_text``). Do not dispatch when project scope is unset."
         ),
         "update_intradoc": (
-            "Edit an immutable intradoc artifact: a CONCEPT_I node (``target_id``) **or** a "
-            "ROOT that already has CONCEPT_I children (title/description on the intradoc "
-            "anchor). Do not use gist ``update_gist`` for those ROOTs."
+            "Revise title/description on a CONCEPT_I (``target_id``) or on a ROOT that already "
+            "has CONCEPT_I children (intradoc anchor). Worker applies an LLM revise from the "
+            "user utterance—do not paste final body into ``content``. Do not use gist "
+            "``update_gist`` for those ROOTs."
         ),
         "delete_intradoc": (
             "Remove immutable intradoc nodes: one CONCEPT_I (``target_id``) or **all** "

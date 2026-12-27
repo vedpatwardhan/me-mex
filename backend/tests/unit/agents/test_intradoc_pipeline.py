@@ -15,7 +15,7 @@ def test_intradoc_bounds_reduction_and_preserves_source_passage_provenance(monke
     reduce_input_sizes = []
 
     def structured_llm(schema, *, caller, **_kwargs):
-        if caller == "IntraDoc.map":
+        if caller == "Intradoc.extract":
 
             def map_passage(inputs):
                 chunk = json.loads(inputs.to_messages()[-1].content)
@@ -33,7 +33,7 @@ def test_intradoc_bounds_reduction_and_preserves_source_passage_provenance(monke
 
             return RunnableLambda(map_passage)
 
-        assert caller == "IntraDoc.reduce"
+        assert caller == "Intradoc.consolidate"
 
         def consolidate(inputs):
             payload = json.loads(inputs.to_messages()[-1].content)

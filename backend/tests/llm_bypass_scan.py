@@ -62,6 +62,7 @@ CHAIN_OVERRIDE_FORBIDDEN_KEYS = frozenset(
         "gist_finalize",
         "gist_revise",
         "intradoc",
+        "intradoc_revise",
         "project_scope",
         "retrieval_summary",
         "document_structure",

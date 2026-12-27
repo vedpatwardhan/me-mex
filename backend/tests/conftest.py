@@ -103,6 +103,8 @@ def stub_chains(monkeypatch):
         "app.llm.chains.get_chains",
         "app.llm.get_chains",
         "app.agents.workers.gist.get_chains",
+        "app.agents.workers.intradoc.get_chains",
+        "app.agents.workers._support.get_chains",
         "app.ingest.pipeline.get_chains",
     ):
         monkeypatch.setattr(target, stub_agent_chains)
@@ -123,7 +125,6 @@ def store(mongo_db_name) -> Store:
         "projects",
         "passages",
         "documents",
-        "staging",
         "pending_approvals",
         "highlights",
         "reorg_proposals",

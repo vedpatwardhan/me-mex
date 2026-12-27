@@ -75,7 +75,7 @@ class Settings:
 
     @property
     def DB_NAME(self) -> str:
-        """Mongo database name for graph, staging, and approval collections."""
+        """Mongo database name for graph and approval collections."""
         return os.getenv("DB_NAME", "me-mex")
 
     # Remote inference — one gateway host; code appends /v1 (chat) and /v1/decision/score paths
@@ -125,7 +125,6 @@ class Settings:
     GIST_SUMMARY_CONCURRENCY: int = int(
         os.getenv("GIST_SUMMARY_CONCURRENCY") or os.getenv("INGEST_EXTRACTION_CONCURRENCY", "4")
     )
-    INTRADOC_PIPELINE: str = os.getenv("INTRADOC_PIPELINE", "map_reduce").lower()
     SKIP_ARXIV_TITLE_LOOKUP: bool = _env_bool("SKIP_ARXIV_TITLE_LOOKUP", "false")
 
     # Graph traversal (RetrievalWorker BFS)

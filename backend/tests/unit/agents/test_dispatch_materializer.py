@@ -445,6 +445,94 @@ def test_create_gist_url_sets_ingest_mode():
     assert gist_row.gist_ingest_mode == "url"
 
 
+def test_intradoc_raw_text_ignores_bad_source_field():
+    decision = _plan(
+        RouteTask(
+            worker="intradoc",
+            intent="create_intradoc",
+            dispatch=True,
+            source_field="paper",
+            source_reference="not-a-valid-url",
+            root_id="root_abc",
+        ),
+    )
+    r = materialize_dispatches(
+        decision,
+        effective_text="deep read pasted excerpt",
+        custom_fields={
+            "raw_text": "Methods and results about sim-to-real transfer.",
+        },
+        session_jobs={},
+        routing_context={"selected_node_ids": ["root_abc"]},
+        store=None,
+        project_id="proj",
+    )
+    assert r.clarification is None
+    row = next(d for d in _specialist_routes(r) if d.worker == "intradoc")
+    assert row.intradoc_ingest_mode in ("raw_text", "anchor_root")
+
+
+def test_create_intradoc_url_sets_ingest_mode():
+    decision = _plan(
+        RouteTask(
+            worker="intradoc",
+            intent="create_intradoc",
+            dispatch=True,
+            source_field="paper",
+            source_reference="https://arxiv.org/pdf/2601.00001",
+        ),
+    )
+    r = materialize_dispatches(
+        decision,
+        effective_text="deep read",
+        custom_fields={"paper": "https://arxiv.org/pdf/2601.00001"},
+        session_jobs={},
+    )
+    assert r.clarification is None
+    row = next(d for d in _specialist_routes(r) if d.worker == "intradoc")
+    assert row.intradoc_ingest_mode == "url"
+
+
+def test_create_intradoc_anchor_root_sets_mode():
+    decision = _plan(
+        RouteTask(
+            worker="intradoc",
+            intent="create_intradoc",
+            dispatch=True,
+            root_id="root_anchor",
+        ),
+    )
+    r = materialize_dispatches(
+        decision,
+        effective_text="attach excerpt",
+        custom_fields={"raw_text": "Pasted excerpt about the method."},
+        session_jobs={},
+    )
+    assert r.clarification is None
+    row = next(d for d in _specialist_routes(r) if d.worker == "intradoc")
+    assert row.intradoc_ingest_mode == "anchor_root"
+
+
+def test_update_intradoc_without_target_clarifies():
+    decision = _plan(
+        RouteTask(
+            worker="intradoc",
+            intent="update_intradoc",
+            dispatch=True,
+            content="Tighter description.",
+        ),
+    )
+    r = materialize_dispatches(
+        decision,
+        effective_text="revise concept",
+        custom_fields={},
+        session_jobs={},
+    )
+    assert r.decisions == []
+    assert r.clarification is not None
+    assert r.clarification.code == "intradoc_target_required"
+
+
 def test_update_gist_without_root_clarifies():
     decision = _plan(
         RouteTask(

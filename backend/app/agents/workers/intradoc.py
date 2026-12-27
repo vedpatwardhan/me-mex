@@ -1,21 +1,19 @@
-"""Intradoc worker — deep read and concept graph staging."""
+"""Intradoc worker — create, update, and delete intradoc ROOT + CONCEPT_I graphs."""
 
 from __future__ import annotations
 
-from app.agents.routing.source_reference import resolve_source_reference
-from app.agents.workers._support import (
-    _content_hash_for_text,
-    _document_title,
-    _job_checkpoint,
-    _resolve_structure_for_text,
-)
+from typing import Any
+
+from app.agents.jobs.artifact_commit import apply_intra_doc_commit
+from app.agents.routing.dispatch_context import dispatch_root_id
+from app.agents.workers._support import _job_checkpoint
 from app.db import ToolContext
 from app.errors import NotFoundError
-from app.ingest.document_structure import text_from_sections
+from app.ingest.pipeline import build_intradoc_analysis
 from app.llm import get_chains
+from app.llm.schemas.intradoc import IntradocRevisePayload
 from app.models import NodeKind
-from app.tools import fetch as fetch_tool
-from app.tools import staging
+from app.tools import intradoc_commit
 
 
 def _root_has_intradoc_children(ctx: ToolContext, root_id: str) -> bool:
@@ -30,166 +28,142 @@ def _root_has_intradoc_children(ctx: ToolContext, root_id: str) -> bool:
 
 
 def intradoc_worker(ctx: ToolContext, text: str, context: dict) -> dict:
-    """Deep-read a source: structure, ``get_chains().intradoc``, stage and commit intra-doc graph.
-
-    Fetches or uses ``raw_text``, resolves ROOT attachment, runs document structure for
-    intradoc-flagged sections, invokes the intradoc chain for concepts/passages, upserts via
-    ``staging.upsert_staging_bundle``, and commits with ``artifact_commit.apply_intra_doc_staging``.
-    Honors cooperative ``_job_checkpoint`` for background jobs.
-
-    Args:
-        ctx: Tool execution context.
-        text: User utterance (passed as ``user_intent`` to the intradoc chain).
-        context: Turn context with supervisor decision and optional ``root_id`` / selection.
-
-    Returns:
-        Worker output including staging_key, doc_description, and graph_write flag.
-    """
+    """Run intradoc create, update, or delete from materialized supervisor intent."""
     _job_checkpoint(context)
-    fields = context.get("custom_fields") or {}
     decision = context.get("supervisor_decision") or {}
-    from app.agents.routing.dispatch_context import dispatch_root_id
-
-    root_id = dispatch_root_id(context, store=ctx.store, project_id=ctx.project_id)
     intent = decision.get("intent")
-
-    if intent == "update_intradoc":
-        concept_id = decision.get("target_id") or (context.get("selected_node_ids") or [None])[0]
-        if not concept_id:
-            return {
-                "reply": "Select the concept under the paper ROOT to update.",
-                "graph_write": False,
-                "error": True,
-            }
-        try:
-            node = ctx.store.get_node(str(concept_id))
-        except NotFoundError:
-            return {"reply": "That concept was not found.", "graph_write": False, "error": True}
-        if node.project_id != ctx.project_id:
-            return {
-                "reply": "That node is not in this project.",
-                "graph_write": False,
-                "error": True,
-            }
-        if node.node_kind == NodeKind.ROOT:
-            if not _root_has_intradoc_children(ctx, node.id):
-                return {
-                    "reply": "Gist-only ROOTs are updated via gist / update_gist.",
-                    "graph_write": False,
-                    "error": True,
-                }
-        elif node.node_kind != NodeKind.CONCEPT_I:
-            return {
-                "reply": "Intradoc updates apply to ROOTs with concepts or CONCEPT_I nodes.",
-                "graph_write": False,
-                "error": True,
-            }
-        if decision.get("title"):
-            node.title = str(decision["title"])
-        if decision.get("content") is not None:
-            node.description = str(decision["content"])
-        ctx.store.upsert_node(node)
-        return {
-            "reply": "Concept updated.",
-            "graph_write": True,
-            "node_id": node.id,
-        }
-
     if intent == "delete_intradoc":
-        concept_id = decision.get("target_id")
-        ids: list[str] = []
-        if concept_id:
-            ids = [str(concept_id)]
-        elif root_id:
-            for nid in ctx.store.neighbors(str(root_id)):
-                try:
-                    n = ctx.store.get_node(nid)
-                except NotFoundError:
-                    continue
-                if n.project_id == ctx.project_id and n.node_kind == NodeKind.CONCEPT_I:
-                    ids.append(n.id)
-        if not ids:
+        return _delete_intradoc(ctx, context)
+    if intent == "update_intradoc":
+        return _update_intradoc(ctx, text, context)
+    if intent == "create_intradoc":
+        return _create_intradoc(ctx, text, context)
+    return {
+        "reply": "Unknown intradoc action for this turn.",
+        "graph_write": False,
+        "error": True,
+    }
+
+
+def _user_revision_request(text: str, decision: dict, fields: dict) -> str:
+    parts: list[str] = []
+    utterance = (text or "").strip()
+    if utterance:
+        parts.append(utterance)
+    for key in ("content", "title"):
+        val = str(decision.get(key) or "").strip()
+        if val:
+            parts.append(val)
+    hint = str(fields.get("gist") or "").strip()
+    if hint and hint not in parts:
+        parts.append(f"Additional context: {hint}")
+    return "\n".join(parts) if parts else "Revise the concept per the user's latest message."
+
+
+def _update_intradoc(ctx: ToolContext, text: str, context: dict) -> dict:
+    decision = context.get("supervisor_decision") or {}
+    fields = context.get("custom_fields") or {}
+    concept_id = decision.get("target_id") or (context.get("selected_node_ids") or [None])[0]
+    if not concept_id:
+        return {
+            "reply": "Select the concept or intradoc ROOT to update.",
+            "graph_write": False,
+            "error": True,
+        }
+    try:
+        node = ctx.store.get_node(str(concept_id))
+    except NotFoundError:
+        return {"reply": "That node was not found.", "graph_write": False, "error": True}
+    if node.project_id != ctx.project_id:
+        return {
+            "reply": "That node is not in this project.",
+            "graph_write": False,
+            "error": True,
+        }
+    if node.node_kind == NodeKind.ROOT:
+        if not _root_has_intradoc_children(ctx, node.id):
             return {
-                "reply": "Select a concept or ROOT whose intradoc concepts should be removed.",
+                "reply": "Gist-only ROOTs are updated via gist / update_gist.",
                 "graph_write": False,
                 "error": True,
             }
-        removed: list[str] = []
-        for nid in ids:
+        node_kind = "ROOT"
+    elif node.node_kind == NodeKind.CONCEPT_I:
+        node_kind = "CONCEPT_I"
+    else:
+        return {
+            "reply": "Intradoc updates apply to ROOTs with concepts or CONCEPT_I nodes.",
+            "graph_write": False,
+            "error": True,
+        }
+    user_request = _user_revision_request(text, decision, fields)
+    proj = ctx.store.get_project(ctx.project_id)
+    _job_checkpoint(context)
+    payload: IntradocRevisePayload = get_chains().intradoc_revise.invoke(
+        {
+            "project_scope": (proj.introduction or "")[:1000],
+            "node_kind": node_kind,
+            "old_title": node.title or "",
+            "old_description": node.description or "",
+            "user_request": user_request,
+        }
+    )
+    node.title = payload.title
+    node.description = payload.description
+    ctx.store.upsert_node(node)
+    return {
+        "reply": "Concept updated.",
+        "graph_write": True,
+        "node_id": node.id,
+    }
+
+
+def _delete_intradoc(ctx: ToolContext, context: dict) -> dict:
+    decision = context.get("supervisor_decision") or {}
+    root_id = dispatch_root_id(context, store=ctx.store, project_id=ctx.project_id)
+    concept_id = decision.get("target_id")
+    ids: list[str] = []
+    if concept_id:
+        ids = [str(concept_id)]
+    elif root_id:
+        for nid in ctx.store.neighbors(str(root_id)):
             try:
                 n = ctx.store.get_node(nid)
             except NotFoundError:
                 continue
-            if n.node_kind != NodeKind.CONCEPT_I:
-                return {
-                    "reply": "Intradoc delete only applies to immutable concept nodes.",
-                    "graph_write": False,
-                    "error": True,
-                }
-            ctx.store.delete_node(nid, force=True)
-            removed.append(nid)
+            if n.project_id == ctx.project_id and n.node_kind == NodeKind.CONCEPT_I:
+                ids.append(n.id)
+    if not ids:
         return {
-            "reply": f"Removed {len(removed)} concept(s) from the intradoc graph.",
-            "graph_write": True,
-            "removed_node_ids": removed,
-        }
-
-    if intent != "create_intradoc":
-        return {
-            "reply": "Unknown intradoc action for this turn.",
+            "reply": "Select a concept or ROOT whose intradoc concepts should be removed.",
             "graph_write": False,
             "error": True,
         }
-
-    source = resolve_source_reference(
-        text,
-        fields,
-        selected_reference=decision.get("source_reference"),
-        selected_field=decision.get("source_field"),
-    )
-    if decision.get("source_error"):
-        return {
-            "reply": decision["source_error"],
-            "source_error": decision["source_error"],
-            "graph_write": False,
-            "error": True,
-        }
-    if source.error:
-        return {
-            "reply": source.error,
-            "source_error": source.error,
-            "graph_write": False,
-            "error": True,
-        }
-    url = source.url
-    title = fields.get("title") or "Document"
-    doc_text = str(fields.get("raw_text") or "").strip()
-    content_hash = ""
-    if url:
-        _job_checkpoint(context)
-        fetched = fetch_tool.fetch_normalized_text(ctx, url)
-        doc_text = fetched.get("text") or ""
-        content_hash = fetched["content_hash"]
-        if not doc_text.strip():
+    removed: list[str] = []
+    for nid in ids:
+        try:
+            n = ctx.store.get_node(nid)
+        except NotFoundError:
+            continue
+        if n.node_kind != NodeKind.CONCEPT_I:
             return {
-                "reply": (
-                    "I couldn't extract readable text from that source, so I haven't staged an "
-                    "analysis. Please check the link or send the document text."
-                ),
-                "source_url": url,
-                "source_error": fetched.get("error") or "empty_document",
+                "reply": "Intradoc delete only applies to immutable concept nodes.",
                 "graph_write": False,
                 "error": True,
             }
-        title = fields.get("title") or _document_title(doc_text) or title
-    if doc_text.strip() and not content_hash:
-        content_hash = _content_hash_for_text(doc_text)
-    if not doc_text.strip():
-        return {
-            "reply": "Share a document link or excerpt and I'll analyze that source.",
-            "graph_write": False,
-            "error": True,
-        }
+        ctx.store.delete_node(nid, force=True)
+        removed.append(nid)
+    return {
+        "reply": f"Removed {len(removed)} concept(s) from the intradoc graph.",
+        "graph_write": True,
+        "removed_node_ids": removed,
+    }
+
+
+def _create_intradoc(ctx: ToolContext, text: str, context: dict) -> dict:
+    fields = context.get("custom_fields") or {}
+    decision = context.get("supervisor_decision") or {}
+    root_id = dispatch_root_id(context, store=ctx.store, project_id=ctx.project_id)
     if root_id:
         try:
             root = ctx.store.get_node(str(root_id))
@@ -202,66 +176,45 @@ def intradoc_worker(ctx: ToolContext, text: str, context: dict) -> dict:
                 "graph_write": False,
             }
 
-    _job_checkpoint(context)
-    structure, _structure_ms = _resolve_structure_for_text(
-        doc_text,
-        content_hash or _content_hash_for_text(doc_text),
-        purpose="intradoc",
-        worker_context=context,
+    analysis_or_err = build_intradoc_analysis(
+        ctx,
+        decision=decision,
+        fields=fields,
         utterance=text,
-        project_id=ctx.project_id,
-        thread_id=ctx.thread_id,
+        worker_context=context,
         checkpoint=lambda: _job_checkpoint(context),
+        root_id_hint=str(root_id) if root_id else None,
     )
-    intradoc_body = text_from_sections(doc_text, structure.sections, flag="include_for_intradoc")
-    analyze_text = intradoc_body.strip() or doc_text
-    analysis = get_chains().intradoc.invoke(
-        {
-            "text": analyze_text,
-            "doc_title": title,
-            "user_intent": text,
-            "structure_sections": [s.model_dump() for s in structure.sections],
-            "gist_text": fields.get("gist") or "",
-            "checkpoint": lambda: _job_checkpoint(context),
-        }
-    )
+    if isinstance(analysis_or_err, dict):
+        return analysis_or_err
+    analysis = analysis_or_err
     _job_checkpoint(context)
-    concepts = analysis.get("concepts") or []
-    if not concepts:
-        return {
-            "reply": "I couldn't extract grounded concepts from that document, so nothing was staged.",
-            "source_url": url,
-            "error": True,
-            "graph_write": False,
-        }
-    key_out = staging.upsert_staging_bundle(
-        ctx,
-        root_id=str(root_id) if root_id else None,
-        pending_url=url,
-        concepts=concepts,
-        passages=analysis.get("passages") or [],
-        source_title=title,
-        doc_description=str(analysis.get("doc_description") or ""),
-        doc_type=str(analysis.get("doc_type") or "paper"),
-        content_hash=content_hash,
+    bundle = intradoc_commit.build_intradoc_bundle_from_analysis(
+        root_id=str(root_id) if root_id else analysis.root_id_hint,
+        pending_url=analysis.pending_url,
+        source_title=analysis.source_title,
+        doc_description=analysis.doc_description,
+        doc_type=analysis.doc_type,
+        content_hash=analysis.content_hash,
+        concepts=analysis.concepts,
+        passages=analysis.passages,
     )
-    _job_checkpoint(context)
-    from app.agents.jobs.artifact_commit import apply_intra_doc_staging
-
-    ctx_json = {**context, "custom_fields": fields}
-    committed = apply_intra_doc_staging(
+    committed = apply_intra_doc_commit(
         ctx,
-        payload={**key_out, "root_id": root_id},
-        context_json=ctx_json,
+        bundle=bundle,
+        context_json={**context, "custom_fields": fields},
         thread_id=ctx.thread_id,
         turn_id=context.get("turn_id"),
+        payload_root_id=str(root_id) if root_id else None,
     )
-    return {
+    out: dict[str, Any] = {
         "reply": committed.get("reply", "Intra-document graph committed."),
-        "source_url": url,
-        "source_title": title,
-        "doc_description": analysis.get("doc_description") or "",
+        "source_title": analysis.source_title,
+        "doc_description": analysis.doc_description,
         "graph_write": True,
-        "staging_key": key_out.get("staging_key"),
+        "concept_count": len(analysis.concepts),
         "result": committed,
     }
+    if analysis.pending_url:
+        out["source_url"] = analysis.pending_url
+    return out

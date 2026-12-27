@@ -46,7 +46,7 @@ def affinity_key_for_worker(
             ).url
             or ""
         )
-        token = root or source or fields.get("staging_key") or project_id
+        token = root or source or project_id
         if source and not root:
             token = hashlib.sha256(source.encode()).hexdigest()[:12]
         return f"intradoc:{token}"

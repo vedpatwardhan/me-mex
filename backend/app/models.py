@@ -151,8 +151,8 @@ class Project(BaseModel):
         }
 
 
-class StagingConcept(BaseModel):
-    """Proposed concept from ingest extraction before commit into the live graph."""
+class IntradocConcept(BaseModel):
+    """One concept from intradoc extract/consolidate before graph commit."""
 
     concept_id: str
     title: str
@@ -161,15 +161,15 @@ class StagingConcept(BaseModel):
     dropped: bool = False
 
 
-class StagingPassage(BaseModel):
-    """Chunk of source text indexed for mapping staged concepts during ingest."""
+class IntradocPassage(BaseModel):
+    """Source passage span indexed for concept provenance on commit."""
 
     passage_index: int
     text: str
 
 
-class StagingBundle(BaseModel):
-    """In-memory ingest staging payload (URL, passages, concepts) prior to graph write."""
+class IntradocBundle(BaseModel):
+    """In-memory intradoc commit payload (concepts, passages, ROOT/URL metadata)."""
 
     root_id: str | None = None
     pending_url: str | None = None
@@ -177,9 +177,8 @@ class StagingBundle(BaseModel):
     doc_description: str = ""
     doc_type: str = "paper"
     content_hash: str = ""
-    concepts: list[StagingConcept] = Field(default_factory=list)
-    passages: list[StagingPassage] = Field(default_factory=list)
-    updated_at: float = Field(default_factory=time.time)
+    concepts: list[IntradocConcept] = Field(default_factory=list)
+    passages: list[IntradocPassage] = Field(default_factory=list)
 
 
 class PendingApproval(BaseModel):
