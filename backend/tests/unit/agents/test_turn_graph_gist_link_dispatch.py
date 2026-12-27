@@ -94,7 +94,7 @@ def test_invoke_dock_gist_link_creates_pending_link_sse_path(
     assert mock_pending.called
     dispatched = list(final.get("dispatched_jobs") or [])
     sources = {row.get("source") for row in dispatched}
-    assert "dispatch" in sources
+    assert "background" in sources
     assert "pending" in sources
     job_ids = list(final.get("job_ids") or [])
     assert "job_gist_unit" in job_ids

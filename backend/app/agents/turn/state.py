@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import operator
-from typing import Annotated, Any, TypedDict
+from typing import Annotated, Any, Literal, TypedDict
+
+# ``work_queue`` row ``kind``: inline handler, deferred pending job, or background worker.
+WorkQueueKind = Literal["inline", "pending", "background"]
 
 
 class ResolvedRefs(TypedDict, total=False):

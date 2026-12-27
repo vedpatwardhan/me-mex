@@ -40,7 +40,7 @@ def test_propose_reorg_runs_sync_on_dock_turn(mock_route, store, project_scoped)
     )
     queue = planned.get("work_queue") or []
     assert len(queue) == 1
-    assert queue[0].get("execution") == "sync"
+    assert queue[0].get("kind") == "inline"
 
     with patch(
         "app.agents.workers.reorg._propose_reorg",
@@ -95,8 +95,7 @@ def test_reorg_mutable_runs_as_background_job(mock_route, store, project_scoped)
     )
     queue = planned.get("work_queue") or []
     assert len(queue) == 1
-    assert queue[0].get("kind") == "dispatch"
-    assert queue[0].get("execution") != "sync"
+    assert queue[0].get("kind") == "background"
 
     state = dispatch_tasks(planned)
     assert state.get("job_ids")

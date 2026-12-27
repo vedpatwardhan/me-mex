@@ -40,8 +40,8 @@ def _clarify_turn_state(
     return {**state, "turn_outcome": "clarify", "clarify": build_turn_clarify(clar)}
 
 
-def _sync_dispatch_route(route: WorkerRoute) -> bool:
-    """Job control mutations and reorg preview (``propose_reorg``) run inline in dispatch."""
+def _inline_dispatch_route(route: WorkerRoute) -> bool:
+    """Job control mutations and reorg preview (``propose_reorg``) run inline on the dock turn."""
     if route.worker == "job_control" and route.intent in JOB_CONTROL_MUTATE_INTENTS:
         return True
     return bool(route.worker == "reorg" and route.intent in REORG_SYNC_INTENTS and route.dispatch)
@@ -204,22 +204,21 @@ def materialize_turn_dispatches(state: TurnState) -> dict[str, Any]:
             dispatch_pending = True
         elif fn_name:
             dispatch_pending = True
-            entry: dict[str, Any] = {
-                "kind": "dispatch",
-                "decision": route_dump,
-                "plan": {
-                    "action": plan.action,
-                    "job_id": plan.job_id,
-                    "approval_id": plan.approval_id,
-                    "affinity_key": plan.affinity_key,
-                    "reason": plan.reason,
-                },
-                "worker_kind": worker_kind,
-            }
-            # job_control mutations and propose_reorg preview run inline in dispatch_turn_jobs.
-            if _sync_dispatch_route(route):
-                entry["execution"] = "sync"
-            work_queue.append(entry)
+            run_kind = "inline" if _inline_dispatch_route(route) else "background"
+            work_queue.append(
+                {
+                    "kind": run_kind,
+                    "decision": route_dump,
+                    "plan": {
+                        "action": plan.action,
+                        "job_id": plan.job_id,
+                        "approval_id": plan.approval_id,
+                        "affinity_key": plan.affinity_key,
+                        "reason": plan.reason,
+                    },
+                    "worker_kind": worker_kind,
+                }
+            )
 
     # Conversation-only but hints/fields implied more work → clarify (no silent drop).
     if not dispatch_pending and conversation_only and plan_incomplete(decision, turn_context):
@@ -245,7 +244,7 @@ def materialize_turn_dispatches(state: TurnState) -> dict[str, Any]:
     }
 
 
-def _run_sync_dispatch(
+def _run_inline_dispatch(
     *,
     ctx: ToolContext,
     effective_text: str,
@@ -275,8 +274,8 @@ def dispatch_turn_jobs(state: TurnState) -> dict[str, Any]:
     """Turn graph node: run whatever ``materialize_turn_dispatches`` put on ``work_queue``.
 
     Speak/conversation already happened from the plan; this node only creates jobs and runs
-    workers. Rows are either ``pending`` (blocked or deferred ingest), ``dispatch`` with
-    ``execution=sync`` (job_control / ``propose_reorg``), or ``dispatch`` background (gist, link, …).
+    workers. Each ``work_queue`` row ``kind`` is ``inline`` (job_control / ``propose_reorg``),
+    ``pending`` (blocked or deferred chain), or ``background`` (gist, link, …).
     """
     if state.get("clarify"):
         return state
@@ -310,9 +309,8 @@ def dispatch_turn_jobs(state: TurnState) -> dict[str, Any]:
         kind = entry.get("kind")
         route_dump = entry.get("decision") or {}
         route = WorkerRoute.model_validate(route_dump)
-        # Sync path: no job row — handler runs inline and updates turn aggregates below.
-        if kind == "dispatch" and entry.get("execution") == "sync":
-            result = _run_sync_dispatch(
+        if kind == "inline":
+            result = _run_inline_dispatch(
                 ctx=ctx,
                 effective_text=effective_text,
                 turn_context=turn_context,
@@ -401,8 +399,7 @@ def dispatch_turn_jobs(state: TurnState) -> dict[str, Any]:
                 forward={"job_id": jid, "worker": worker_kind},
                 inverse={},
             )
-        elif kind == "dispatch":
-            # Background worker: affinity plan from materialize → create or update open job.
+        elif kind == "background":
             worker_kind = str(entry.get("worker_kind") or route.worker)
             plan_raw = entry.get("plan") or {}
             plan = JobDispatchPlan(
@@ -434,7 +431,7 @@ def dispatch_turn_jobs(state: TurnState) -> dict[str, Any]:
                 job_ids.append(jid)
                 same_turn_jobs.append(job)
                 dispatched_worker = worker_kind
-                dispatched_jobs.append({"job": job, "source": "dispatch"})
+                dispatched_jobs.append({"job": job, "source": "background"})
                 append_turn_effect(
                     thread_id,
                     turn_id=turn_id,

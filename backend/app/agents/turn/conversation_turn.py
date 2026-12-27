@@ -116,7 +116,7 @@ async def astream_conversation_turn(
             yield {
                 "type": "custom",
                 "job": job,
-                "source": row.get("source") or "dispatch",
+                "source": row.get("source") or "background",
             }
 
     reply = "".join(tokens)

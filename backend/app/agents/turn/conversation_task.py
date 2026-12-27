@@ -37,7 +37,7 @@ def utterance_facts_from_turn_state(
     planned_workers = [
         str(row.get("worker_kind") or (row.get("decision") or {}).get("worker") or "")
         for row in work_queue
-        if row.get("kind") in {"dispatch", "pending"}
+        if row.get("kind") in {"inline", "pending", "background"}
     ]
     planned_workers = [w for w in planned_workers if w and w != "conversation"]
 
