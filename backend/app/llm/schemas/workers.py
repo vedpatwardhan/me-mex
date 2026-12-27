@@ -224,9 +224,8 @@ WORKER_ROLE_SUMMARIES: dict[str, str] = {
 }
 
 INGEST_SOURCE_INTENTS = frozenset({"create_gist", "create_intradoc"})
-REORG_SYNC_INTENTS = frozenset(
-    {"create_mutable", "update_mutable", "delete_mutable", "approve_reorg"}
-)
+# Preview-only on the dock turn; graph writes (mutables, approve_reorg) use background jobs.
+REORG_SYNC_INTENTS = frozenset({"propose_reorg"})
 
 # Sync on the dock turn (same pattern as ``REORG_SYNC_INTENTS``).
 JOB_CONTROL_MUTATE_INTENTS = frozenset(

@@ -41,7 +41,7 @@ def _clarify_turn_state(
 
 
 def _sync_dispatch_route(route: WorkerRoute) -> bool:
-    """Job control mutations and sync reorg run in ``dispatch_tasks``, not materialize."""
+    """Job control mutations and reorg preview (``propose_reorg``) run inline in dispatch."""
     if route.worker == "job_control" and route.intent in JOB_CONTROL_MUTATE_INTENTS:
         return True
     return bool(route.worker == "reorg" and route.intent in REORG_SYNC_INTENTS and route.dispatch)
@@ -216,7 +216,7 @@ def materialize_turn_dispatches(state: TurnState) -> dict[str, Any]:
                 },
                 "worker_kind": worker_kind,
             }
-            # job_control mutations and sync reorg run inline in dispatch_turn_jobs.
+            # job_control mutations and propose_reorg preview run inline in dispatch_turn_jobs.
             if _sync_dispatch_route(route):
                 entry["execution"] = "sync"
             work_queue.append(entry)
@@ -272,10 +272,16 @@ def _run_sync_dispatch(
 
 
 def dispatch_turn_jobs(state: TurnState) -> dict[str, Any]:
-    """Execute every ``work_queue`` row (sync handlers or background jobs)."""
+    """Turn graph node: run whatever ``materialize_turn_dispatches`` put on ``work_queue``.
+
+    Speak/conversation already happened from the plan; this node only creates jobs and runs
+    workers. Rows are either ``pending`` (blocked or deferred ingest), ``dispatch`` with
+    ``execution=sync`` (job_control / ``propose_reorg``), or ``dispatch`` background (gist, link, …).
+    """
     if state.get("clarify"):
         return state
 
+    # --- Inputs from materialize (work_queue is the sole execution list) ---
     store = get_store()
     project_id = state["project_id"]
     thread_id = state["thread_id"]
@@ -293,6 +299,7 @@ def dispatch_turn_jobs(state: TurnState) -> dict[str, Any]:
     job_ids: list[str] = []
     dispatched_worker: str | None = None
     dispatched_jobs: list[dict[str, Any]] = []
+    # Jobs created in this pass — merged with store for later rows' blocker resolution.
     same_turn_jobs: list[dict[str, Any]] = []
     job_control_results: list[dict[str, Any]] = list(state.get("job_control_results") or [])
     last_job_control: dict[str, Any] = dict(state.get("last_job_control") or {})
@@ -303,6 +310,7 @@ def dispatch_turn_jobs(state: TurnState) -> dict[str, Any]:
         kind = entry.get("kind")
         route_dump = entry.get("decision") or {}
         route = WorkerRoute.model_validate(route_dump)
+        # Sync path: no job row — handler runs inline and updates turn aggregates below.
         if kind == "dispatch" and entry.get("execution") == "sync":
             result = _run_sync_dispatch(
                 ctx=ctx,
@@ -331,6 +339,7 @@ def dispatch_turn_jobs(state: TurnState) -> dict[str, Any]:
                     )
             continue
         if kind == "pending":
+            # Deferred or blocked specialist: pending job until after_job_ids / affinity clear.
             blocked_by = list(entry.get("blocked_by") or [])
             plan_info = entry.get("plan") or {}
             merged_jobs = list(job_runtime.list_jobs(thread_id)) + same_turn_jobs
@@ -393,6 +402,7 @@ def dispatch_turn_jobs(state: TurnState) -> dict[str, Any]:
                 inverse={},
             )
         elif kind == "dispatch":
+            # Background worker: affinity plan from materialize → create or update open job.
             worker_kind = str(entry.get("worker_kind") or route.worker)
             plan_raw = entry.get("plan") or {}
             plan = JobDispatchPlan(

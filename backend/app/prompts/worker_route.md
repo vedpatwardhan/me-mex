@@ -15,7 +15,7 @@ When `planning_contract.worker_completion` is set, this is a **job status notifi
 | `dispatch` | When |
 |------------|------|
 | **`false`** | **Only** the single `conversation` row, or `job_control` / `job_status` when answering status without mutating jobs, or `save_scope` / scope-only dialogue when no worker should run. |
-| **`true`** | **Every** row that must run a worker: `create_gist`, `create_intradoc`, `create_link`, `query_related` (retrieval), `resume_job` / `pause_job` / `cancel_job` / `delete_job` / `run_job`, sync reorg mutates (`create_mutable`, …), `project_scope` when persisting scope, etc. |
+| **`true`** | **Every** row that must run a worker: `create_gist`, `create_intradoc`, `create_link`, `query_related` (retrieval), `resume_job` / `pause_job` / `cancel_job` / `delete_job` / `run_job`, `propose_reorg` (sync preview), `create_mutable` / `approve_reorg` (background jobs), `project_scope` when persisting scope, etc. |
 
 If the user asked for work to **run** (summarize a paper, commit a gist, traverse the graph, pause a job), that task **`dispatch` must be `true`**. Never set `dispatch=false` on gist/intradoc/link/retrieval action rows and put the plan prose only in top-level `reply`—that does not enqueue anything.
 
