@@ -1,6 +1,6 @@
 import pytest
-from app.agents import workers
 from app.config import settings
+from app.ingest.pipeline import summarize_source_text
 
 pytestmark = [pytest.mark.llm, pytest.mark.xdist_group(name="llm")]
 
@@ -16,10 +16,10 @@ def _skip_unless_live():
 @pytest.mark.slow
 def test_live_summarize_source_batches_chunk_calls(monkeypatch):
     _skip_unless_live()
-    monkeypatch.setattr(workers, "passage_chunk_size_chars", lambda: 2000)
-    monkeypatch.setattr(workers.settings, "GIST_SUMMARY_CONCURRENCY", 3)
+    monkeypatch.setattr("app.ingest.pipeline.passage_chunk_size_chars", lambda: 2000)
+    monkeypatch.setattr(settings, "GIST_SUMMARY_CONCURRENCY", 3)
     long_text = ("paragraph " * 400 + "\n\n") * 12
-    out = workers._summarize_source(
+    out = summarize_source_text(
         long_text,
         source_title="T",
         source_url="https://example.com",
@@ -37,9 +37,9 @@ def test_long_source_gist_map_reduce_path_smoke(monkeypatch):
         pytest.skip("live only")
     if not settings.colab_inference_configured:
         pytest.skip("colab not configured")
-    monkeypatch.setattr(workers, "passage_chunk_size_chars", lambda: 12000)
+    monkeypatch.setattr("app.ingest.pipeline.passage_chunk_size_chars", lambda: 12000)
     long_document = "Research finding. " * 800
-    result = workers._summarize_source(
+    result = summarize_source_text(
         long_document,
         source_title="Long paper",
         source_url="https://example.com/paper.pdf",

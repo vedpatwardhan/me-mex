@@ -14,7 +14,7 @@ def test_create_gist_title_body_uses_finalize(stub_chains, store, project, monke
         raise AssertionError("title_body create must not fetch")
 
     monkeypatch.setattr(
-        "app.ingest.gist_pipeline.fetch_tool.fetch_normalized_text",
+        "app.ingest.pipeline.fetch_tool.fetch_normalized_text",
         _no_fetch,
     )
     ctx = ToolContext(project_id=project.id, thread_id="gist-create-tb", store=store)

@@ -9,7 +9,7 @@ from app.agents.routing.dispatch_context import dispatch_root_id
 from app.agents.workers._support import _job_checkpoint
 from app.db import ToolContext
 from app.errors import NotFoundError
-from app.ingest.gist_pipeline import build_ingest_draft
+from app.ingest.pipeline import build_ingest_draft
 from app.llm import get_chains
 from app.llm.schemas.gist import GistRootPayload
 from app.models import NodeKind
@@ -198,10 +198,3 @@ def _user_revision_request(text: str, decision: dict, fields: dict) -> str:
     if hint and hint not in parts:
         parts.append(f"Additional context: {hint}")
     return "\n".join(parts) if parts else "Revise the gist per the user's latest message."
-
-
-# Back-compat for tests importing map-reduce helper from workers package.
-def _summarize_source(text: str, **kwargs: Any) -> str:
-    from app.ingest.gist_pipeline import summarize_source_text
-
-    return summarize_source_text(text, **kwargs)

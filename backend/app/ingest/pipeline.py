@@ -1,4 +1,4 @@
-"""Gist create ingest: fetch/structure, map-reduce summarize (not used by intradoc)."""
+"""Ingest pipeline: fetch, structure, and worker-specific LLM prep (gist today; intradoc later)."""
 
 from __future__ import annotations
 

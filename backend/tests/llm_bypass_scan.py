@@ -302,7 +302,7 @@ COLAB_CHAT_SURFACE = (
     "astream_dock_conversation_reply",
     "gist_worker(",
     "intradoc_worker(",
-    "_summarize_source(",
+    "summarize_source_text(",
 )
 
 COLAB_SCORER_SURFACE = (

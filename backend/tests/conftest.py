@@ -103,7 +103,7 @@ def stub_chains(monkeypatch):
         "app.llm.chains.get_chains",
         "app.llm.get_chains",
         "app.agents.workers.gist.get_chains",
-        "app.ingest.gist_pipeline.get_chains",
+        "app.ingest.pipeline.get_chains",
     ):
         monkeypatch.setattr(target, stub_agent_chains)
     yield
