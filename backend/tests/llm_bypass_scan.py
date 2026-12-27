@@ -58,7 +58,9 @@ CHAIN_OVERRIDE_FORBIDDEN_KEYS = frozenset(
     {
         "supervisor",
         "conversation",
-        "gist_draft",
+        "gist_summarize",
+        "gist_finalize",
+        "gist_revise",
         "intradoc",
         "project_scope",
         "retrieval_summary",

@@ -268,6 +268,23 @@ def stub_agent_chains() -> AgentChains:
         prefix = f"[stub] Project scope: {scope[:120]}… " if scope else "[stub] "
         return f"{prefix}You said: {inp['text'][:400]}"
 
+    def _stub_gist_finalize_run(inp: dict) -> Any:
+        from app.llm.schemas.gist import GistRootPayload
+
+        draft = str(inp.get("draft_summary") or "").strip()
+        hint = str(inp.get("title_hint") or inp.get("source_title") or "Untitled").strip()
+        return GistRootPayload(title=hint or "Untitled", gist=draft[:2000] or "Stub gist.")
+
+    def _stub_gist_revise_run(inp: dict) -> Any:
+        from app.llm.schemas.gist import GistRootPayload
+
+        title = str(inp.get("old_title") or "Untitled")
+        gist = str(inp.get("old_gist") or "")
+        req = str(inp.get("user_request") or "")
+        if "Updated gist text." in req:
+            gist = "Updated gist text."
+        return GistRootPayload(title=title, gist=gist)
+
     def _stub_scope_run(inp: dict) -> ProjectScopeResult:
         payload = inp.get("payload") or "{}"
         try:
@@ -358,7 +375,9 @@ def stub_agent_chains() -> AgentChains:
     return AgentChains(
         supervisor=RunnableLambda(_stub_supervisor_run),
         conversation=RunnableLambda(_stub_conversation_run),
-        gist_draft=RunnableLambda(lambda inp: (inp.get("text") or "")[:400]),
+        gist_summarize=RunnableLambda(lambda inp: (inp.get("text") or "")[:400]),
+        gist_finalize=RunnableLambda(_stub_gist_finalize_run),
+        gist_revise=RunnableLambda(_stub_gist_revise_run),
         project_scope=RunnableLambda(_stub_scope_run),
         retrieval_summary=RunnableLambda(_stub_retrieval_run),
         intradoc=RunnableLambda(_stub_intradoc_run),

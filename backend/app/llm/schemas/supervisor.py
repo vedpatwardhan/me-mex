@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 from app.llm.schemas.workers import WorkerIntent, WorkerName
+
+GistIngestMode = Literal["url", "raw_text", "title_body"]
 
 
 class RouteTask(BaseModel):
@@ -197,5 +201,11 @@ class WorkerRoute(BaseModel):
         default=None,
         description=(
             "DAG predecessors resolved via worker/affinity keys when job ids are not named."
+        ),
+    )
+    gist_ingest_mode: GistIngestMode | None = Field(
+        default=None,
+        description=(
+            "Set by Python on materialized create_gist routes: url, raw_text, or title_body."
         ),
     )

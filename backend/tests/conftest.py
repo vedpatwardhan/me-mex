@@ -99,7 +99,13 @@ def reset_test_llm_doubles():
 @pytest.fixture
 def stub_chains(monkeypatch):
     """Opt-in deterministic ``get_chains`` for unit tests (not for ``@pytest.mark.llm``)."""
-    monkeypatch.setattr("app.llm.chains.get_chains", stub_agent_chains)
+    for target in (
+        "app.llm.chains.get_chains",
+        "app.llm.get_chains",
+        "app.agents.workers.gist.get_chains",
+        "app.ingest.gist_pipeline.get_chains",
+    ):
+        monkeypatch.setattr(target, stub_agent_chains)
     yield
 
 

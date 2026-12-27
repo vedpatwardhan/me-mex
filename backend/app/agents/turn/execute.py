@@ -78,6 +78,8 @@ def materialize_turn_dispatches(state: TurnState) -> dict[str, Any]:
         custom_fields=fields,
         session_jobs=session_jobs,
         routing_context=turn_context,
+        store=store,
+        project_id=project_id,
     )
     if expanded.clarification:
         return _clarify_turn_state(state, expanded.clarification)

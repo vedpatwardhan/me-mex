@@ -1,4 +1,4 @@
-"""Gist/intradoc workers with mocked fetch only (live gist_draft / intradoc chains)."""
+"""Gist/intradoc workers with mocked fetch only (live gist summarize/finalize chains)."""
 
 import pytest
 from app.agents import workers
@@ -31,10 +31,20 @@ def test_live_gist_worker_fetches_resolved_source_and_summarizes(store, project,
 
     monkeypatch.setattr(workers.fetch_tool, "fetch_normalized_text", fetch)
     ctx = ToolContext(project_id=project.id, thread_id="gist-source", store=store)
+    url = "https://arxiv.org/pdf/2605.11550"
     out = workers.gist_worker(
         ctx,
         "Give me a short summary of this paper.",
-        {"custom_fields": {"paper": "https://arxiv.org/abs/2605.11550"}},
+        {
+            "custom_fields": {"paper": "https://arxiv.org/abs/2605.11550"},
+            "supervisor_decision": {
+                "worker": "gist",
+                "intent": "create_gist",
+                "dispatch": True,
+                "gist_ingest_mode": "url",
+                "source_reference": url,
+            },
+        },
     )
 
     assert fetched_urls == ["https://arxiv.org/pdf/2605.11550"]
@@ -56,10 +66,20 @@ def test_live_gist_worker_does_not_summarize_when_fetch_is_empty(store, project,
     monkeypatch.setattr(workers.fetch_tool, "fetch_normalized_text", fetch)
     ctx = ToolContext(project_id=project.id, thread_id="gist-empty", store=store)
 
+    url = "https://arxiv.org/pdf/2605.11550"
     out = workers.gist_worker(
         ctx,
         "Give me a short summary of this paper.",
-        {"custom_fields": {"paper": "https://arxiv.org/pdf/2605.11550"}},
+        {
+            "custom_fields": {"paper": "https://arxiv.org/pdf/2605.11550"},
+            "supervisor_decision": {
+                "worker": "gist",
+                "intent": "create_gist",
+                "dispatch": True,
+                "gist_ingest_mode": "url",
+                "source_reference": url,
+            },
+        },
     )
 
     assert out["error"] is True

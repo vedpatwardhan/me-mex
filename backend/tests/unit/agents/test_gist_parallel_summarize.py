@@ -32,7 +32,7 @@ def test_live_summarize_source_batches_chunk_calls(monkeypatch):
 @pytest.mark.llm
 @pytest.mark.slow
 def test_long_source_gist_map_reduce_path_smoke(monkeypatch):
-    """Structural path: many chunks should still return a non-empty summary (live gist_draft)."""
+    """Structural path: many chunks should still return a non-empty summary (live gist_summarize)."""
     if settings.CHAT_LLM_MODE != "live":
         pytest.skip("live only")
     if not settings.colab_inference_configured:

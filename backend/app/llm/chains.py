@@ -104,11 +104,11 @@ def _live_conversation() -> Runnable:
     return prompt | chat_llm(caller="Conversation", max_tokens=settings.CHAT_COMPLETION_MAX_TOKENS)
 
 
-def _live_gist_draft() -> Runnable:
-    """Worker LLM: short ROOT gist draft from extracted source text."""
+def _live_gist_summarize() -> Runnable:
+    """Worker LLM: map/reduce excerpts from extracted source text (not graph commit)."""
     prompt = ChatPromptTemplate.from_messages(
         [
-            ("system", load_prompt("gist_draft", project_scope="{project_scope}")),
+            ("system", load_prompt("gist_summarize", project_scope="{project_scope}")),
             (
                 "human",
                 (
@@ -118,7 +118,45 @@ def _live_gist_draft() -> Runnable:
             ),
         ]
     )
-    return prompt | chat_llm(caller="Gist.draft", max_tokens=512)
+    return prompt | chat_llm(caller="Gist.summarize", max_tokens=512)
+
+
+def _live_gist_finalize() -> Runnable:
+    """Worker LLM: structured ROOT title + gist from a draft summary (create)."""
+    from app.llm.schemas.gist import GistRootPayload
+
+    prompt = ChatPromptTemplate.from_messages(
+        [
+            ("system", load_prompt("gist_finalize", project_scope="{project_scope}")),
+            (
+                "human",
+                (
+                    "Title hint: {title_hint}\nSource title: {source_title}\n"
+                    "Source URL: {source_url}\n\nDraft summary:\n{draft_summary}"
+                ),
+            ),
+        ]
+    )
+    return prompt | structured_llm(GistRootPayload, caller="Gist.finalize", max_tokens=768)
+
+
+def _live_gist_revise() -> Runnable:
+    """Worker LLM: structured ROOT title + gist revision (update)."""
+    from app.llm.schemas.gist import GistRootPayload
+
+    prompt = ChatPromptTemplate.from_messages(
+        [
+            ("system", load_prompt("gist_revise", project_scope="{project_scope}")),
+            (
+                "human",
+                (
+                    "Current title: {old_title}\nCurrent gist:\n{old_gist}\n\n"
+                    "User revision request:\n{user_request}"
+                ),
+            ),
+        ]
+    )
+    return prompt | structured_llm(GistRootPayload, caller="Gist.revise", max_tokens=768)
 
 
 def _live_scope() -> Runnable:
@@ -479,7 +517,9 @@ class AgentChains:
 
     supervisor: Runnable
     conversation: Runnable
-    gist_draft: Runnable
+    gist_summarize: Runnable
+    gist_finalize: Runnable
+    gist_revise: Runnable
     project_scope: Runnable
     retrieval_summary: Runnable
     intradoc: Runnable
@@ -491,7 +531,9 @@ def get_chains() -> AgentChains:
     return AgentChains(
         supervisor=_live_supervisor(),
         conversation=_live_conversation(),
-        gist_draft=_live_gist_draft(),
+        gist_summarize=_live_gist_summarize(),
+        gist_finalize=_live_gist_finalize(),
+        gist_revise=_live_gist_revise(),
         project_scope=_live_scope(),
         retrieval_summary=_live_retrieval_summary(),
         intradoc=_select_intradoc_chain(),

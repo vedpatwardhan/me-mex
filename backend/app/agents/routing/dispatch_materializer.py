@@ -46,6 +46,9 @@ CLARIFICATION_CODES = {
     "completion_turn_no_dispatch": (
         "Worker-completion turns may only plan conversation unless the user sent a new message."
     ),
+    "gist_root_required": (
+        "Select one ROOT gist paper or set root_id for this gist update or delete."
+    ),
 }
 
 # Legacy code keys map to new messages where tests still assert old codes.
@@ -160,12 +163,48 @@ def _gist_title_body_commit_ready(
     return bool(title and body)
 
 
+def _gist_mutate_root_resolvable(
+    route: WorkerRoute,
+    routing_context: dict[str, Any] | None,
+    *,
+    store: Any | None = None,
+    project_id: str | None = None,
+) -> bool:
+    if route.root_id:
+        return True
+    if store is not None and project_id and routing_context is not None:
+        from app.agents.routing.dispatch_context import dispatch_root_id
+
+        snap = {**routing_context, "supervisor_decision": route.model_dump()}
+        return dispatch_root_id(snap, store=store, project_id=project_id) is not None
+    selected = (routing_context or {}).get("selected_node_ids") or []
+    return len(selected) == 1
+
+
+def _apply_gist_ingest_mode(
+    route: WorkerRoute,
+    custom_fields: dict[str, Any],
+) -> WorkerRoute:
+    if route.worker != "gist" or route.intent != "create_gist":
+        return route
+    if _gist_title_body_commit_ready(route, custom_fields):
+        return route.model_copy(update={"gist_ingest_mode": "title_body"})
+    if str(route.source_reference or "").strip():
+        return route.model_copy(update={"gist_ingest_mode": "url"})
+    if str((custom_fields or {}).get("raw_text") or "").strip():
+        return route.model_copy(update={"gist_ingest_mode": "raw_text"})
+    return route
+
+
 def _validate_task(
     route: WorkerRoute,
     *,
     effective_text: str,
     custom_fields: dict[str, Any],
     session_jobs: dict[str, Any] | None,
+    routing_context: dict[str, Any] | None = None,
+    store: Any | None = None,
+    project_id: str | None = None,
 ) -> ClarificationDetail | None:
     """Validate one materialized route before enqueue (jobs, sources, links)."""
     if route.worker == "job_control" and route.intent in JOB_CONTROL_MUTATE_INTENTS:
@@ -217,6 +256,17 @@ def _validate_task(
             code="link_resolution",
             detail={"message": "Supervisor plan missing link target_ids."},
         )
+
+    if (
+        route.worker == "gist"
+        and route.intent in ("update_gist", "delete_gist")
+        and route.dispatch
+        and not _gist_mutate_root_resolvable(
+            route, routing_context, store=store, project_id=project_id
+        )
+    ):
+        return ClarificationDetail(code="gist_root_required")
+
     return None
 
 
@@ -310,6 +360,8 @@ def materialize_dispatches(
     custom_fields: dict[str, Any] | None,
     session_jobs: dict[str, Any] | None,
     routing_context: dict[str, Any] | None = None,
+    store: Any | None = None,
+    project_id: str | None = None,
 ) -> MultiDispatchResult:
     """Validate Supervisor plan and emit one ``WorkerRoute`` per ``tasks`` row.
 
@@ -394,6 +446,9 @@ def materialize_dispatches(
             effective_text=effective_text,
             custom_fields=fields,
             session_jobs=session_jobs,
+            routing_context=routing_context,
+            store=store,
+            project_id=project_id,
         )
         if error:
             return MultiDispatchResult(decisions=[], clarification=error)
@@ -403,6 +458,17 @@ def materialize_dispatches(
             effective_text=effective_text,
             custom_fields=fields,
         )
+        route = _apply_gist_ingest_mode(route, fields)
+        if (
+            route.worker == "gist"
+            and route.intent == "create_gist"
+            and route.dispatch
+            and not route.gist_ingest_mode
+        ):
+            return MultiDispatchResult(
+                decisions=[],
+                clarification=ClarificationDetail(code="source_field_unreadable"),
+            )
         routes.append(route)
 
     if not routes:

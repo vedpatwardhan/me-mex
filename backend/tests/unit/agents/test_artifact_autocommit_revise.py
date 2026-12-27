@@ -7,12 +7,7 @@ from tests.colab_markers import LLM
 pytestmark = LLM
 
 
-def test_gist_update_reuses_root_id(store, project, monkeypatch):
-    monkeypatch.setattr(
-        workers.fetch_tool,
-        "fetch_normalized_text",
-        lambda _ctx, url: {"text": "body", "url": url, "status": "SUCCESS"},
-    )
+def test_gist_update_reuses_root_id(store, project):
     ctx = ToolContext(project_id=project.id, thread_id="revise-gist", store=store)
     created = gist.create_or_update_root_gist(ctx, title="Paper A", gist="Original")
     out = workers.gist_worker(

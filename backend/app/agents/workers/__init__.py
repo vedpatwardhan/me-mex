@@ -15,11 +15,13 @@ from app.agents.workers.retrieval import retrieval_worker
 from app.agents.workers.route import route_intent
 from app.config import settings
 from app.llm.budget import passage_chunk_size_chars
+from app.tools import fetch as fetch_tool
 
 __all__ = [
     "_scorer_node",
     "_summarize_source",
     "conversation_worker",
+    "fetch_tool",
     "gist_worker",
     "intradoc_worker",
     "invoke_supervisor_route",

@@ -249,6 +249,7 @@ def test_create_gist_title_body_without_url_materializes():
     assert len(specialists) == 1
     assert specialists[0].title == "ERA"
     assert specialists[0].content == "Embodied rollout"
+    assert specialists[0].gist_ingest_mode == "title_body"
 
 
 def test_missing_conversation_task_clarifies():
@@ -421,3 +422,44 @@ def test_job_control_tasks_materialize():
     assert r.clarification is None
     assert len(_specialist_routes(r)) == 2
     assert {d.intent for d in _specialist_routes(r)} == {"resume_job", "delete_job"}
+
+
+def test_create_gist_url_sets_ingest_mode():
+    decision = _plan(
+        RouteTask(
+            worker="gist",
+            intent="create_gist",
+            dispatch=True,
+            source_field="paper",
+            source_reference="https://arxiv.org/pdf/2601.00001",
+        ),
+    )
+    r = materialize_dispatches(
+        decision,
+        effective_text="summarize paper",
+        custom_fields={"paper": "https://arxiv.org/pdf/2601.00001"},
+        session_jobs={},
+    )
+    assert r.clarification is None
+    gist_row = next(d for d in _specialist_routes(r) if d.worker == "gist")
+    assert gist_row.gist_ingest_mode == "url"
+
+
+def test_update_gist_without_root_clarifies():
+    decision = _plan(
+        RouteTask(
+            worker="gist",
+            intent="update_gist",
+            dispatch=True,
+            content="Make it shorter.",
+        ),
+    )
+    r = materialize_dispatches(
+        decision,
+        effective_text="revise gist",
+        custom_fields={},
+        session_jobs={},
+    )
+    assert r.decisions == []
+    assert r.clarification is not None
+    assert r.clarification.code == "gist_root_required"
