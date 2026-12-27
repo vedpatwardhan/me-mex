@@ -1,4 +1,4 @@
-"""Conversation layer after turn graph planning (not part of the graph)."""
+"""Dock assistant text stream after turn graph planning (SSE tokens; not part of LangGraph)."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from app.agents.turn.conversation_task import (
 from app.agents.turn.conversation_utterance import (
     UtteranceIntent,
     astream_conversation_utterance,
-    build_conversation_turn,
+    build_conversation_llm_input,
 )
 from app.llm.schemas import SupervisorPlan
 
@@ -30,7 +30,7 @@ async def astream_intent_utterance(
     tokens: list[str],
 ) -> AsyncIterator[dict[str, Any]]:
     """One utterance intent → conversation LLM stream as token SSE events."""
-    inp = build_conversation_turn(
+    inp = build_conversation_llm_input(
         intent=intent,
         user_message=user_message,
         briefing=briefing,
@@ -50,11 +50,10 @@ async def astream_conversation_reply(
     briefing: dict[str, Any],
     project_scope: str,
     user_fields: dict[str, Any],
-    turn_context: dict[str, Any],
     thread_id: str,
     tokens: list[str],
 ) -> AsyncIterator[dict[str, Any]]:
-    """Stream assistant text from ``turn_state`` (conversation task brief, clarify, or reorg)."""
+    """Pick utterance intent from frozen ``turn_state`` and stream Conversation LLM tokens."""
     clarify = turn_state.get("clarify")
     decision = SupervisorPlan.model_validate(turn_state.get("supervisor_decision") or {})
     effective_text = str(turn_state.get("effective_text") or text)
@@ -75,14 +74,6 @@ async def astream_conversation_reply(
         ):
             yield ev
         return
-
-    reorg_sync_results = list(turn_state.get("reorg_sync_results") or [])
-    if reorg_sync_results:
-        scratch_reply = str(reorg_sync_results[-1].get("reply") or "").strip()
-        if scratch_reply:
-            async for ev in _stream_text_chunks(scratch_reply, tokens=tokens):
-                yield ev
-            return
 
     conv_task = conversation_task_from_plan(decision)
     brief = supervisor_brief_from_task(conv_task)
@@ -109,14 +100,3 @@ async def astream_conversation_reply(
         tokens=tokens,
     ):
         yield ev
-
-
-async def _stream_text_chunks(
-    msg: str,
-    *,
-    tokens: list[str],
-) -> AsyncIterator[dict[str, Any]]:
-    for i in range(0, len(msg), 32):
-        piece = msg[i : i + 32]
-        tokens.append(piece)
-        yield {"type": "token", "content": piece, "source": "conversation"}

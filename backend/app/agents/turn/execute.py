@@ -54,7 +54,7 @@ def materialize_turn_dispatches(state: TurnState) -> dict[str, Any]:
     """Turn graph node: validate Supervisor plan and build ``work_queue`` only.
 
     No worker handlers run here — every dispatched task is executed in ``dispatch_tasks``.
-    Conversation reply text comes from the Supervisor ``conversation`` task row; ``speak`` reads
+    Conversation reply text comes from the Supervisor ``conversation`` task row; ``dock_reply_stream`` reads
     that plan, not jobs created in this node.
     """
     # --- Inputs from prior graph nodes (scope, resolve, supervisor) ---
@@ -87,7 +87,7 @@ def materialize_turn_dispatches(state: TurnState) -> dict[str, Any]:
     dispatch_decisions: list[WorkerRoute] = list(expanded.decisions)
 
     # --- Phase 2: who actually gets a work_queue row? ---
-    # The mandatory conversation row is kept in materialized_decisions for speak; it is not
+    # The mandatory conversation row is kept in materialized_decisions for dock reply; it is not
     # enqueued. Everything else that needs a job (or sync handler) goes through queued_decisions.
     queued_decisions = [
         route
@@ -242,7 +242,7 @@ def materialize_turn_dispatches(state: TurnState) -> dict[str, Any]:
         "dispatch_pending": dispatch_pending,
         "already_running": already_running,
         "conversation_only": conversation_only,
-        # routed = speak-only turn; dispatched = dispatch_turn_jobs has work (incl. pending).
+        # routed = conversation-only turn; dispatched = dispatch_turn_jobs has work (incl. pending).
         "turn_outcome": "dispatched" if dispatch_pending else "routed",
     }
 

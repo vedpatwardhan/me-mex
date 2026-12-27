@@ -2,7 +2,30 @@
 
 from __future__ import annotations
 
-from typing import TypedDict
+from collections.abc import Mapping
+from typing import Any, TypedDict
+
+CONVERSATION_BRIEFING_KEYS: tuple[str, ...] = (
+    "project_scope_snippet",
+    "scope_complete",
+    "dock_phase",
+    "completed_worker_results",
+    "active_jobs",
+    "recent_jobs",
+    "pending_jobs",
+    "pending_approval_count",
+)
+
+
+def conversation_briefing_payload(briefing: Mapping[str, Any]) -> dict[str, Any]:
+    """Subset of session briefing injected into Conversation LLM user messages."""
+    out: dict[str, Any] = {}
+    for key in CONVERSATION_BRIEFING_KEYS:
+        val = briefing.get(key)
+        if val in (None, [], ""):
+            continue
+        out[key] = val
+    return out
 
 
 class ActiveJobBrief(TypedDict, total=False):
@@ -31,7 +54,7 @@ class PendingJobBrief(TypedDict, total=False):
 class SessionBriefing(TypedDict, total=False):
     project_scope_snippet: str
     scope_complete: bool
-    voice_phase: str
+    dock_phase: str
     active_jobs: list[ActiveJobBrief]
     pending_jobs: list[PendingJobBrief]
     recent_jobs: list[dict[str, str]]

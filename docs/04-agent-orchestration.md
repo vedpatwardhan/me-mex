@@ -299,7 +299,7 @@ Every non-clarify `SupervisorPlan` with `tasks` must include **exactly one** `co
 | **Job create / running / pending** | None | Dock `job_update` / cards only | — |
 | **Job terminal** (`done`, `error`, `cancelled`, `awaiting_approval`) | **Completion** Supervisor (`turn_kind: worker_completion`) | Same Conversation utterance chain; tokens on session SSE as `completion_token` / `completion_turn_end` | No specialist re-dispatch unless Supervisor plans new work on a later **user** turn |
 
-**Forbidden on dispatch user turns:** `speak_plan` / `DISPATCH_INTERIM` templates, Observer gist/completion Conversation shortcuts, or a completion Supervisor turn at job **create**. Proactive status copy is **only** from the completion turn path ([`completion_turn.schedule_completion_turn`](../backend/app/agents/turn/completion_turn.py)), triggered from [`observer_ingest_job`](../backend/app/agents/session/session_plane.py) when `should_schedule_completion_turn` is true—not from `create_pending_job` or non-terminal `job_update` publishes.
+**Forbidden on dispatch user turns:** deterministic dispatch template replies, observer-side Conversation shortcuts, or a completion Supervisor turn at job **create**. Proactive status copy is **only** from the completion turn path ([`completion_turn.schedule_completion_turn`](../backend/app/agents/turn/completion_turn.py)), triggered from [`observer_ingest_job`](../backend/app/agents/session/session_plane.py) when `should_schedule_completion_turn` is true—not from `create_pending_job` or non-terminal `job_update` publishes.
 
 | User intent (examples) | Agent | Graph write? | Voice foreground (plane 1) |
 |------------------------|-------|--------------|----------------------------|

@@ -9,6 +9,7 @@ from typing import Any
 
 from app.agents.jobs import job_runtime
 from app.agents.session.session_plane import persisted_custom_fields_for_checkpoint
+from app.agents.turn.dock_reply_stream import astream_conversation_reply
 from app.agents.turn.graph import dispatch_tasks, invoke_turn_graph
 from app.agents.turn.journal import (
     begin_turn_journal,
@@ -18,7 +19,6 @@ from app.agents.turn.journal import (
     rollback_pending_turn,
     set_pending_user_text,
 )
-from app.agents.turn.speak import astream_conversation_reply
 from app.agents.turn.state import TurnState
 from app.agents.turn.turn_routing_meta import final_work_queue_worker, turn_end_route_label
 from app.config import settings
@@ -95,7 +95,6 @@ async def astream_conversation_turn(
         briefing=briefing,
         project_scope=scope,
         user_fields=merged_fields,
-        turn_context=turn_context,
         thread_id=thread_id,
         tokens=tokens,
     ):

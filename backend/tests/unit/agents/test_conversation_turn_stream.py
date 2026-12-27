@@ -1,9 +1,9 @@
 import pytest
+from app.agents.session.briefing import CONVERSATION_BRIEFING_KEYS, conversation_briefing_payload
 from app.agents.turn.conversation_utterance import (
     UtteranceIntent,
     astream_dock_conversation_reply,
-    build_conversation_turn,
-    build_multi_utterance_turn,
+    build_conversation_llm_input,
     conversation_prompt_inputs,
 )
 from app.config import settings
@@ -29,40 +29,34 @@ async def test_astream_live_yields_tokens_before_full_reply():
     assert len(reply.split()) <= 25
 
 
-def test_multi_utterance_turn_coalesces_segments():
-    inp = build_multi_utterance_turn(
-        user_message="Summarize and pause the job.",
-        briefing={"active_jobs": [{"job_id": "j1"}], "scope_complete": True},
-        project_scope="Research.",
-        user_fields={"paper": "https://arxiv.org/pdf/1"},
-        segments=[
-            (
-                UtteranceIntent.JOB_CONTROL_RESULT,
-                {"job_action": "pause", "job_id": "j1"},
-            ),
-            (
-                UtteranceIntent.DISPATCH_INTERIM,
-                {"worker_kind": "gist", "already_running": False},
-            ),
-        ],
-    )
-    assert "utterance_segments" in inp["text"]
-    assert "job_control_result" in inp["text"]
-    assert "dispatch_interim" in inp["text"]
-    assert "arxiv" not in inp["text"]
+def test_conversation_briefing_payload_omits_empty_and_extras():
+    briefing = {
+        "project_scope_snippet": "Robotics",
+        "scope_complete": True,
+        "dock_phase": "research",
+        "active_jobs": [],
+        "recommendation_cards": [{"title": "hidden"}],
+        "proactive_script": "skip",
+    }
+    payload = conversation_briefing_payload(briefing)
+    assert payload["project_scope_snippet"] == "Robotics"
+    assert "recommendation_cards" not in payload
+    assert "proactive_script" not in payload
+    assert "active_jobs" not in payload
+    assert set(payload.keys()).issubset(set(CONVERSATION_BRIEFING_KEYS))
 
 
-def test_dispatch_interim_prompt_excludes_source_urls():
-    inputs = build_conversation_turn(
-        intent=UtteranceIntent.DISPATCH_INTERIM,
+def test_supervisor_brief_strips_source_urls_from_fields():
+    inputs = build_conversation_llm_input(
+        intent=UtteranceIntent.SUPERVISOR_BRIEF,
         user_message="Summarize this paper.",
         briefing={"active_jobs": [], "scope_complete": True},
         project_scope="Research project scope",
         user_fields={"paper": "https://arxiv.org/pdf/2605.11550", "name": "Ved"},
-        utterance_facts={"worker_kind": "gist", "already_running": False},
+        utterance_facts={"supervisor_brief": "Starting gist.", "planned_workers": ["gist"]},
     )
     assert "2605.11550" not in inputs["text"]
-    assert "dispatch_interim" in inputs["text"]
+    assert "supervisor_brief" in inputs["text"]
     assert '"name": "Ved"' not in inputs["text"]
     assert "gist" in inputs["text"]
 

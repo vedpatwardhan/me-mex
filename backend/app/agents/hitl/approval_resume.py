@@ -160,11 +160,11 @@ def _approval_reply(
     from app.agents.turn.conversation_utterance import (
         EMERGENCY_FALLBACK,
         UtteranceIntent,
-        build_conversation_turn,
+        build_conversation_llm_input,
         invoke_conversation_utterance,
     )
 
-    inp = build_conversation_turn(
+    inp = build_conversation_llm_input(
         intent=UtteranceIntent.APPROVAL_ACK,
         user_message=f"The user {action}d a pending change.",
         briefing={},

@@ -9,9 +9,9 @@ from typing import Any
 
 from app.agents.session.session_events import publish_session_event
 from app.agents.session.session_plane import append_transcript_turn
+from app.agents.turn.dock_reply_stream import astream_conversation_reply
 from app.agents.turn.graph import dispatch_tasks, invoke_turn_graph
 from app.agents.turn.journal import begin_turn_journal, commit_turn_journal, new_turn_id
-from app.agents.turn.speak import astream_conversation_reply
 from app.db import get_store
 
 _log = logging.getLogger("memex.v2.completion_turn")
@@ -88,7 +88,6 @@ async def astream_completion_turn(
         briefing=briefing,
         project_scope=scope,
         user_fields=merged_fields,
-        turn_context=turn_context,
         thread_id=thread_id,
         tokens=tokens,
     ):
