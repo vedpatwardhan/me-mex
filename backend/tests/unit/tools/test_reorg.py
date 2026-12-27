@@ -1,16 +1,14 @@
 import pytest
-
 from app.db import ToolContext
 from app.errors import ImmutableNodeViolation
-from app.models import NodeKind
 from app.tools import gist, reorg
 
 
 def test_preview_and_apply(store, project):
     ctx = ToolContext(project_id=project.id, thread_id="r1", store=store)
-    hub = gist.create_todo(ctx, title="Hub", body="")
-    gist.promote_todo_to_concept_m(ctx, todo_id=hub["node_id"])
-    child = gist.create_note(ctx, title="Child", body="")
+    hub = reorg.create_mutable_node(ctx, node_kind="TODO", title="Hub", body="")
+    reorg.promote_todo_to_concept_m(ctx, todo_id=hub["node_id"])
+    child = reorg.create_mutable_node(ctx, node_kind="NOTE", title="Child", body="")
     prop = reorg.write_reorg_proposal(
         ctx,
         proposal={

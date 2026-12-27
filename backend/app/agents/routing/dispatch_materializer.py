@@ -59,6 +59,8 @@ CLARIFICATION_CODES = {
     "link_edge_required": (
         "Set target_id to an edge id, or a ROOT plus the other node on delete_link / update_link."
     ),
+    "mutable_target_required": "Select the mutable node (NOTE, TODO, or hub) for this action.",
+    "reorg_approval_required": "Set target_id to the pending reorg approval_id to apply.",
 }
 
 # Legacy code keys map to new messages where tests still assert old codes.
@@ -418,6 +420,22 @@ def _validate_task(
         )
     ):
         return ClarificationDetail(code="intradoc_delete_target_required")
+
+    if (
+        route.worker == "reorg"
+        and route.intent in ("update_mutable", "delete_mutable")
+        and route.dispatch
+        and not str(route.target_id or "").strip()
+    ):
+        return ClarificationDetail(code="mutable_target_required")
+
+    if (
+        route.worker == "reorg"
+        and route.intent == "approve_reorg"
+        and route.dispatch
+        and not str(route.target_id or "").strip()
+    ):
+        return ClarificationDetail(code="reorg_approval_required")
 
     return None
 

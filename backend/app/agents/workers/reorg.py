@@ -1,4 +1,4 @@
-"""Reorg worker — hub proposals, mutable node CRUD, reorg approval."""
+"""Reorg worker — mutable node CRUD, hub-split preview, and reorg approval."""
 
 from __future__ import annotations
 
@@ -6,112 +6,123 @@ from app.agents.workers._support import _job_checkpoint
 from app.config import settings
 from app.db import ToolContext
 from app.errors import NotFoundError
-from app.models import Node, NodeKind, new_id
+from app.models import NodeKind
 from app.services.decision_scorer import ScorerNode, get_decision_scorer
 from app.services.decision_trace_context import decision_trace_scope
-from app.tools import dock, gist
+from app.tools import dock
 from app.tools import reorg as reorg_tools
 
 _MUTABLE_KINDS = (NodeKind.NOTE, NodeKind.TODO, NodeKind.CONCEPT_M)
 
 
-def reorg_worker(ctx: ToolContext, text: str, context: dict | None = None) -> dict:
-    """Dispatch by Supervisor ``intent`` on the reorg worker."""
-    context = context or {}
+def reorg_worker(ctx: ToolContext, context: dict) -> dict:
+    """Run reorg actions from materialized supervisor intent."""
+    _job_checkpoint(context)
     decision = context.get("supervisor_decision") or {}
     intent = decision.get("intent")
-    fields = context.get("custom_fields") or {}
-
     if intent == "approve_reorg":
-        approval_id = decision.get("target_id") or fields.get("approval_id")
-        if not approval_id:
-            return {
-                "reply": "Select the reorg preview to confirm, or pass approval_id.",
-                "graph_write": False,
-                "error": True,
-            }
-        from app.agents.hitl.approval_resume import resume_approval
-
-        return resume_approval(
-            store=ctx.store,
-            project_id=ctx.project_id,
-            thread_id=ctx.thread_id,
-            approval_id=str(approval_id),
-            action="approve",
-            context_json=context,
-        )
-
+        return _approve_reorg(ctx, context)
     if intent == "create_mutable":
-        _job_checkpoint(context)
-        title = str(decision.get("title") or "New node")
-        body = str(decision.get("content") or "")
-        kind = str(decision.get("node_kind") or fields.get("node_kind") or "CONCEPT_M").upper()
-        if kind in ("NOTE",):
-            out = gist.create_note(ctx, title=title, body=body)
-        elif kind in ("TODO",):
-            out = gist.create_todo(ctx, title=title, body=body)
-        else:
-            nid = new_id("hub")
-            node = Node(
-                _id=nid,
-                title=title,
-                description=body,
-                node_kind=NodeKind.CONCEPT_M,
-                project_id=ctx.project_id,
-            )
-            ctx.store.upsert_node(node)
-            out = {"node_id": nid}
-        return {"reply": "Mutable node created.", "result": out, "graph_write": True}
-
+        return _create_mutable(ctx, context)
     if intent == "update_mutable":
-        node_id = decision.get("target_id") or fields.get("node_id")
-        if not node_id:
-            return {"reply": "Select the mutable node to update.", "graph_write": False}
-        try:
-            node = ctx.store.get_node(str(node_id))
-        except NotFoundError:
-            return {"reply": "That node was not found.", "graph_write": False, "error": True}
-        if node.node_kind not in _MUTABLE_KINDS:
-            return {
-                "reply": "Only mutable nodes (hubs, notes, todos) can be updated here.",
-                "graph_write": False,
-                "error": True,
-            }
-        ctx.store.assert_mutable(str(node_id))
-        if decision.get("title"):
-            node.title = str(decision["title"])
-        if decision.get("content") is not None:
-            node.description = str(decision["content"])
-        ctx.store.upsert_node(node)
-        return {"reply": "Mutable node updated.", "graph_write": True, "node_id": node.id}
-
+        return _update_mutable(ctx, context)
     if intent == "delete_mutable":
-        node_id = decision.get("target_id") or fields.get("node_id")
-        if not node_id:
-            return {"reply": "Select the mutable node to remove.", "graph_write": False}
-        try:
-            node = ctx.store.get_node(str(node_id))
-        except NotFoundError:
-            return {"reply": "That node was not found.", "graph_write": False, "error": True}
-        if node.node_kind not in _MUTABLE_KINDS:
-            return {
-                "reply": "Only mutable nodes can be deleted via reorg.",
-                "graph_write": False,
-                "error": True,
-            }
-        reorg_tools.delete_node(ctx, node_id=str(node_id))
-        return {"reply": "Mutable node removed.", "graph_write": True}
-
+        return _delete_mutable(ctx, context)
     return _propose_reorg(ctx, context)
 
 
-def reorg_recommend_worker(ctx: ToolContext, context: dict | None = None) -> dict:
-    """Background entry: legacy name → ``reorg_worker`` with propose-only default."""
-    context = context or {}
+# Job registry entry (same handler as foreground/sync paths).
+reorg_recommend_worker = reorg_worker
+
+
+def _approve_reorg(ctx: ToolContext, context: dict) -> dict:
     decision = context.get("supervisor_decision") or {}
-    if decision.get("intent") and decision.get("intent") != "propose_reorg":
-        return reorg_worker(ctx, "", context)
-    return _propose_reorg(ctx, context)
+    fields = context.get("custom_fields") or {}
+    approval_id = decision.get("target_id") or fields.get("approval_id")
+    if not approval_id:
+        return {
+            "reply": "Select the reorg preview to confirm, or pass approval_id.",
+            "graph_write": False,
+            "error": True,
+        }
+    from app.agents.hitl.approval_resume import resume_approval
+
+    return resume_approval(
+        store=ctx.store,
+        project_id=ctx.project_id,
+        thread_id=ctx.thread_id,
+        approval_id=str(approval_id),
+        action="approve",
+        context_json=context,
+    )
+
+
+def _mutable_kind_from_context(context: dict) -> NodeKind:
+    decision = context.get("supervisor_decision") or {}
+    fields = context.get("custom_fields") or {}
+    raw = str(decision.get("node_kind") or fields.get("node_kind") or "CONCEPT_M").upper()
+    if raw in ("HUB",):
+        return NodeKind.CONCEPT_M
+    return NodeKind(raw)
+
+
+def _create_mutable(ctx: ToolContext, context: dict) -> dict:
+    decision = context.get("supervisor_decision") or {}
+    title = str(decision.get("title") or "New node")
+    body = str(decision.get("content") or "")
+    kind = _mutable_kind_from_context(context)
+    out = reorg_tools.create_mutable_node(
+        ctx,
+        node_kind=kind,
+        title=title,
+        body=body,
+    )
+    return {"reply": "Mutable node created.", "result": out, "graph_write": True}
+
+
+def _update_mutable(ctx: ToolContext, context: dict) -> dict:
+    decision = context.get("supervisor_decision") or {}
+    fields = context.get("custom_fields") or {}
+    node_id = decision.get("target_id") or fields.get("node_id")
+    if not node_id:
+        return {"reply": "Select the mutable node to update.", "graph_write": False}
+    try:
+        node = ctx.store.get_node(str(node_id))
+    except NotFoundError:
+        return {"reply": "That node was not found.", "graph_write": False, "error": True}
+    if node.node_kind not in _MUTABLE_KINDS:
+        return {
+            "reply": "Only mutable nodes (hubs, notes, todos) can be updated here.",
+            "graph_write": False,
+            "error": True,
+        }
+    reorg_tools.edit_mutable_node(
+        ctx,
+        node_id=str(node_id),
+        title=str(decision["title"]) if decision.get("title") else None,
+        description=str(decision["content"]) if decision.get("content") is not None else None,
+    )
+    return {"reply": "Mutable node updated.", "graph_write": True, "node_id": str(node_id)}
+
+
+def _delete_mutable(ctx: ToolContext, context: dict) -> dict:
+    decision = context.get("supervisor_decision") or {}
+    fields = context.get("custom_fields") or {}
+    node_id = decision.get("target_id") or fields.get("node_id")
+    if not node_id:
+        return {"reply": "Select the mutable node to remove.", "graph_write": False}
+    try:
+        node = ctx.store.get_node(str(node_id))
+    except NotFoundError:
+        return {"reply": "That node was not found.", "graph_write": False, "error": True}
+    if node.node_kind not in _MUTABLE_KINDS:
+        return {
+            "reply": "Only mutable nodes can be deleted via reorg.",
+            "graph_write": False,
+            "error": True,
+        }
+    reorg_tools.delete_node(ctx, node_id=str(node_id))
+    return {"reply": "Mutable node removed.", "graph_write": True}
 
 
 def _propose_reorg(ctx: ToolContext, context: dict) -> dict:

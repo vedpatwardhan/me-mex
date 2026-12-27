@@ -128,7 +128,7 @@ Legend: **P0–P5** = phase; **—** = reference only, no implementation row; **
 
 | Group | Tools |
 |-------|--------|
-| Gist & scratch | `create_or_update_root_gist`, `attach_source_uri`, `create_scratch`, `create_scratch`, `promote_todo_to_concept_m` |
+| Gist & scratch | `create_or_update_root_gist`, `attach_source_uri`, `create_scratch` |
 | Intra-doc | `fetch_normalized_text`, `upsert_staging_bundle`, `edit_staging_concept`, `enqueue_pending_approval`, `commit_intra_doc_graph` |
 | Link / place | `create_root_insight_edges`, `highlight_nodes`, `query_nodes_by_embedding`, `search_nodes_keyword` |
 | Reorg & topology | `write_reorg_proposal`, `preview_reorg_diff`, `apply_reorg_plan`, `split_section`, `merge_mutable_nodes`, `relocate_under_parent`, `add_edge`, `remove_edge`, `update_edge_note`, `edit_mutable_node`, `rename_node`, `set_todo_status`, `delete_node`, `archive_node` |

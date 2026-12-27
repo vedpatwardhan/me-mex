@@ -5,8 +5,10 @@ from __future__ import annotations
 from typing import Any
 
 from app.db import ToolContext
-from app.models import Edge, NodeKind, new_id
+from app.models import Edge, Node, NodeKind, new_id
 from app.services.timing import timed_tool
+
+_MUTABLE_CREATE_KINDS = frozenset({NodeKind.CONCEPT_M, NodeKind.NOTE, NodeKind.TODO})
 
 
 @timed_tool
@@ -46,12 +48,48 @@ def apply_reorg_plan(ctx: ToolContext, *, proposal_id: str) -> dict:
     return {"proposal_id": proposal_id, "moved": len(moves)}
 
 
+@timed_tool
+def promote_todo_to_concept_m(ctx: ToolContext, *, todo_id: str) -> dict:
+    """Change a TODO into a CONCEPT_M hub and drop open-task metadata."""
+    node = ctx.store.get_node(todo_id)
+    if node.node_kind != NodeKind.TODO:
+        raise ValueError("promote_todo_to_concept_m requires TODO")
+    node.node_kind = NodeKind.CONCEPT_M
+    node.metadata.pop("status", None)
+    ctx.store.upsert_node(node)
+    return {"node_id": todo_id, "node_kind": NodeKind.CONCEPT_M.value}
+
+
+@timed_tool
+def create_mutable_node(
+    ctx: ToolContext,
+    *,
+    node_kind: str | NodeKind,
+    title: str,
+    body: str = "",
+) -> dict:
+    """Insert a mutable ``CONCEPT_M``, ``NOTE``, or ``TODO`` node."""
+    kind = node_kind if isinstance(node_kind, NodeKind) else NodeKind(str(node_kind).upper())
+    if kind not in _MUTABLE_CREATE_KINDS:
+        raise ValueError("create_mutable_node requires CONCEPT_M, NOTE, or TODO")
+    nid = new_id({"NOTE": "note", "TODO": "todo", "CONCEPT_M": "hub"}[kind.value])
+    metadata: dict = {"status": "open"} if kind == NodeKind.TODO else {}
+    node = Node(
+        _id=nid,
+        title=title,
+        description=body,
+        node_kind=kind,
+        project_id=ctx.project_id,
+        metadata=metadata,
+    )
+    ctx.store.upsert_node(node)
+    return {"node_id": nid, "node_kind": kind.value}
+
+
 def split_section(ctx: ToolContext, *, hub_id: str, new_hub_title: str) -> dict:
     """Add a child CONCEPT_M hub linked from an existing mutable hub."""
     ctx.store.assert_mutable(hub_id)
     new_id_hub = new_id("hub")
-    from app.models import Node
-
     child = Node(
         _id=new_id_hub,
         title=new_hub_title,

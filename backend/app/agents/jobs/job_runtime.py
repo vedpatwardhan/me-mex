@@ -56,7 +56,7 @@ def worker_handler(
         if worker_kind in ("link", "reorg"):
             if worker_kind == "link":
                 return workers.link_worker(ctx, context)
-            return workers.reorg_recommend_worker(ctx, context=context)
+            return workers.reorg_worker(ctx, context)
         if worker_kind == "conversation":
             return workers.conversation_worker(ctx, text, context=context)
         return fn(ctx, text, context)

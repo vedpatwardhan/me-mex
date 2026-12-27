@@ -1,4 +1,4 @@
-"""Deterministic ROOT, NOTE, and TODO node mutations."""
+"""Deterministic gist-only ROOT mutations."""
 
 from __future__ import annotations
 
@@ -38,43 +38,3 @@ def attach_source_uri(ctx: ToolContext, *, root_id: str, uri: str) -> dict:
     node.metadata["source_uri"] = uri
     ctx.store.upsert_node(node)
     return {"root_id": root_id, "source_uri": uri}
-
-
-def create_note(ctx: ToolContext, *, title: str, body: str) -> dict:
-    """Insert a mutable NOTE node."""
-    nid = new_id("note")
-    node = Node(
-        _id=nid,
-        title=title,
-        description=body,
-        node_kind=NodeKind.NOTE,
-        project_id=ctx.project_id,
-    )
-    ctx.store.upsert_node(node)
-    return {"node_id": nid}
-
-
-def create_todo(ctx: ToolContext, *, title: str, body: str = "") -> dict:
-    """Insert a TODO node with ``status: open`` metadata."""
-    nid = new_id("todo")
-    node = Node(
-        _id=nid,
-        title=title,
-        description=body,
-        node_kind=NodeKind.TODO,
-        project_id=ctx.project_id,
-        metadata={"status": "open"},
-    )
-    ctx.store.upsert_node(node)
-    return {"node_id": nid}
-
-
-def promote_todo_to_concept_m(ctx: ToolContext, *, todo_id: str) -> dict:
-    """Change a TODO's kind to CONCEPT_M and clear task status."""
-    node = ctx.store.get_node(todo_id)
-    if node.node_kind != NodeKind.TODO:
-        raise ValueError("promote_todo requires TODO")
-    node.node_kind = NodeKind.CONCEPT_M
-    node.metadata.pop("status", None)
-    ctx.store.upsert_node(node)
-    return {"node_id": todo_id, "node_kind": NodeKind.CONCEPT_M.value}

@@ -1,6 +1,6 @@
 from app.db import ToolContext
 from app.models import NodeKind
-from app.tools import gist
+from app.tools import gist, reorg
 
 
 def test_create_root_gist(store, project):
@@ -13,7 +13,7 @@ def test_create_root_gist(store, project):
 
 def test_promote_todo(store, project):
     ctx = ToolContext(project_id=project.id, thread_id="t1", store=store)
-    todo = gist.create_todo(ctx, title="Follow up", body="read more")
-    gist.promote_todo_to_concept_m(ctx, todo_id=todo["node_id"])
+    todo = reorg.create_mutable_node(ctx, node_kind="TODO", title="Follow up", body="read more")
+    reorg.promote_todo_to_concept_m(ctx, todo_id=todo["node_id"])
     node = store.get_node(todo["node_id"])
     assert node.node_kind == NodeKind.CONCEPT_M
