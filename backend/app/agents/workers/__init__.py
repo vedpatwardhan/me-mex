@@ -8,7 +8,7 @@ from app.agents.workers.conversation import conversation_worker
 from app.agents.workers.gist import gist_worker
 from app.agents.workers.intradoc import intradoc_worker
 from app.agents.workers.job_control import job_control_worker
-from app.agents.workers.link import link_place_worker
+from app.agents.workers.link import link_place_worker, link_worker
 from app.agents.workers.project_scope import project_scope_worker
 from app.agents.workers.reorg import reorg_recommend_worker, reorg_worker
 from app.agents.workers.retrieval import retrieval_worker
@@ -26,6 +26,7 @@ __all__ = [
     "invoke_supervisor_route",
     "job_control_worker",
     "link_place_worker",
+    "link_worker",
     "passage_chunk_size_chars",
     "project_scope_worker",
     "reorg_recommend_worker",

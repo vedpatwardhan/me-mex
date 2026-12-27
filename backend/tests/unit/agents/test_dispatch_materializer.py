@@ -445,6 +445,61 @@ def test_create_gist_url_sets_ingest_mode():
     assert gist_row.gist_ingest_mode == "url"
 
 
+def test_create_link_without_root_clarifies():
+    decision = _plan(
+        RouteTask(
+            worker="link",
+            intent="create_link",
+            dispatch=True,
+            target_ids=["hub_y"],
+        ),
+    )
+    r = materialize_dispatches(
+        decision,
+        effective_text="connect",
+        custom_fields={},
+        session_jobs={},
+    )
+    assert r.decisions == []
+    assert r.clarification is not None
+    assert r.clarification.code == "link_root_required"
+
+
+def test_delete_link_resolves_edge_from_root_and_target(store, project):
+    from app.db import ToolContext
+    from app.tools import gist
+    from app.tools import link as link_tools
+
+    ctx = ToolContext(project_id=project.id, thread_id="mat-link-edge", store=store)
+    root = gist.create_or_update_root_gist(ctx, title="R", gist="g")
+    hub = gist.create_or_update_root_gist(ctx, title="Hub", gist="h")
+    created = link_tools.create_root_insight_edges(
+        ctx, root_id=root["root_id"], target_ids=[hub["root_id"]]
+    )
+    edge_id = created["edge_ids"][0]
+    decision = _plan(
+        RouteTask(
+            worker="link",
+            intent="delete_link",
+            dispatch=True,
+            root_id=root["root_id"],
+            target_id=hub["root_id"],
+        ),
+    )
+    r = materialize_dispatches(
+        decision,
+        effective_text="remove link",
+        custom_fields={},
+        session_jobs={},
+        routing_context={"selected_node_ids": [root["root_id"]]},
+        store=store,
+        project_id=project.id,
+    )
+    assert r.clarification is None
+    row = next(d for d in _specialist_routes(r) if d.worker == "link")
+    assert row.target_id == edge_id
+
+
 def test_intradoc_raw_text_ignores_bad_source_field():
     decision = _plan(
         RouteTask(

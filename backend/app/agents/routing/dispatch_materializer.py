@@ -55,6 +55,10 @@ CLARIFICATION_CODES = {
     "intradoc_delete_target_required": (
         "Select a concept, or a ROOT whose concepts should be removed, for delete_intradoc."
     ),
+    "link_root_required": ("Select the ROOT paper to link from, or set root_id on create_link."),
+    "link_edge_required": (
+        "Set target_id to an edge id, or a ROOT plus the other node on delete_link / update_link."
+    ),
 }
 
 # Legacy code keys map to new messages where tests still assert old codes.
@@ -328,6 +332,40 @@ def _validate_task(
         )
 
     if (
+        route.worker == "link"
+        and route.intent == "create_link"
+        and route.dispatch
+        and not route.defer
+        and not _link_create_root_resolvable(
+            route, routing_context, store=store, project_id=project_id
+        )
+    ):
+        return ClarificationDetail(code="link_root_required")
+
+    if (
+        route.worker == "link"
+        and route.intent == "create_link"
+        and route.dispatch
+        and store is not None
+        and project_id
+        and route.target_ids
+    ):
+        root_id = _link_create_root_id(route, routing_context, store=store, project_id=project_id)
+        target_err = _validate_link_create_targets(
+            store, project_id=project_id, root_id=root_id, target_ids=route.target_ids
+        )
+        if target_err:
+            return target_err
+
+    if (
+        route.worker == "link"
+        and route.intent in ("delete_link", "update_link")
+        and route.dispatch
+        and not str(route.target_id or "").strip()
+    ):
+        return ClarificationDetail(code="link_edge_required")
+
+    if (
         route.worker == "gist"
         and route.intent in ("update_gist", "delete_gist")
         and route.dispatch
@@ -356,6 +394,128 @@ def _validate_task(
         return ClarificationDetail(code="intradoc_delete_target_required")
 
     return None
+
+
+def _link_create_root_id(
+    route: WorkerRoute,
+    routing_context: dict[str, Any] | None,
+    *,
+    store: Any | None,
+    project_id: str | None,
+) -> str | None:
+    if route.root_id:
+        return str(route.root_id)
+    if store is not None and project_id and routing_context is not None:
+        from app.agents.routing.dispatch_context import dispatch_root_id
+
+        snap = {**routing_context, "supervisor_decision": route.model_dump()}
+        rid = dispatch_root_id(snap, store=store, project_id=project_id)
+        return str(rid) if rid else None
+    return None
+
+
+def _link_create_root_resolvable(
+    route: WorkerRoute,
+    routing_context: dict[str, Any] | None,
+    *,
+    store: Any | None = None,
+    project_id: str | None = None,
+) -> bool:
+    return (
+        _link_create_root_id(route, routing_context, store=store, project_id=project_id) is not None
+    )
+
+
+def _edge_id_between(
+    store: Any,
+    project_id: str,
+    *,
+    root_id: str,
+    other_node_id: str,
+) -> str | None:
+    for edge in store.list_edges(project_id):
+        pair = {edge.source_id, edge.target_id}
+        if root_id in pair and other_node_id in pair:
+            return str(edge.id)
+    return None
+
+
+def _resolve_link_edge_target_id(
+    route: WorkerRoute,
+    routing_context: dict[str, Any] | None,
+    *,
+    store: Any | None,
+    project_id: str | None,
+) -> str | None:
+    tid = str(route.target_id or "").strip()
+    if tid.startswith("edge_"):
+        return tid
+    root_id = _link_create_root_id(route, routing_context, store=store, project_id=project_id)
+    other = tid
+    if not other and route.target_ids:
+        other = str(route.target_ids[0])
+    if root_id and other and store is not None and project_id:
+        return _edge_id_between(store, project_id, root_id=root_id, other_node_id=other)
+    return None
+
+
+def _validate_link_create_targets(
+    store: Any,
+    *,
+    project_id: str,
+    root_id: str | None,
+    target_ids: list[str],
+) -> ClarificationDetail | None:
+    from app.errors import NotFoundError
+    from app.models import NodeKind
+
+    if not root_id:
+        return ClarificationDetail(code="link_root_required")
+    try:
+        root = store.get_node(str(root_id))
+    except NotFoundError:
+        return ClarificationDetail(code="link_root_required")
+    if root.project_id != project_id or root.node_kind.value != "ROOT":
+        return ClarificationDetail(code="link_root_required")
+    for target_id in target_ids:
+        try:
+            target = store.get_node(str(target_id))
+        except NotFoundError:
+            return ClarificationDetail(
+                code="link_resolution",
+                detail={"message": "Link target node not found in project."},
+            )
+        if target.project_id != project_id or target.node_kind == NodeKind.CONCEPT_I:
+            return ClarificationDetail(
+                code="link_resolution",
+                detail={"message": "Invalid link target for ROOT placement."},
+            )
+        if target.id == root.id:
+            continue
+    return None
+
+
+def _apply_link_route_fields(
+    route: WorkerRoute,
+    routing_context: dict[str, Any] | None,
+    *,
+    store: Any | None = None,
+    project_id: str | None = None,
+) -> WorkerRoute:
+    if route.worker != "link" or not route.dispatch:
+        return route
+    if route.intent == "create_link":
+        root_id = _link_create_root_id(route, routing_context, store=store, project_id=project_id)
+        if root_id and not route.root_id:
+            return route.model_copy(update={"root_id": root_id})
+        return route
+    if route.intent in ("delete_link", "update_link"):
+        edge_id = _resolve_link_edge_target_id(
+            route, routing_context, store=store, project_id=project_id
+        )
+        if edge_id:
+            return route.model_copy(update={"target_id": edge_id})
+    return route
 
 
 def _apply_planning_link_targets(
@@ -528,7 +688,12 @@ def materialize_dispatches(
     for task in tasks:
         route = _plan_to_route(task)
         route = _apply_planning_link_targets(route, routing_context)
-        # Sources, job_control ids, link targets, gist title/body-without-url, etc.
+        route = _apply_link_route_fields(
+            route,
+            routing_context,
+            store=store,
+            project_id=project_id,
+        )
         error = _validate_task(
             route,
             effective_text=effective_text,

@@ -42,7 +42,7 @@ def worker_handler(
         "conversation": workers.conversation_worker,
         "gist": workers.gist_worker,
         "intradoc": workers.intradoc_worker,
-        "link": workers.link_place_worker,
+        "link": workers.link_worker,
         "reorg": workers.reorg_recommend_worker,
         "retrieval": workers.retrieval_worker,
         "project_scope": workers.project_scope_worker,
@@ -55,7 +55,7 @@ def worker_handler(
     def _wrapped(ctx: ToolContext, text: str, context: dict[str, Any]) -> dict[str, Any]:
         if worker_kind in ("link", "reorg"):
             if worker_kind == "link":
-                return workers.link_place_worker(ctx, context)
+                return workers.link_worker(ctx, context)
             return workers.reorg_recommend_worker(ctx, context=context)
         if worker_kind == "conversation":
             return workers.conversation_worker(ctx, text, context=context)

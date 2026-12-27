@@ -29,6 +29,7 @@ ROUTING_CONVERSATION_STUB_DENY = frozenset(
 WORKER_PATCH_DENY = frozenset(
     {
         "link_place_worker",
+        "link_worker",
         "gist_worker",
         "intradoc_worker",
         "conversation_worker",
