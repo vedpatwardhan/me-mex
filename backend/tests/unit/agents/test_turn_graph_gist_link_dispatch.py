@@ -8,9 +8,11 @@ from app.llm.schemas import RouteTask, SupervisorPlan
 
 @patch("app.agents.turn.execute.job_runtime.dispatch_background_worker")
 @patch("app.agents.turn.execute.job_runtime.create_pending_job")
+@patch("app.agents.turn.graph.resolve_graph_references")
 @patch("app.agents.turn.graph.resolve_turn_route")
 def test_invoke_dock_gist_link_creates_pending_link_sse_path(
     mock_route,
+    mock_resolve_refs,
     mock_pending,
     mock_dispatch,
     store,
@@ -50,6 +52,7 @@ def test_invoke_dock_gist_link_creates_pending_link_sse_path(
         ],
     )
     mock_route.return_value = (decision, f"summary\npaper={paper}", False)
+    mock_resolve_refs.return_value = {"symbols": {}, "nodes": []}
 
     gist_job = {
         "job_id": "job_gist_unit",
@@ -86,7 +89,10 @@ def test_invoke_dock_gist_link_creates_pending_link_sse_path(
         thread_id=thread_id,
         turn_id="turn-gist-link",
     )
+    assert planned.get("turn_outcome") == "dispatched"
     assert planned.get("dispatch_pending") is True
+    queue = planned.get("work_queue") or []
+    assert any(row.get("kind") == "pending" for row in queue)
     final = dispatch_tasks(planned)
 
     assert final.get("dispatch_pending") is True

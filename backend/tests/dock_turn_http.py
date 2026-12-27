@@ -64,6 +64,59 @@ def wait_job_terminal(
     return job
 
 
+def wait_project_scope_job(
+    thread_id: str,
+    *,
+    timeout_s: float = 120.0,
+) -> dict[str, Any]:
+    """Return the latest terminal ``project_scope`` job for a dock thread."""
+    from app.agents.jobs import job_runtime
+
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        scope_jobs = [
+            j for j in job_runtime.list_jobs(thread_id) if j.get("worker") == "project_scope"
+        ]
+        if scope_jobs:
+            job = scope_jobs[-1]
+            status = job.get("status")
+            if status in ("done", "error", "cancelled"):
+                return job
+            jid = job.get("job_id")
+            if jid:
+                terminal = wait_job_terminal(
+                    str(jid),
+                    timeout_s=max(1.0, deadline - time.monotonic()),
+                )
+                if terminal and terminal.get("status") in ("done", "error", "cancelled"):
+                    return terminal
+        time.sleep(0.05)
+    raise AssertionError(f"no terminal project_scope job for thread_id={thread_id!r}")
+
+
+def scope_turn_committed(
+    store,
+    project_id: str,
+    thread_id: str,
+    turn_end: dict[str, Any],
+    *,
+    timeout_s: float = 120.0,
+    min_intro_len: int = 40,
+) -> dict[str, Any]:
+    """Wait for async project_scope work and assert introduction was persisted."""
+    job_id = turn_end.get("job_id")
+    if job_id:
+        job = wait_job_terminal(str(job_id), timeout_s=timeout_s)
+    else:
+        job = wait_project_scope_job(thread_id, timeout_s=timeout_s)
+    assert job is not None and job.get("status") == "done", job
+    output = job.get("output") or {}
+    assert output.get("scope_committed") is True
+    intro = (store.get_project(project_id).introduction or "").strip()
+    assert len(intro) >= min_intro_len, intro
+    return job
+
+
 def turn_had_graph_write(turn_end: dict[str, Any], *, timeout_s: float = 120.0) -> bool:
     if turn_end.get("graph_write"):
         return True

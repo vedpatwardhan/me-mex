@@ -381,12 +381,33 @@ def _validate_task(
         and project_id
         and route.target_ids
     ):
-        root_id = _link_create_root_id(route, routing_context, store=store, project_id=project_id)
-        target_err = _validate_link_create_targets(
-            store, project_id=project_id, root_id=root_id, target_ids=route.target_ids
-        )
-        if target_err:
-            return target_err
+        from app.agents.jobs.job_chain_resolve import link_route_awaits_predecessor_root
+        from app.errors import NotFoundError
+        from app.models import NodeKind
+
+        if link_route_awaits_predecessor_root(route):
+            for target_id in route.target_ids:
+                try:
+                    target = store.get_node(str(target_id))
+                except NotFoundError:
+                    return ClarificationDetail(
+                        code="link_resolution",
+                        detail={"message": "Link target node not found in project."},
+                    )
+                if target.project_id != project_id or target.node_kind == NodeKind.CONCEPT_I:
+                    return ClarificationDetail(
+                        code="link_resolution",
+                        detail={"message": "Invalid link target for ROOT placement."},
+                    )
+        else:
+            root_id = _link_create_root_id(
+                route, routing_context, store=store, project_id=project_id
+            )
+            target_err = _validate_link_create_targets(
+                store, project_id=project_id, root_id=root_id, target_ids=route.target_ids
+            )
+            if target_err:
+                return target_err
 
     if (
         route.worker == "link"
