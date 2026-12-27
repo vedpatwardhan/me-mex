@@ -1,7 +1,13 @@
+from uuid import uuid4
+
 import pytest
 from app.models import Edge, Node, NodeKind, new_id
 from tests.colab_markers import LLM
-from tests.dock_turn_http import post_conversation_turn_stream, wait_job_terminal
+from tests.dock_turn_http import (
+    post_conversation_turn_stream,
+    reorg_preview_approval_id,
+    wait_job_terminal,
+)
 
 pytestmark = [pytest.mark.dock_turn_plane, *LLM]
 
@@ -36,20 +42,16 @@ def _crowded_hub(store, project_id: str) -> str:
 
 def test_w5_reorg_preview_then_apply(client, store, project_scoped):
     pid = project_scoped.id
-    _crowded_hub(store, pid)
+    hub_id = _crowded_hub(store, pid)
+    thread_id = f"w5-preview-{uuid4().hex}"
     end, _ = post_conversation_turn_stream(
         client,
-        text="split this crowded hub",
-        thread_id="w5",
+        text=f"propose a reorg split for hub {hub_id}",
+        thread_id=thread_id,
         project_id=pid,
     )
     assert end.get("graph_write") is False
-    aid = (end.get("details") or {}).get("approval_id")
-    if not aid and end.get("job_id"):
-        job = wait_job_terminal(str(end["job_id"]))
-        output = (job or {}).get("output") or {}
-        aid = output.get("approval_id")
-    assert aid
+    aid = reorg_preview_approval_id(store, pid, thread_id, end)
     split_notes = [
         n.id
         for n in store.list_nodes(pid)
@@ -82,10 +84,11 @@ def test_w5_reorg_preview_then_apply(client, store, project_scoped):
         "app.agents.reorg.partition.build_split_command_for_hub",
         return_value=split_command,
     ):
+        approve_thread = f"w5-approve-{uuid4().hex}"
         end2, _ = post_conversation_turn_stream(
             client,
             text=f"approve the reorg preview {aid}: group neighbors into two sub-hubs",
-            thread_id="w5-approve",
+            thread_id=approve_thread,
             project_id=pid,
             custom_fields={"approval_id": aid},
         )

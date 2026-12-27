@@ -117,6 +117,40 @@ def scope_turn_committed(
     return job
 
 
+def reorg_preview_approval_id(
+    store,
+    project_id: str,
+    thread_id: str,
+    turn_end: dict[str, Any],
+) -> str:
+    """Resolve reorg preview approval after inline ``propose_reorg`` (often not on ``job_id``)."""
+    details = turn_end.get("details") or {}
+    aid = details.get("approval_id")
+    if aid:
+        return str(aid)
+    for job in turn_end.get("jobs") or []:
+        if job.get("status") != "awaiting_approval":
+            continue
+        aid = job.get("approval_id") or (job.get("output") or {}).get("approval_id")
+        if aid:
+            return str(aid)
+    jid = turn_end.get("job_id")
+    if jid:
+        terminal = wait_job_terminal(str(jid), timeout_s=30.0)
+        if terminal:
+            aid = (terminal.get("output") or {}).get("approval_id") or terminal.get("approval_id")
+            if aid:
+                return str(aid)
+    pending = [
+        item for item in store.list_pending(project_id, thread_id) if item.approval_type == "reorg"
+    ]
+    if pending:
+        return str(pending[-1].id)
+    raise AssertionError(
+        f"no reorg approval_id for project_id={project_id!r} thread_id={thread_id!r}; turn_end={turn_end!r}"
+    )
+
+
 def turn_had_graph_write(turn_end: dict[str, Any], *, timeout_s: float = 120.0) -> bool:
     if turn_end.get("graph_write"):
         return True
