@@ -7,14 +7,14 @@ from tests.sse_util import iter_sse_data
 pytestmark = [pytest.mark.dock_turn_plane, *LLM_AND_SCORER]
 
 
-def test_turn_dispatch_retrieval(client, project_scoped, voice_context_json):
+def test_turn_dispatch_retrieval(client, project_scoped, dock_context_json):
     r = client.post(
         "/api/conversation/turn/stream",
         json={
             "text": "What relates to grasping?",
-            "thread_id": "voice-dispatch",
+            "thread_id": "dock-dispatch",
             "context_json": {
-                **voice_context_json,
+                **dock_context_json,
                 "active_project_id": project_scoped.id,
                 "project_id": project_scoped.id,
             },

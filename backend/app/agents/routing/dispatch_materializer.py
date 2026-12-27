@@ -220,6 +220,25 @@ def _validate_task(
     return None
 
 
+def _apply_planning_link_targets(
+    route: WorkerRoute,
+    routing_context: dict[str, Any] | None,
+) -> WorkerRoute:
+    """Fill empty ``target_ids`` on ``create_link`` from ``planning_contract.link_target_ids``."""
+    if route.worker != "link" or route.intent != "create_link" or route.target_ids:
+        return route
+    planning = (routing_context or {}).get("planning_contract") or {}
+    ids = [str(x) for x in (planning.get("link_target_ids") or []) if x]
+    if not ids:
+        symbols = ((routing_context or {}).get("resolved_refs") or {}).get("symbols") or {}
+        genesis = symbols.get("genesis")
+        if genesis:
+            ids = [str(genesis)]
+    if ids:
+        return route.model_copy(update={"target_ids": ids})
+    return route
+
+
 def _apply_source_resolution(
     route: WorkerRoute,
     *,
@@ -368,6 +387,7 @@ def materialize_dispatches(
     routes: list[WorkerRoute] = []
     for task in tasks:
         route = _plan_to_route(task)
+        route = _apply_planning_link_targets(route, routing_context)
         # Sources, job_control ids, link targets, gist title/body-without-url, etc.
         error = _validate_task(
             route,

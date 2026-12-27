@@ -37,7 +37,7 @@ Cancel turn: AbortController on stream + POST /api/conversation/turn/abort
 ## Testing notes
 
 - **Removed:** `pytest.mark.livekit`, `voice_worker/tests/`, Colab speech sidecar from product path
-- **Kept:** `dock_turn_plane`, `test_conversation_turn_stream.py`, `dockStreamReducer.test.ts`, `test_voice_stt_route.py`
+- **Kept:** `dock_turn_plane`, `test_dock_conversation_stream.py`, `dockStreamReducer.test.ts`, `test_stt_transcribe_route.py`
 
 ## Follow-up (2025-12)
 

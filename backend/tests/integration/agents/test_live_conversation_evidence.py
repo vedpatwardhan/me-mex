@@ -162,10 +162,21 @@ def test_live_supervisor_returns_foreground_reply_without_second_conversation_ca
         store=store,
     )
 
-    assert decision.worker == "conversation"
-    assert decision.dispatch is False
-    assert decision.reply
-    assert "self-improvement" in decision.reply.lower()
+    conv = next(
+        (
+            t
+            for t in decision.tasks
+            if t.worker == "conversation" and t.intent == "conversation" and not t.dispatch
+        ),
+        None,
+    )
+    if conv is None and not decision.tasks:
+        reply_text = str(decision.reply or "")
+    else:
+        assert conv is not None
+        reply_text = str(conv.reply or conv.content or "")
+    assert reply_text
+    assert "self-improvement" in reply_text.lower()
 
 
 @pytest.mark.llm

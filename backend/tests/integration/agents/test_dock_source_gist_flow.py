@@ -14,7 +14,7 @@ pytestmark = [pytest.mark.dock_turn_plane, *LLM]
 
 
 def test_dock_turn_source_gist_holds_then_creates_reviewable_root_proposal(
-    client, store, project_scoped, voice_context_json, monkeypatch
+    client, store, project_scoped, dock_context_json, monkeypatch
 ):
     events = []
     followup_ready = threading.Event()
@@ -36,12 +36,12 @@ def test_dock_turn_source_gist_holds_then_creates_reviewable_root_proposal(
 
     monkeypatch.setattr(session_plane, "publish_session_event", publish)
     context = {
-        **voice_context_json,
+        **dock_context_json,
         "active_project_id": project_scoped.id,
         "project_id": project_scoped.id,
         "custom_fields": {"paper": "https://arxiv.org/abs/2605.11550"},
     }
-    thread_id = "voice-source-gist-flow"
+    thread_id = "dock-source-gist-flow"
     response = client.post(
         "/api/conversation/turn/stream",
         json={

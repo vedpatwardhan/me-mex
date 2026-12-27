@@ -182,10 +182,9 @@ def dispatch_tasks(state: TurnState) -> TurnState:
     """Run ``work_queue`` via ``dispatch_turn_jobs``; refresh checkpoint projection.
 
     Called from ``astream_conversation_turn`` (overlapped with token streaming), not from
-    ``invoke_turn_graph``.
+    ``invoke_turn_graph``. Clarify turns skip this entirely in ``conversation_turn``; materialize
+    leaves ``dispatch_pending`` false and no ``work_queue``.
     """
-    if state.get("clarify"):
-        return state
     updated = dispatch_turn_jobs(state)
     return finalize_turn_node(updated)
 

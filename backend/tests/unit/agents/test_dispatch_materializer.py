@@ -118,6 +118,42 @@ def test_tasks_link_then_reorg_chains():
     assert specialists[1].after_affinity_keys == ["link"]
 
 
+def test_create_link_fills_target_ids_from_planning_contract():
+    decision = _plan(
+        RouteTask(
+            worker="gist",
+            intent="create_gist",
+            dispatch=True,
+            source_reference="https://arxiv.org/pdf/2601.00001",
+        ),
+        RouteTask(
+            worker="link",
+            intent="create_link",
+            dispatch=True,
+            defer=True,
+            after_affinity_keys=["gist"],
+        ),
+        RouteTask(
+            worker="conversation",
+            intent="conversation",
+            dispatch=False,
+            reply="Summary and Genesis link queued.",
+        ),
+    )
+    r = materialize_dispatches(
+        decision,
+        effective_text="summarize and connect to Genesis",
+        custom_fields={"paper": "https://arxiv.org/pdf/2601.00001"},
+        session_jobs={},
+        routing_context={
+            "planning_contract": {"link_target_ids": ["genesis_proj_test"]},
+        },
+    )
+    assert r.clarification is None
+    link = next(d for d in r.decisions if d.worker == "link")
+    assert link.target_ids == ["genesis_proj_test"]
+
+
 def test_tasks_sequential_chain_requires_explicit_blockers():
     decision = _plan(
         RouteTask(

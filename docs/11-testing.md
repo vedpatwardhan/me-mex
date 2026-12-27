@@ -119,7 +119,7 @@ Marker **`dock_turn_plane`** (default CI; HTTP/SSE only, no LiveKit room).
 
 | Contract | Test module |
 |----------|-------------|
-| Local STT upload route | `test_voice_stt_route.py` (mock `local_stt`; optional live skip) |
+| Local STT upload route | `test_stt_transcribe_route.py` (mock `local_stt`; optional live skip) |
 | `transcribeAudio` → local API | `frontend/tests/dockTurnClient.test.ts` |
 | Conversation no tools on voice | `test_conversation_turn_stream.py` |
 | Async dispatch off hot path | `test_turn_dispatch_enqueued.py` |

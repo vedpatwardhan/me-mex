@@ -98,4 +98,5 @@ def test_conversation_prompt_uses_completed_results_as_only_source_evidence():
     assert "Never infer a title, method, finding, or conclusion" in prompt
     assert "When `session_briefing.scope_complete` is false" in prompt
     assert "define the project scope" in prompt
-    assert "dispatch_interim" in prompt
+    assert "supervisor_brief" in prompt
+    assert "worker_completion" in prompt

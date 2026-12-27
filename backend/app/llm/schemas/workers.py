@@ -151,9 +151,11 @@ INTENT_DESCRIPTIONS: dict[str, dict[str, str]] = {
     },
     "link": {
         "create_link": (
-            "Connect a ROOT to hub/insight targets. Supervisor must emit ``root_id`` and "
-            "``target_ids`` from ``resolved_refs`` / ``link_target_rows`` — no empty link "
-            "rows. Does not change node bodies. Do not dispatch when project scope is unset."
+            "Connect a ROOT to hub/insight targets. Supervisor must emit ``target_ids`` from "
+            "``resolved_refs`` / ``link_target_rows`` (e.g. Genesis). After gist/intradoc in "
+            'the same turn, set ``defer=true`` and ``after_affinity_keys`` ``["gist"]`` or '
+            '``["intradoc"]`` (or ``after_job_ids`` when the predecessor job is already '
+            "running). Optional ``root_id`` when known. Does not change node bodies."
         ),
         "delete_link": ("Remove a graph edge (``target_id`` or edge id / ROOT+target pair)."),
         "update_link": ("Change an edge note or lightweight link metadata between existing nodes."),
@@ -280,6 +282,15 @@ def format_worker_route_intent_guide() -> str:
         (
             "- **Gist commit** — `custom_fields` `title` + `gist` → `create_gist` + "
             "`conversation` row (never gist-only `tasks`)."
+        ),
+        (
+            "- **Gist + Genesis link** — `create_gist` then `create_link` with "
+            '`defer=true`, `after_affinity_keys` `["gist"]`, `target_ids` = Genesis; '
+            "plus `conversation` brief (never gist→link without blockers)."
+        ),
+        (
+            "- **Chitchat during ingest** — running gist/intradoc + user only discusses "
+            "focus → `conversation` row only (no second ingest)."
         ),
         "",
         (

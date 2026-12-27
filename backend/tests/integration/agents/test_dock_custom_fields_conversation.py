@@ -12,7 +12,7 @@ def test_conversation_turn_stream_passes_custom_fields_to_llm(client, project):
         "/api/conversation/turn/stream",
         json={
             "text": "what is my name?",
-            "thread_id": "voice-fields",
+            "thread_id": "dock-fields",
             "context_json": {
                 "active_project_id": project.id,
                 "custom_fields": {"name": "Ved"},

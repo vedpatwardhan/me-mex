@@ -138,12 +138,19 @@ def project(store):
 
 
 @pytest.fixture
-def voice_context_json(project):
+def dock_context_json(project):
+    """Minimal ``context_json`` for dock ``POST /api/conversation/turn/stream`` tests."""
     return {
         "active_project_id": project.id,
         "project_id": project.id,
         "custom_fields": {},
     }
+
+
+@pytest.fixture
+def voice_context_json(dock_context_json):
+    """Deprecated alias; use ``dock_context_json``."""
+    return dock_context_json
 
 
 @pytest.fixture

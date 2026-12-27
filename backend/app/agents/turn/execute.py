@@ -308,9 +308,6 @@ def dispatch_turn_jobs(state: TurnState) -> dict[str, Any]:
     workers. Each ``work_queue`` row ``kind`` is ``inline`` (job_control / ``propose_reorg``),
     ``pending`` (blocked or deferred chain), or ``background`` (gist, link, …).
     """
-    if state.get("clarify"):
-        return state
-
     # --- Inputs from materialize (work_queue is the sole execution list) ---
     store = get_store()
     project_id = state["project_id"]

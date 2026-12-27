@@ -18,7 +18,7 @@ def test_empty_scope_dispatches_project_scope_job(client, empty_project):
         "/api/conversation/turn/stream",
         json={
             "text": "Robotics manipulation and sim-to-real for warehouse picking.",
-            "thread_id": "voice-p1",
+            "thread_id": "dock-p1",
             "context_json": ctx,
         },
     )
@@ -34,7 +34,7 @@ def test_substantive_scope_turn_auto_commits_without_define_scope_command(
     client,
     empty_project,
 ):
-    thread_id = f"voice-scope-first-turn-{uuid4().hex}"
+    thread_id = f"dock-scope-first-turn-{uuid4().hex}"
     response = client.post(
         "/api/conversation/turn/stream",
         json={

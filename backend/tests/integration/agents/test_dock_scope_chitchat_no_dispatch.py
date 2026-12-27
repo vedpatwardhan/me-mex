@@ -14,7 +14,7 @@ def test_chitchat_empty_scope_no_scope_dispatch(client, empty_project):
         "/api/conversation/turn/stream",
         json={
             "text": "how's your day",
-            "thread_id": "voice-p1-chit",
+            "thread_id": "dock-p1-chit",
             "context_json": ctx,
         },
     )

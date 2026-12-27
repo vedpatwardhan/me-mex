@@ -54,6 +54,7 @@ def conversation_prompt_inputs(
             "completed_worker_results",
             "active_jobs",
             "recent_jobs",
+            "pending_jobs",
             "pending_approval_count",
             "current_source",
         )

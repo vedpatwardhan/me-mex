@@ -11,13 +11,13 @@ from tests.sse_util import iter_sse_data
 pytestmark = [pytest.mark.dock_turn_plane, *LLM]
 
 
-def test_conversation_turn_stream(client, project, voice_context_json):
+def test_conversation_turn_stream(client, project, dock_context_json):
     r = client.post(
         "/api/conversation/turn/stream",
         json={
             "text": "hello",
-            "thread_id": "voice-stream",
-            "context_json": voice_context_json,
+            "thread_id": "dock-stream",
+            "context_json": dock_context_json,
         },
     )
     assert r.status_code == 200
@@ -38,17 +38,37 @@ def test_conversation_turn_stream(client, project, voice_context_json):
 def test_conversation_turn_does_not_park_background_jobs(client, project_scoped, monkeypatch):
     from app.agents.jobs import job_runtime
 
+    paper = "https://arxiv.org/pdf/2605.11550"
+    thread_id = "dock-background-chat"
+    job_id = "gist-dock-bg-running"
+    job_runtime._jobs[job_id] = {
+        "job_id": job_id,
+        "worker": "gist",
+        "kind": "gist",
+        "thread_id": thread_id,
+        "project_id": project_scoped.id,
+        "status": "running",
+        "progress": "running",
+        "label": "Reading paper in background",
+        "affinity_key": f"gist:{project_scoped.id}",
+        "blocked_by_job_ids": [],
+    }
+    job_runtime._by_thread[thread_id] = [job_id]
+    job_runtime._cancel_events[job_id] = threading.Event()
+    job_runtime._resume_events[job_id] = threading.Event()
+    job_runtime._resume_events[job_id].set()
+
     parked = []
-    monkeypatch.setattr(job_runtime, "park_active_jobs", lambda thread_id: parked.append(thread_id))
+    monkeypatch.setattr(job_runtime, "park_active_jobs", lambda tid: parked.append(tid))
     response = client.post(
         "/api/conversation/turn/stream",
         json={
             "text": "While that paper is being read, let's talk about what I should focus on.",
-            "thread_id": "voice-background-chat",
+            "thread_id": thread_id,
             "context_json": {
                 "active_project_id": project_scoped.id,
                 "project_id": project_scoped.id,
-                "custom_fields": {"paper": "https://arxiv.org/pdf/2605.11550"},
+                "custom_fields": {"paper": paper},
             },
         },
     )
@@ -66,7 +86,7 @@ def test_gist_for_another_source_leaves_running_intradoc_job_running(
 ):
     from app.agents.jobs import job_runtime
 
-    thread_id = "voice-independent-jobs"
+    thread_id = "dock-independent-jobs"
     existing = {
         "job_id": "intradoc-paper-one",
         "worker": "intradoc",
@@ -101,7 +121,7 @@ def test_gist_for_another_source_leaves_running_intradoc_job_running(
 def test_multi_paper_mixed_workers_dispatches_several_jobs(client, project_scoped):
     from app.agents.jobs import job_runtime
 
-    thread_id = "voice-multi-paper-mixed"
+    thread_id = "dock-multi-paper-mixed"
     text = (
         "I have just attached a link to three different papers. "
         "I need a high level summary of the first two papers and I need a "
@@ -138,7 +158,7 @@ def test_multi_paper_mixed_workers_dispatches_several_jobs(client, project_scope
 def test_scope_completion_acknowledgement_stays_in_conversation(client, store, project_scoped):
     from app.agents.jobs import job_runtime
 
-    thread_id = "voice-scope-complete-next"
+    thread_id = "dock-scope-complete-next"
     completed_scope_job = {
         "job_id": "job-scope-already-done",
         "worker": "project_scope",
@@ -176,7 +196,7 @@ def test_post_scope_next_steps_after_committed_scope(client, project_scoped):
         "/api/conversation/turn/stream",
         json={
             "text": "I'd like to proceed with the next steps, what's next.",
-            "thread_id": "voice-post-scope-next-fix",
+            "thread_id": "dock-post-scope-next-fix",
             "context_json": {
                 "active_project_id": project_scoped.id,
                 "project_id": project_scoped.id,
@@ -200,7 +220,7 @@ def test_dock_turn_job_control_cancels_selected_job_without_dispatching_new_work
     from app.services.checkpoints import JsonCheckpointStore
 
     monkeypatch.setattr(session_plane, "_checkpoint", JsonCheckpointStore(str(tmpdir_checkpoint)))
-    thread_id = "voice-job-cancel"
+    thread_id = "dock-job-cancel"
     job = {
         "job_id": "job-redundant-gist",
         "worker": "gist",
@@ -245,7 +265,7 @@ def test_dock_turn_status_check_does_not_pause_misrouted_job_control(
     from app.services.checkpoints import JsonCheckpointStore
 
     monkeypatch.setattr(session_plane, "_checkpoint", JsonCheckpointStore(str(tmpdir_checkpoint)))
-    thread_id = "voice-status-not-pause"
+    thread_id = "dock-status-not-pause"
     job = {
         "job_id": "job-third-gist",
         "worker": "gist",
@@ -292,12 +312,12 @@ def test_dock_turn_link_resolves_named_nodes_and_commits_the_requested_edge(
 ):
     from app.services.checkpoints import JsonCheckpointStore
 
-    thread_id = "voice-link-targets"
+    thread_id = "dock-link-targets"
     monkeypatch.setattr(session_plane, "_checkpoint", JsonCheckpointStore(str(tmpdir_checkpoint)))
 
     ctx = ToolContext(
         project_id=project_scoped.id,
-        thread_id="voice-link-targets",
+        thread_id="dock-link-targets",
         store=store,
     )
     earlier = gist.create_or_update_root_gist(
