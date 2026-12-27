@@ -104,7 +104,7 @@ flowchart TB
 | Module | On dock path | Role |
 |--------|--------------|------|
 | `approval_resume.py` | Yes | Reorg HITL approve handler |
-| `scope_proposal.py` | P1 | Scope draft lifecycle |
+| `scope/payload.py` | P1 | Scope LLM payload + revision policy |
 | `workflow_agent.py` | Jobs | Proactive recommendation cards |
 
 **Not imported by API server:** `app/bootstrap/` (offline training JSONL).

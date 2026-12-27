@@ -107,49 +107,10 @@ def resume_approval(
             )
         )
     if item.approval_type == "project_scope":
-        intro = payload.get("proposed_introduction") or payload.get("introduction") or ""
-        result = artifact_commit.apply_project_scope(
-            store=store,
-            project_id=project_id,
-            thread_id=thread_id,
-            introduction=str(intro),
-            turn_id=turn_id,
+        raise ValueError(
+            "project_scope dock approvals are removed; scope commits in the worker job"
         )
-        job_runtime.resolve_approval_job(thread_id, approval_id, action)
-        return {
-            **result,
-            "status": "approved",
-            "approval_id": approval_id,
-            "approval_type": item.approval_type,
-            "reply": _scope_approval_reply(str(intro)),
-        }
     return _resolved({"status": "approved", "approval_id": approval_id})
-
-
-def _scope_approval_reply(introduction: str) -> str:
-    """Generate natural acknowledgement after project scope approval."""
-    from app.agents.turn.conversation_utterance import (
-        EMERGENCY_FALLBACK,
-        SCOPE_APPROVAL_EMERGENCY,
-        UtteranceIntent,
-        build_conversation_turn,
-        invoke_conversation_utterance,
-    )
-
-    inp = build_conversation_turn(
-        intent=UtteranceIntent.APPROVAL_ACK,
-        user_message="The user approved the project scope.",
-        briefing={},
-        project_scope=introduction,
-        utterance_facts={"approval_type": "project_scope", "action": "approve"},
-    )
-    try:
-        text = invoke_conversation_utterance(inp, intent=UtteranceIntent.APPROVAL_ACK)
-        if text and text != EMERGENCY_FALLBACK and "scope" in text.lower():
-            return text
-    except Exception:  # noqa: BLE001 - scope is committed before optional acknowledgement generation
-        _log.exception("Scope approval acknowledgement generation failed")
-    return SCOPE_APPROVAL_EMERGENCY
 
 
 def _approval_reply(

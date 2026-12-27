@@ -172,7 +172,7 @@ The module [`context_preprocessor.py`](../backend/app/agents/context_preprocesso
 | **ReorgRecommendWorker** | `query_node` = mutable node in question; frontier = relocation/split targets; full probs | `write_reorg_proposal`, `preview_reorg_diff`, `enqueue_pending_approval` |
 | **ReorgApplyWorker** | None (plan already approved) | `apply_reorg_plan`, `split_section`, `relocate_under_parent`, … |
 | **RetrievalWorker** | **Seed:** Genesis (or selected node). Bounded **BFS**: each hop `DecisionScorer(query, frontier_neighbors)` with **title + description** text → expand **top‑k**; then Ministral summary | `highlight_nodes`, `query_nodes_by_embedding`, `open_passages` |
-| **ProjectScopeWorker** | Onboarding dialogue, structured `ProjectScopeResult` (`incremental` / `replace` + complete proposal) | `update_project_scope` only on approval/explicit commit |
+| **ProjectScopeWorker** | Onboarding dialogue, structured `ProjectScopeResult` (`incremental` / `replace` + complete proposal) | `update_project_scope` in the worker job after `save_scope` |
 
 Intra-doc **extract** is **not** a tool named `stage_intra_doc_concepts`; the **IntraDocWorker agent** runs the LLM pipeline, then **`upsert_staging_bundle`** + **`enqueue_pending_approval`** (“Review / commit intra-doc graph”).
 

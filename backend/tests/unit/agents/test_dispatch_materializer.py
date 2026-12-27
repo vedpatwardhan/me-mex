@@ -606,3 +606,23 @@ def test_update_gist_without_root_clarifies():
     assert r.decisions == []
     assert r.clarification is not None
     assert r.clarification.code == "gist_root_required"
+
+
+def test_save_scope_force_rewrite_on_custom_fields():
+    decision = _plan(
+        RouteTask(
+            worker="project_scope",
+            intent="save_scope",
+            dispatch=True,
+        ),
+    )
+    r = materialize_dispatches(
+        decision,
+        effective_text="redo scope entirely",
+        custom_fields={"force_project_scope": "1"},
+        session_jobs={},
+        routing_context={"planning_contract": {"force_project_scope": True}},
+    )
+    assert r.clarification is None
+    row = next(d for d in _specialist_routes(r) if d.worker == "project_scope")
+    assert row.scope_force_rewrite is True

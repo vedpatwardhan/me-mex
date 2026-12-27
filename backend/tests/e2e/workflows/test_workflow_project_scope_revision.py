@@ -3,31 +3,19 @@
 from uuid import uuid4
 
 import pytest
-from app.agents.hitl import scope_proposal
-from app.agents.session import session_plane
-from app.api import routes
-from app.services.checkpoints import JsonCheckpointStore
 from tests.colab_markers import LLM
 from tests.dock_turn_http import post_conversation_turn_stream, wait_job_terminal
 
 pytestmark = [pytest.mark.dock_turn_plane, *LLM]
 
 
-def test_scope_incremental_correction_keeps_baseline(
-    client, empty_project, store, tmpdir_checkpoint, monkeypatch
-):
-    checkpoint = JsonCheckpointStore(str(tmpdir_checkpoint))
-    monkeypatch.setattr(scope_proposal, "_checkpoint", checkpoint)
-    monkeypatch.setattr(session_plane, "_checkpoint", checkpoint)
-    monkeypatch.setattr(routes, "_checkpoints", checkpoint)
-
+def test_scope_incremental_correction_keeps_baseline(client, empty_project, store):
     baseline = (
         "Explore recursive self-improvement (RSI): autonomous model improvement via "
         "weights-based programming, distillation, and research papers."
     )
     thread_id = f"p1-incremental-{uuid4().hex}"
     store.update_project_scope(empty_project.id, baseline)
-    scope_proposal.update_scope_proposal(thread_id, baseline)
 
     end, _ = post_conversation_turn_stream(
         client,
@@ -43,16 +31,10 @@ def test_scope_incremental_correction_keeps_baseline(
     assert "RSI" in intro or "recursive" in intro.lower()
 
 
-def test_scope_full_replace(client, empty_project, store, tmpdir_checkpoint, monkeypatch):
-    checkpoint = JsonCheckpointStore(str(tmpdir_checkpoint))
-    monkeypatch.setattr(scope_proposal, "_checkpoint", checkpoint)
-    monkeypatch.setattr(session_plane, "_checkpoint", checkpoint)
-    monkeypatch.setattr(routes, "_checkpoints", checkpoint)
-
+def test_scope_full_replace(client, empty_project, store):
     baseline = "Robotics manipulation for warehouse picking."
     thread_id = f"p1-replace-{uuid4().hex}"
     store.update_project_scope(empty_project.id, baseline)
-    scope_proposal.update_scope_proposal(thread_id, baseline)
 
     end, _ = post_conversation_turn_stream(
         client,

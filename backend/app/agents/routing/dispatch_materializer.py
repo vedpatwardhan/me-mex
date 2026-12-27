@@ -235,6 +235,32 @@ def _intradoc_delete_target_resolvable(
     return len(selected) == 1
 
 
+def _scope_force_rewrite(
+    custom_fields: dict[str, Any],
+    routing_context: dict[str, Any] | None,
+) -> bool:
+    planning = (routing_context or {}).get("planning_contract") or {}
+    if planning.get("force_project_scope"):
+        return True
+    for key in ("force_scope_rewrite", "force_project_scope"):
+        val = (custom_fields or {}).get(key)
+        if val is True or str(val or "").lower() in ("1", "true", "yes"):
+            return True
+    return False
+
+
+def _apply_scope_route_fields(
+    route: WorkerRoute,
+    custom_fields: dict[str, Any],
+    routing_context: dict[str, Any] | None,
+) -> WorkerRoute:
+    if route.worker != "project_scope" or route.intent != "save_scope" or not route.dispatch:
+        return route
+    if _scope_force_rewrite(custom_fields, routing_context):
+        return route.model_copy(update={"scope_force_rewrite": True})
+    return route
+
+
 def _apply_intradoc_ingest_mode(
     route: WorkerRoute,
     custom_fields: dict[str, Any],
@@ -713,6 +739,7 @@ def materialize_dispatches(
         )
         route = _apply_gist_ingest_mode(route, fields)
         route = _apply_intradoc_ingest_mode(route, fields)
+        route = _apply_scope_route_fields(route, fields, routing_context)
         if (
             route.worker == "gist"
             and route.intent == "create_gist"

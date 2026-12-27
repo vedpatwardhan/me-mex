@@ -216,3 +216,9 @@ class WorkerRoute(BaseModel):
             "Set by Python on materialized create_intradoc routes: url, raw_text, or anchor_root."
         ),
     )
+    scope_force_rewrite: bool | None = Field(
+        default=None,
+        description=(
+            "Set by Python on materialized save_scope routes when the user forces a full rewrite."
+        ),
+    )
