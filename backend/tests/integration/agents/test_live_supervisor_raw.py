@@ -7,6 +7,7 @@ from app.agents.routing.turn_dispatch import resolve_turn_route
 from app.config import settings
 from app.llm.schemas import SupervisorPlan
 from app.models import Node, NodeKind
+from tests.support.intradoc_paste import DOCK_INTRADOC_PASTE_UTTERANCE, DOCK_INTRADOC_RAW_TEXT
 from tests.support.supervisor_turn_context import apply_graph_reference_resolution
 
 pytestmark = [pytest.mark.llm, pytest.mark.xdist_group(name="llm")]
@@ -130,13 +131,8 @@ def test_live_supervisor_raw_intradoc_paste_on_selected_root(store, project_scop
             project_id=project_scoped.id,
         )
     )
-    fields = {
-        "raw_text": (
-            "A source excerpt describing the paper's method and results. "
-            "The method uses sim-to-real transfer."
-        ),
-    }
-    utterance = "deep read this paper using the pasted excerpt"
+    fields = {"raw_text": DOCK_INTRADOC_RAW_TEXT}
+    utterance = DOCK_INTRADOC_PASTE_UTTERANCE
     raw, context = _supervisor_decision(
         utterance,
         fields,

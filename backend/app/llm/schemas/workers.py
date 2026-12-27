@@ -137,8 +137,9 @@ INTENT_DESCRIPTIONS: dict[str, dict[str, str]] = {
             "Deep-read and commit CONCEPT_I under a paper ROOT. **Deep read** / **pasted "
             "excerpt** with ``custom_fields.raw_text`` → this intent, not gist. When "
             "``planning_contract.intradoc_raw_text_anchor`` is present, set ``root_id`` to "
-            "that id and leave ``source_field`` / ``source_reference`` null. Do not dispatch "
-            "when project scope is unset."
+            "that id; ``source_field`` and ``source_reference`` must be null (never "
+            "``source_field``: ``raw_text`` or excerpt text in ``source_reference``). Do not "
+            "dispatch when project scope is unset."
         ),
         "update_intradoc": (
             "Revise title/description on a CONCEPT_I (``target_id``) or on a ROOT that already "

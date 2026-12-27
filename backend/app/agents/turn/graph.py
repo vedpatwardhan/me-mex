@@ -8,7 +8,6 @@ from typing import Any, Literal
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, StateGraph
 
-from app.agents.routing.context_preprocessor import apply_custom_fields_to_text
 from app.agents.routing.graph_reference_resolver import (
     introduction_complete_for_project,
     resolve_graph_references,
@@ -205,7 +204,6 @@ def invoke_turn_graph(
     HTTP passes raw ``text`` + ``context_json`` once; only ``turn_context`` is kept on ``TurnState``.
     """
     ctx = dict(context_json or {})
-    utterance = apply_custom_fields_to_text(text, ctx)
     store = get_store()
     # One session briefing per turn; Supervisor sees ``session_state`` slice only.
     turn_context, _briefing = build_turn_context(
@@ -219,8 +217,8 @@ def invoke_turn_graph(
         turn_context.setdefault("planning_contract", {})
         turn_context["planning_contract"]["worker_completion"] = dict(wc)
     initial: TurnState = {
-        "text": utterance,
-        "effective_text": utterance,
+        "text": text,
+        "effective_text": text,
         "turn_context": turn_context,
         "project_id": project_id,
         "thread_id": thread_id,

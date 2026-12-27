@@ -281,9 +281,14 @@ def merge_persisted_custom_fields(
     stored = dict(state.get("persisted_custom_fields") or {})
     inc = dict(incoming or {})
     merged = {**stored, **inc}
+    incoming_raw = inc.get("raw_text")
     for name, value in list(merged.items()):
         if name == "raw_text" or value is None or value == "":
             merged.pop(name, None)
+    # One-turn paste only: workers and Supervisor read ``custom_fields.raw_text``; never
+    # checkpoint-persisted (see ``persisted_custom_fields_for_checkpoint``).
+    if incoming_raw is not None and str(incoming_raw).strip():
+        merged["raw_text"] = incoming_raw
     return merged
 
 

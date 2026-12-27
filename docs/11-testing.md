@@ -98,7 +98,7 @@ me-mex/
 | Feature | Test type |
 |---------|-----------|
 | Recommendations **initiate only** | E2E: tap nudge → preview, **no** Mongo until approve |
-| `custom_fields` override STT | Unit: `context_preprocessor` (+ supervisor node via `route_intent`) |
+| `custom_fields` override STT | Integration: dock turn + Supervisor (`route_intent`); fields on `turn_context` only |
 | Dock job status from `jobs` + custom stream | Integration LangGraph |
 | Canvas delete (W12) | E2E API + optional Playwright |
 | Structure-key layout | Frontend unit: layout not called on selection-only |

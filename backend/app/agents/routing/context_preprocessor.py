@@ -1,27 +1,9 @@
-"""Deterministic turn prep helpers (custom_fields).
+"""Deterministic turn prep helpers (scope flags, link-menu rows, crowded hubs).
 
-``apply_custom_fields_to_text`` runs once per dock turn in ``invoke_turn_graph``. The canonical
-packet is ``TurnState.turn_context``; ``resolve_turn_route`` receives that object by reference.
+Dock ``custom_fields`` live on ``turn_context`` and Supervisor human JSON only—not merged onto ``text``.
 """
 
 from __future__ import annotations
-
-from typing import Any
-
-
-def apply_custom_fields_to_text(text: str, context_json: dict[str, Any] | None) -> str:
-    """Append authoritative custom field values when present (02 §3)."""
-    if not context_json:
-        return text
-    fields = context_json.get("custom_fields") or {}
-    if not isinstance(fields, dict) or not fields:
-        return text
-    parts = [text.strip()] if text and text.strip() else []
-    for key, value in fields.items():
-        if value is None or value == "":
-            continue
-        parts.append(f"{key}={value}")
-    return "\n".join(parts)
 
 
 def project_scope_complete(introduction: str | None) -> bool:

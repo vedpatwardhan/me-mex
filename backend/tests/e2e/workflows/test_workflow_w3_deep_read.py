@@ -8,26 +8,22 @@ from tests.dock_turn_http import (
     turn_had_graph_write,
     wait_job_terminal,
 )
+from tests.support.intradoc_paste import DOCK_INTRADOC_PASTE_UTTERANCE, DOCK_INTRADOC_RAW_TEXT
 
 pytestmark = [pytest.mark.dock_turn_plane, *LLM, pytest.mark.slow]
 
 
 def test_w3_staging_then_commit(client, store, project_scoped):
     pid = project_scoped.id
-    ctx = ToolContext(project_id=pid, thread_id="w3", store=store)
+    thread_id = f"w3-{pid}"
+    ctx = ToolContext(project_id=pid, thread_id=thread_id, store=store)
     root_id = gist.create_or_update_root_gist(ctx, title="Paper", gist="Claim")["root_id"]
     end, _ = post_conversation_turn_stream(
         client,
-        text="deep read this paper using the pasted excerpt",
-        thread_id="w3",
+        text=DOCK_INTRADOC_PASTE_UTTERANCE,
+        thread_id=thread_id,
         project_id=pid,
-        custom_fields={
-            "raw_text": (
-                "A source excerpt describing the paper's method and results. "
-                "The method uses sim-to-real transfer. Contact-rich manipulation "
-                "requires careful policy design."
-            ),
-        },
+        custom_fields={"raw_text": DOCK_INTRADOC_RAW_TEXT},
         context_json={
             "selected_node_ids": [root_id],
             "resolved_refs": {"node_ids": [root_id]},

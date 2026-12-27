@@ -126,7 +126,7 @@ Every turn (voice or REST):
 
 **Supervisor graph node** (entry; deterministic prep + routing LLM):
 
-- **`custom_fields` → utterance merge** happens once at **`invoke_turn_graph`** entry (`apply_custom_fields_to_text`).
+- **`custom_fields`** stay on **`turn_context`** / Supervisor human JSON only (not duplicated onto utterance `text`).
 - **`TurnState.turn_context`** is the single stored routing packet; reference resolve mutates it in place (`resolved_refs`, `link_target_rows`); **`prepare_supervisor_fields`** adds scope/planning keys; Supervisor human JSON slices that packet; jobs get an ephemeral **`dispatch_snapshot`** only.
 - **`route_intent`** → **`prepare_supervisor_fields`** + **`invoke_supervisor_route`** ([§8](#8-supervisor-routing-intent--agent)); no post-LLM plan rewrites.
 - Project introduction is injected into worker/supervisor prompts at invoke time—not inside this node.
