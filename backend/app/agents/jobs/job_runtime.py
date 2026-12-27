@@ -572,8 +572,12 @@ def create_pending_job(
     blocked_by_job_ids: list[str] | None = None,
     affinity_key: str = "",
     chain_meta: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    """Register a dependency-blocked job in the thread ledger without starting it yet."""
+) -> dict[str, Any] | None:
+    """Register a dependency-blocked job in the thread ledger without starting it yet.
+
+    Returns ``None`` when blockers are invalid or would form a cycle (same contract
+    as ``dispatch_background_worker`` skip).
+    """
     from app.agents.jobs.job_chain import would_create_cycle
 
     blockers = [str(x) for x in (blocked_by_job_ids or []) if x]
@@ -584,11 +588,22 @@ def create_pending_job(
             blocked_by_job_ids=blockers,
             jobs=_jobs,
         ):
-            raise ValueError("Pending job would create a dependency cycle")
+            _log.warning(
+                "pending job not created worker=%s thread_id=%s: dependency cycle",
+                worker_kind,
+                thread_id,
+            )
+            return None
         for pid in blockers:
             pred = _jobs.get(pid)
             if not pred or pred.get("thread_id") != thread_id:
-                raise ValueError(f"Unknown predecessor job {pid}")
+                _log.warning(
+                    "pending job not created worker=%s thread_id=%s: unknown predecessor %s",
+                    worker_kind,
+                    thread_id,
+                    pid,
+                )
+                return None
         key = affinity_key or f"{worker_kind}:{project_id}"
         record: dict[str, Any] = {
             "job_id": job_id,

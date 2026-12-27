@@ -54,7 +54,7 @@ def test_propose_reorg_runs_sync_on_dock_turn(mock_route, store, project_scoped)
         state = dispatch_tasks(planned)
 
     assert state.get("reorg_sync_results")
-    assert not state.get("sync_graph_write")
+    assert not any(r.get("graph_write") for r in state["reorg_sync_results"])
 
 
 @patch("app.agents.turn.graph.resolve_turn_route")
@@ -100,4 +100,3 @@ def test_reorg_mutable_runs_as_background_job(mock_route, store, project_scoped)
     state = dispatch_tasks(planned)
     assert state.get("job_ids")
     assert not state.get("reorg_sync_results")
-    assert not state.get("sync_graph_write")

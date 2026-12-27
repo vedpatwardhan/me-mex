@@ -38,7 +38,6 @@ class TurnState(TypedDict, total=False):
     work_queue: list[dict[str, Any]]
     job_control_results: list[dict[str, Any]]
     reorg_sync_results: list[dict[str, Any]]
-    sync_graph_write: bool
     last_job_control: dict[str, Any]
     dispatch_pending: bool
     already_running: bool
@@ -47,7 +46,6 @@ class TurnState(TypedDict, total=False):
     clarify: dict[str, Any]
     dispatched_jobs: list[dict[str, Any]]
     job_ids: list[str]
-    dispatched_worker: str | None
     jobs: Annotated[list[dict[str, Any]], operator.add]
     turn_outcome: str
     session_briefing: dict[str, Any]

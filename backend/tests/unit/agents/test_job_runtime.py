@@ -101,6 +101,23 @@ def test_cancel_interrupts_at_worker_checkpoint(store, project, tmpdir_checkpoin
     assert job_runtime.get_job(job["job_id"])["status"] == "cancelled"
 
 
+def test_create_pending_job_unknown_predecessor_returns_none(store, project):
+    job_runtime._jobs.clear()
+    job_runtime._by_thread.clear()
+    assert (
+        job_runtime.create_pending_job(
+            thread_id="chain-bad",
+            project_id=project.id,
+            worker_kind="link",
+            text="after missing",
+            dispatch_context={},
+            blocked_by_job_ids=["no-such-job"],
+            affinity_key="link:bad",
+        )
+        is None
+    )
+
+
 def test_create_pending_hold_visible_in_open_jobs(store, project, tmpdir_checkpoint, monkeypatch):
     from app.agents.session import session_plane
     from app.services.checkpoints import JsonCheckpointStore

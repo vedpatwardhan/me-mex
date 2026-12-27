@@ -32,6 +32,17 @@ def turn_end_route_label(turn_state: dict[str, Any]) -> str:
     specialists = specialist_workers_materialized(turn_state)
     if specialists:
         return ",".join(specialists)
-    if turn_state.get("dispatched_worker"):
-        return str(turn_state["dispatched_worker"])
     return "conversation"
+
+
+def final_work_queue_worker(turn_state: dict[str, Any]) -> str | None:
+    """Last non-conversation worker on ``work_queue`` (plan order), for ``turn_end`` metadata."""
+    last: str | None = None
+    for row in turn_state.get("work_queue") or []:
+        if not isinstance(row, dict):
+            continue
+        decision = row.get("decision") or {}
+        worker = str(row.get("worker_kind") or decision.get("worker") or "")
+        if worker and worker != "conversation":
+            last = worker
+    return last

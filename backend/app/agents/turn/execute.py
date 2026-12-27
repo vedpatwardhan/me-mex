@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Any
+import logging
+from typing import Any, Literal
+
+_log = logging.getLogger("memex.turn.execute")
 
 from app.agents.jobs import job_runtime
 from app.agents.jobs.job_affinity import (
@@ -234,14 +237,42 @@ def materialize_turn_dispatches(state: TurnState) -> dict[str, Any]:
         "job_control_results": [],
         "last_job_control": {},
         "reorg_sync_results": [],
-        "sync_graph_write": False,
         "dispatch_pending": dispatch_pending,
         "already_running": already_running,
         "conversation_only": conversation_only,
-        "dispatched_worker": state.get("dispatched_worker"),
         # routed = speak-only turn; dispatched = dispatch_turn_jobs has work (incl. pending).
         "turn_outcome": "dispatched" if dispatch_pending else "routed",
     }
+
+
+def _record_dispatched_job(
+    *,
+    thread_id: str,
+    turn_id: str,
+    worker_kind: str,
+    job: dict[str, Any] | None,
+    source: Literal["pending", "background"],
+    job_ids: list[str],
+    same_turn_jobs: list[dict[str, Any]],
+    dispatched_jobs: list[dict[str, Any]],
+) -> bool:
+    """Journal and bookkeep a created job; return False when no job id to record."""
+    if not job:
+        return False
+    jid = str(job.get("job_id") or "")
+    if not jid:
+        return False
+    job_ids.append(jid)
+    same_turn_jobs.append(job)
+    dispatched_jobs.append({"job": job, "source": source})
+    append_turn_effect(
+        thread_id,
+        turn_id=turn_id,
+        kind="pending_job" if source == "pending" else "job_dispatch",
+        forward={"job_id": jid, "worker": worker_kind},
+        inverse={},
+    )
+    return True
 
 
 def _run_inline_dispatch(
@@ -296,14 +327,12 @@ def dispatch_turn_jobs(state: TurnState) -> dict[str, Any]:
 
     ctx = ToolContext(project_id=project_id, thread_id=thread_id, store=store)
     job_ids: list[str] = []
-    dispatched_worker: str | None = None
     dispatched_jobs: list[dict[str, Any]] = []
     # Jobs created in this pass — merged with store for later rows' blocker resolution.
     same_turn_jobs: list[dict[str, Any]] = []
     job_control_results: list[dict[str, Any]] = list(state.get("job_control_results") or [])
     last_job_control: dict[str, Any] = dict(state.get("last_job_control") or {})
     reorg_sync_results: list[dict[str, Any]] = list(state.get("reorg_sync_results") or [])
-    sync_graph_write = bool(state.get("sync_graph_write"))
 
     for entry in work_queue:
         kind = entry.get("kind")
@@ -324,19 +353,7 @@ def dispatch_turn_jobs(state: TurnState) -> dict[str, Any]:
                     last_job_control = result
             else:
                 reorg_sync_results.append(result)
-                if result.get("graph_write"):
-                    sync_graph_write = True
-                    dispatched_worker = "reorg"
-                if turn_id and thread_id:
-                    append_turn_effect(
-                        thread_id,
-                        turn_id=turn_id,
-                        kind="reorg_sync",
-                        forward={"worker": "reorg", "intent": route.intent},
-                        inverse={},
-                    )
-            continue
-        if kind == "pending":
+        elif kind == "pending":
             # Deferred or blocked specialist: pending job until after_job_ids / affinity clear.
             blocked_by = list(entry.get("blocked_by") or [])
             plan_info = entry.get("plan") or {}
@@ -374,31 +391,33 @@ def dispatch_turn_jobs(state: TurnState) -> dict[str, Any]:
             )
             ctx_json_dispatch["custom_fields"] = fields
             created_by = "hold" if route.defer and not blocked_by else "chain"
-            try:
-                job = job_runtime.create_pending_job(
-                    thread_id=thread_id,
-                    project_id=project_id,
-                    worker_kind=worker_kind,
-                    text=effective_text,
-                    dispatch_context=ctx_json_dispatch,
-                    blocked_by_job_ids=blocked_by,
-                    affinity_key=affinity,
-                    chain_meta={"created_by": created_by, "parent_turn_id": turn_id},
-                )
-            except ValueError:
-                continue
-            jid = str(job.get("job_id") or "")
-            job_ids.append(jid)
-            same_turn_jobs.append(job)
-            dispatched_worker = dispatched_worker or worker_kind
-            dispatched_jobs.append({"job": job, "source": "pending"})
-            append_turn_effect(
-                thread_id,
-                turn_id=turn_id,
-                kind="pending_job",
-                forward={"job_id": jid, "worker": worker_kind},
-                inverse={},
+            job = job_runtime.create_pending_job(
+                thread_id=thread_id,
+                project_id=project_id,
+                worker_kind=worker_kind,
+                text=effective_text,
+                dispatch_context=ctx_json_dispatch,
+                blocked_by_job_ids=blocked_by,
+                affinity_key=affinity,
+                chain_meta={"created_by": created_by, "parent_turn_id": turn_id},
             )
+            if not _record_dispatched_job(
+                thread_id=thread_id,
+                turn_id=turn_id,
+                worker_kind=worker_kind,
+                job=job,
+                source="pending",
+                job_ids=job_ids,
+                same_turn_jobs=same_turn_jobs,
+                dispatched_jobs=dispatched_jobs,
+            ):
+                _log.info(
+                    "pending dispatch skipped worker=%s turn_id=%s blocked_by=%s",
+                    worker_kind,
+                    turn_id,
+                    blocked_by,
+                )
+                continue
         elif kind == "background":
             worker_kind = str(entry.get("worker_kind") or route.worker)
             plan_raw = entry.get("plan") or {}
@@ -426,30 +445,30 @@ def dispatch_turn_jobs(state: TurnState) -> dict[str, Any]:
                 project_id=project_id,
                 plan=plan,
             )
-            if job:
-                jid = str(job.get("job_id") or "")
-                job_ids.append(jid)
-                same_turn_jobs.append(job)
-                dispatched_worker = worker_kind
-                dispatched_jobs.append({"job": job, "source": "background"})
-                append_turn_effect(
-                    thread_id,
-                    turn_id=turn_id,
-                    kind="job_dispatch",
-                    forward={"job_id": jid, "worker": worker_kind},
-                    inverse={},
+            if not _record_dispatched_job(
+                thread_id=thread_id,
+                turn_id=turn_id,
+                worker_kind=worker_kind,
+                job=job,
+                source="background",
+                job_ids=job_ids,
+                same_turn_jobs=same_turn_jobs,
+                dispatched_jobs=dispatched_jobs,
+            ):
+                _log.info(
+                    "background dispatch skipped worker=%s turn_id=%s plan_action=%s plan_reason=%s",
+                    worker_kind,
+                    turn_id,
+                    plan.action,
+                    plan.reason,
                 )
+                continue
 
     return {
         **state,
         "job_ids": job_ids,
-        "dispatched_worker": dispatched_worker,
         "dispatched_jobs": dispatched_jobs,
         "job_control_results": job_control_results,
         "last_job_control": last_job_control,
         "reorg_sync_results": reorg_sync_results,
-        "sync_graph_write": sync_graph_write,
-        "turn_outcome": "dispatched"
-        if job_ids or job_control_results or reorg_sync_results
-        else state.get("turn_outcome", "routed"),
     }

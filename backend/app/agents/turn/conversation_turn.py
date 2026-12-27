@@ -20,7 +20,7 @@ from app.agents.turn.journal import (
 )
 from app.agents.turn.speak import astream_conversation_reply
 from app.agents.turn.state import TurnState
-from app.agents.turn.turn_routing_meta import turn_end_route_label
+from app.agents.turn.turn_routing_meta import final_work_queue_worker, turn_end_route_label
 from app.config import settings
 from app.db import get_store
 
@@ -126,8 +126,10 @@ async def astream_conversation_turn(
         return
 
     job_ids = [str(j) for j in (turn_state.get("job_ids") or [])]
-    dispatched_worker = turn_state.get("dispatched_worker")
     last_job_control = dict(turn_state.get("last_job_control") or {})
+    reorg_inline = list(turn_state.get("reorg_sync_results") or [])
+    inline_graph_write = any(r.get("graph_write") for r in reorg_inline)
+    inline_dispatched = bool(turn_state.get("job_control_results")) or bool(reorg_inline)
 
     # Persist transcript + custom_fields; clears pending journal baseline on success.
     commit_turn_journal(
@@ -170,9 +172,9 @@ async def astream_conversation_turn(
         "type": "turn_end",
         "reply": reply,
         "turn_id": turn_id,
-        "graph_write": bool(turn_state.get("sync_graph_write")),
-        "dispatched": bool(job_ids) or bool(turn_state.get("sync_graph_write")),
-        "worker_kind": dispatched_worker,
+        "graph_write": inline_graph_write,
+        "dispatched": bool(job_ids) or inline_dispatched,
+        "worker_kind": final_work_queue_worker(turn_state),
         "job_id": job_ids[0] if job_ids else None,
         "job_ids": job_ids,
         "source": "conversation",
