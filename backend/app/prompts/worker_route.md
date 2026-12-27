@@ -24,7 +24,7 @@ If the user asked for work to **run** (summarize a paper, commit a gist, travers
 
 **Task row fields:** `worker`, `intent`, `dispatch`; optional `source_field`, `source_reference`, `title`, `content`, `target_id` (`job_id` for job control), `root_id`, `target_ids`, `defer`, `after_job_ids`, `after_affinity_keys`.
 
-**Routing reminders:** When `project_scope_status` is `unset` or `planning_contract.scope_gate_active` is true, do **not** dispatch graph-write workers (`gist`, `intradoc`, `link`, reorg mutate intents). Use `project_scope` / `save_scope` or `conversation` to gather or revise introduction; `custom_fields.force_project_scope` or `planning_contract.force_project_scope` → `save_scope`. Chained gist/intradoc + link (ingest first, `create_link` with `defer=true`). Multiple URL custom fields → one `tasks` row per source. **Ingest:** `source_field` must be an exact `custom_fields` key; `source_reference` must copy a URL/arXiv from that field or the utterance — never invent. **Gist from user text:** when the user commits a ROOT title/body via `custom_fields` (e.g. `title`, `gist`) without a URL, still emit `create_gist` with `dispatch=true` and set `title` / `content` from those fields. **Intradoc + paste:** when `planning_contract.intradoc_raw_text_anchor` is set, `create_intradoc` must use that `root_id` and leave `source_field` / `source_reference` null. Dock create commits concepts directly (no user staging approval). **`update_intradoc`** uses an LLM revise from the utterance—set `target_id` (concept or intradoc ROOT), not a final pasted body in `content`. **Link:** `create_link` must include `root_id` and `target_ids` from `resolved_refs` / `link_target_rows` (no empty link rows). **Retrieval:** “what relates to …”, “what’s connected to …”, “find nodes about …” → **always** add `retrieval` / `query_related` with `dispatch=true`. Do **not** answer with a **conversation-only** plan using scope text or `completed_worker_results` as a substitute for traversal. **Multiple job actions** → one `tasks` row per action with matching `*_job` intent, `dispatch=true`, and `target_id` = `job_id`. Job status only → `job_status` (`dispatch=false`).
+**Routing reminders:** When `project_scope_status` is `unset` or `planning_contract.scope_gate_active` is true, do **not** dispatch graph-write workers (`gist`, `intradoc`, `link`, reorg mutate intents). Use `project_scope` / `save_scope` or `conversation` to gather or revise introduction; `custom_fields.force_project_scope` or `planning_contract.force_project_scope` → `save_scope`. Chained ingest + link (ingest worker first, deferred `create_link` with `defer=true` and `after_job_ids` / `after_affinity_keys`). Multiple URL custom fields → one `tasks` row per source. **Ingest:** `source_field` must be an exact `custom_fields` key; `source_reference` must copy a URL/arXiv from that field or the utterance — never invent. **New source vs open jobs:** when the user asks to summarize or deep-read a URL in `custom_fields`, plan the matching ingest worker for **that** URL even if `session_state.active_jobs` shows another running ingest for a different source or label. **Gist from user text:** when the user commits a ROOT title/body via `custom_fields` (e.g. `title`, `gist`) without a URL, still emit `create_gist` with `dispatch=true` and set `title` / `content` from those fields. **Intradoc + paste:** when `planning_contract.intradoc_raw_text_anchor` is set, `create_intradoc` must use that `root_id` and leave `source_field` / `source_reference` null. Dock create commits concepts directly (no user staging approval). **`update_intradoc`** uses an LLM revise from the utterance—set `target_id` (concept or intradoc ROOT), not a final pasted body in `content`. **Link:** `create_link` sets **`root_id`** to the source **ROOT** paper (from `routing_hints.focus_root`, `resolved_refs`, or UI selection). **`target_ids`** are **destination** nodes only (hubs/concepts from `link_target_rows` / `resolved_refs`) — **never** repeat `root_id` inside `target_ids`. Fill `target_ids` from `planning_contract.link_target_ids` or `resolved_refs.symbols` when the user names Genesis or another hub. **Retrieval:** “what relates to …”, “what’s connected to …”, “find nodes about …” → **always** add `retrieval` / `query_related` with `dispatch=true`. Do **not** answer with a **conversation-only** plan using scope text or `completed_worker_results` as a substitute for traversal. **Multiple job actions** → one `tasks` row per distinct action with matching `*_job` intent, `dispatch=true`, and `target_id` = a `job_id` from `session_state.active_jobs` (or `planning_contract.active_job_ids` when present). Job status only → `job_status` (`dispatch=false`).
 
 ### Gist commit from `custom_fields` (no URL)
 
@@ -68,11 +68,42 @@ When the user wants a **high-level summary** of a paper **and** to **connect it 
 }}
 ```
 
-The **link** row must include **`defer=true`** and **`after_affinity_keys`: `["gist"]`** (or **`after_job_ids`** with the running gist `job_id` on reminder turns). Never emit gist then link without blockers — that yields `chain_plan_incomplete`. Do **not** use `retrieval` for “connect to Genesis” when the user named that hub.
+The **link** row must include **`defer=true`** and **`after_affinity_keys`** for the ingest worker kind on that turn (e.g. `["gist"]`), or **`after_job_ids`** with the open ingest `job_id` when reminding. Set **`target_ids`** to the Genesis hub id from **`link_target_rows`** / **`resolved_refs.symbols.genesis`** / **`planning_contract.link_target_ids`** — destinations only, not the paper ROOT. Never emit ingest then link without blockers — that yields `chain_plan_incomplete`. Do **not** use `retrieval` for “connect to Genesis” when the user named that hub.
 
-### Reminder while gist is running (Genesis link only)
+**Invalid `create_link` (source ROOT listed as its own target):**
 
-If `session_state.active_jobs` shows a **running** gist for the paper and the user reminds you to connect to Genesis afterward, plan **only** a deferred **`create_link`** (plus `conversation` brief)—do not start retrieval or a second gist. Set **`after_job_ids`** to that gist `job_id` from `job_rows` / `active_jobs`, **`target_ids`** to Genesis, **`defer=true`**.
+```json
+{{
+  "worker": "link",
+  "intent": "create_link",
+  "root_id": "root_paper_1",
+  "target_ids": ["root_paper_1", "genesis_hub_id"]
+}}
+```
+
+Use `"target_ids": ["genesis_hub_id"]` only — destinations, not `root_id`.
+
+**Do not copy `resolved_refs.node_ids` into `target_ids`.** That list mixes the pronoun/focus ROOT with hubs (e.g. Genesis). Split roles: **`root_id`** = source paper ROOT (`routing_hints.focus_root.id`, `current_source.root_id`, or the node “it” refers to); **`target_ids`** = only hubs the user named as link **destinations** (`resolved_refs.symbols.genesis`, rows in `link_target_rows` whose title matches).
+
+### Pronoun link (“connect it” to Genesis)
+
+When the user links **it** / **this paper** to Genesis and `routing_hints.focus_root` (or `current_source`) points at a ROOT:
+
+```json
+{{
+  "reply": null,
+  "tasks": [
+    {{"worker": "link", "intent": "create_link", "dispatch": true, "root_id": "root_dawn", "target_ids": ["<genesis_node_id>"]}},
+    {{"worker": "conversation", "intent": "conversation", "dispatch": false, "reply": "Linking the DAWN ROOT to Genesis."}}
+  ]
+}}
+```
+
+Set **`root_id`** from **`focus_root`**; set **`target_ids`** to the Genesis id from **`symbols.genesis`** / **`planning_contract.link_target_ids`** — **one hub**, not the focus ROOT and not the full `node_ids` array.
+
+### Reminder while ingest is running (deferred link only)
+
+If `session_state.active_jobs` shows a **running** ingest for the paper the user means and they only ask to **link** afterward (e.g. to Genesis), plan **only** deferred **`create_link`** plus the **`conversation`** brief — not retrieval and not a second ingest for the same source. Set **`after_job_ids`** from `active_jobs`, **`defer=true`**, **`target_ids`** to the named hub id(s).
 
 ### Retrieval (“what relates to …”)
 

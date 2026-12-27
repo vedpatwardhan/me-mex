@@ -152,11 +152,13 @@ INTENT_DESCRIPTIONS: dict[str, dict[str, str]] = {
     },
     "link": {
         "create_link": (
-            "Connect a ROOT to hub/insight targets. Supervisor must emit ``target_ids`` from "
-            "``resolved_refs`` / ``link_target_rows`` (e.g. Genesis). After gist/intradoc in "
-            'the same turn, set ``defer=true`` and ``after_affinity_keys`` ``["gist"]`` or '
-            '``["intradoc"]`` (or ``after_job_ids`` when the predecessor job is already '
-            "running). Optional ``root_id`` when known. Does not change node bodies."
+            "Connect a source ROOT (``root_id`` from ``routing_hints.focus_root`` / "
+            "``current_source`` when the user says it/this paper) to destination hubs only "
+            "(``target_ids`` — never list ``root_id`` there; do not dump all "
+            "``resolved_refs.node_ids``). Destinations from ``link_target_rows`` / "
+            "``resolved_refs.symbols`` (e.g. Genesis). After ingest in the same turn, set "
+            "``defer=true`` and ``after_affinity_keys`` or ``after_job_ids``. Does not change "
+            "node bodies."
         ),
         "delete_link": ("Remove a graph edge (``target_id`` or edge id / ROOT+target pair)."),
         "update_link": ("Change an edge note or lightweight link metadata between existing nodes."),
@@ -290,8 +292,13 @@ def format_worker_route_intent_guide() -> str:
         ),
         (
             "- **Gist + Genesis link** — `create_gist` then `create_link` with "
-            '`defer=true`, `after_affinity_keys` `["gist"]`, `target_ids` = Genesis; '
-            "plus `conversation` brief (never gist→link without blockers)."
+            "`defer=true`, `after_affinity_keys` or `after_job_ids`, `root_id` = paper ROOT "
+            "(when known), `target_ids` = hub ids only (e.g. Genesis — not the paper ROOT); "
+            "plus `conversation` brief."
+        ),
+        (
+            "- **Pronoun link** — “connect it to Genesis”: `root_id` = `focus_root`; "
+            "`target_ids` = Genesis hub id only (not every `resolved_refs.node_ids` entry)."
         ),
         (
             "- **Chitchat during ingest** — running gist/intradoc + user only discusses "

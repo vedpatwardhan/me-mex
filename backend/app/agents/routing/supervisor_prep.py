@@ -108,7 +108,7 @@ def prepare_supervisor_fields(
     intro = (project.introduction or "").strip()
     turn["project_scope_status"] = "committed" if intro else "unset"
     fields = turn.get("custom_fields") or {}
-    link_rows = turn.get("link_target_rows") or []
+    link_rows = list(turn.get("link_target_rows") or [])
     session = turn.get("session_state") or {}
     active_jobs = list(session.get("active_jobs") or [])
     contract: dict[str, Any] = {
@@ -128,27 +128,4 @@ def prepare_supervisor_fields(
         contract["active_job_ids"] = [
             str(job["job_id"]) for job in active_jobs if job.get("job_id")
         ][:12]
-        contract["job_control_planning"] = (
-            "One tasks row per distinct job action; use job_control *_job intents with "
-            "target_id set to a job_id listed in session_state.active_jobs."
-        )
-    link_ids = contract.get("link_target_ids") or []
-    if link_ids:
-        contract["link_target_planning"] = (
-            "Every create_link row must set target_ids to one or more ids from "
-            "planning_contract.link_target_ids (from link_target_rows). Do not leave "
-            "target_ids empty when Genesis or other hubs are listed."
-        )
-    running_gist = [
-        j
-        for j in active_jobs
-        if str(j.get("worker") or "") == "gist" and j.get("status") == "running"
-    ]
-    if running_gist and link_ids:
-        contract["deferred_genesis_link"] = (
-            "When the user asks to connect the in-flight paper to Genesis (or another hub), "
-            "emit create_link with dispatch=true, defer=true, "
-            f"after_job_ids={[str(j['job_id']) for j in running_gist if j.get('job_id')][:1]}, "
-            f"target_ids={link_ids[:4]} — not retrieval and not a second gist."
-        )
     turn["planning_contract"] = contract

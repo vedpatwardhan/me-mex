@@ -30,7 +30,9 @@ def test_worker_route_prompt_covers_scope_and_tasks():
     prompt = load_prompt("worker_route", project_scope="x", intent_guide=guide)
     assert "project_scope_status" in prompt
     assert "`tasks`" in prompt
-    assert "Chained gist" in prompt
+    assert "Chained ingest" in prompt
+    assert "Pronoun link" in prompt
+    assert "Do not copy `resolved_refs.node_ids`" in prompt
     assert "resolved_refs" in prompt
     assert "x" in prompt
     assert "scope_gate_active" in prompt

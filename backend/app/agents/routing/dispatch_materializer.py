@@ -385,6 +385,18 @@ def _validate_task(
         from app.errors import NotFoundError
         from app.models import NodeKind
 
+        rid = str(route.root_id or "").strip()
+        if not rid:
+            rid = str(
+                _link_create_root_id(route, routing_context, store=store, project_id=project_id)
+                or ""
+            ).strip()
+        if rid and rid in [str(t) for t in route.target_ids]:
+            return ClarificationDetail(
+                code="link_resolution",
+                detail={"message": "create_link target_ids must not include the source ROOT."},
+            )
+
         if link_route_awaits_predecessor_root(route):
             for target_id in route.target_ids:
                 try:

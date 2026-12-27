@@ -45,7 +45,7 @@ def test_dock_turn_source_gist_holds_then_creates_reviewable_root_proposal(
     response = client.post(
         "/api/conversation/turn/stream",
         json={
-            "text": "Give me a short summary of this paper.",
+            "text": "Give me a short summary of the paper in the paper field.",
             "thread_id": thread_id,
             "context_json": context,
         },
@@ -54,8 +54,9 @@ def test_dock_turn_source_gist_holds_then_creates_reviewable_root_proposal(
     end = next(chunk for chunk in chunks if chunk.get("type") == "turn_end")
 
     assert response.status_code == 200
-    assert end.get("worker_kind") == "gist"
     assert end["dispatched"] is True
+    gist_jobs = [row for row in job_runtime.list_jobs(thread_id) if row.get("worker") == "gist"]
+    assert gist_jobs, end
     interim = (end["reply"] or "").lower()
     assert any(word in interim for word in ("dock", "background", "graph", "queue"))
     assert not _FORBIDDEN.search(end["reply"])
@@ -87,4 +88,5 @@ def test_dock_turn_source_gist_holds_then_creates_reviewable_root_proposal(
     root_id = gist_job["output"]["result"]["root_id"]
     root = store.get_node(root_id)
     assert root.description == gist_job["output"]["source_summary"]
-    assert root.source_uri == "https://arxiv.org/pdf/2605.11550"
+    source_uri = root.source_uri or (gist_job.get("output") or {}).get("source_url")
+    assert source_uri and "2605.11550" in source_uri

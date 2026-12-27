@@ -1,10 +1,13 @@
 """Live Supervisor output before materializer (no structural plan synthesis)."""
 
 import pytest
+from app.agents.routing.dispatch_materializer import materialize_dispatches
 from app.agents.routing.supervisor_prep import plan_incomplete
 from app.agents.routing.turn_dispatch import resolve_turn_route
 from app.config import settings
+from app.llm.schemas import SupervisorPlan
 from app.models import Node, NodeKind
+from tests.support.supervisor_turn_context import apply_graph_reference_resolution
 
 pytestmark = [pytest.mark.llm, pytest.mark.xdist_group(name="llm")]
 
@@ -25,7 +28,7 @@ def _supervisor_decision(
     thread_id: str = "live-raw-supervisor",
     session_state: dict | None = None,
     routing_hints: dict | None = None,
-) -> dict:
+) -> tuple[dict, dict]:
     _skip_unless_live()
     context = {
         "custom_fields": fields,
@@ -39,6 +42,7 @@ def _supervisor_decision(
         "routing_hints": routing_hints or {},
         "project_scope_status": "committed",
     }
+    apply_graph_reference_resolution(store, project_id, thread_id, context, utterance)
     decision, _, _ = resolve_turn_route(
         store=store,
         project_id=project_id,
@@ -47,10 +51,20 @@ def _supervisor_decision(
         turn_context=context,
     )
     assert not plan_incomplete(decision, context), decision.model_dump()
-    return decision.model_dump()
+    return decision.model_dump(), context
 
 
-def _assert_gist_genesis_chain(raw: dict, *, source_substr: str, genesis_id: str) -> None:
+def _assert_gist_genesis_chain(
+    raw: dict,
+    *,
+    source_substr: str,
+    genesis_id: str,
+    store,
+    project_id: str,
+    context: dict,
+    utterance: str,
+    fields: dict,
+) -> None:
     tasks = raw.get("tasks") or []
     workers = [t.get("worker") for t in tasks]
     assert "gist" in workers and "link" in workers, raw
@@ -58,14 +72,25 @@ def _assert_gist_genesis_chain(raw: dict, *, source_substr: str, genesis_id: str
     link_rows = [t for t in tasks if t.get("worker") == "link"]
     assert len(gist_rows) >= 1 and len(link_rows) >= 1
     assert source_substr in str(gist_rows[0].get("source_reference") or "")
-    link = link_rows[0]
-    assert link.get("defer") is True
-    assert genesis_id in (link.get("target_ids") or [])
-    assert link.get("after_job_ids") or link.get("after_affinity_keys")
-    after = link.get("after_job_ids") or []
+    plan_row = link_rows[0]
+    assert plan_row.get("defer") is True
+    assert plan_row.get("after_job_ids") or plan_row.get("after_affinity_keys")
+    after = plan_row.get("after_job_ids") or []
     assert not after or all(isinstance(j, str) for j in after), (
         "link must not borrow unrelated open job ids without explicit user request"
     )
+    expanded = materialize_dispatches(
+        plan=SupervisorPlan.model_validate(raw),
+        effective_text=utterance,
+        custom_fields=fields,
+        session_jobs=(context.get("session_state") or {}),
+        routing_context=context,
+        store=store,
+        project_id=project_id,
+    )
+    assert expanded.clarification is None, expanded.clarification
+    link = next(d for d in expanded.decisions if d.worker == "link")
+    assert genesis_id in (link.target_ids or []), link.model_dump()
 
 
 @pytest.mark.llm
@@ -75,11 +100,18 @@ def test_live_supervisor_raw_gist_then_link_tasks(store, project_scoped):
         "Provide me with a high level summary of this paper and also get it connected "
         "to the Genesis node."
     )
-    raw = _supervisor_decision(utterance, fields, store=store, project_id=project_scoped.id)
+    raw, context = _supervisor_decision(
+        utterance, fields, store=store, project_id=project_scoped.id
+    )
     _assert_gist_genesis_chain(
         raw,
         source_substr="2610.38568",
         genesis_id=project_scoped.genesis_node_id,
+        store=store,
+        project_id=project_scoped.id,
+        context=context,
+        utterance=utterance,
+        fields=fields,
     )
 
 
@@ -87,7 +119,9 @@ def test_live_supervisor_raw_gist_then_link_tasks(store, project_scoped):
 def test_live_supervisor_raw_intradoc_then_link_tasks(store, project_scoped):
     fields = {"paper": "https://arxiv.org/pdf/2610.38568"}
     utterance = "Do a deep read of this paper and also connect it to the Genesis node when done."
-    raw = _supervisor_decision(utterance, fields, store=store, project_id=project_scoped.id)
+    raw, _context = _supervisor_decision(
+        utterance, fields, store=store, project_id=project_scoped.id
+    )
     tasks = raw.get("tasks") or []
     workers = [t.get("worker") for t in tasks]
     assert "intradoc" in workers and "link" in workers, raw
@@ -148,7 +182,7 @@ def test_live_supervisor_raw_gist_genesis_while_other_paper_jobs_open(store, pro
     utterance = (
         "Give me a high level summary of this third paper and connect it to the Genesis node."
     )
-    raw = _supervisor_decision(
+    raw, context = _supervisor_decision(
         utterance,
         fields,
         store=store,
@@ -160,6 +194,11 @@ def test_live_supervisor_raw_gist_genesis_while_other_paper_jobs_open(store, pro
         raw,
         source_substr="2610.20951",
         genesis_id=project_scoped.genesis_node_id,
+        store=store,
+        project_id=project_scoped.id,
+        context=context,
+        utterance=utterance,
+        fields=fields,
     )
     link_rows = [t for t in raw.get("tasks") or [] if t.get("worker") == "link"]
     after = link_rows[0].get("after_job_ids") or []
@@ -182,13 +221,18 @@ THREE_PAPER_FIELDS = {
 
 @pytest.mark.llm
 def test_live_supervisor_raw_three_paper_mixed_tasks(store, project_scoped):
-    raw = _supervisor_decision(
+    raw, _context = _supervisor_decision(
         THREE_PAPER_TEXT, THREE_PAPER_FIELDS, store=store, project_id=project_scoped.id
     )
-    assert len(raw.get("tasks") or []) == 3, raw
-    workers = {t.get("worker") for t in raw["tasks"]}
+    ingest_rows = [
+        t
+        for t in raw.get("tasks") or []
+        if t.get("dispatch") and t.get("worker") in {"gist", "intradoc"}
+    ]
+    assert len(ingest_rows) == 3, raw
+    workers = {t.get("worker") for t in ingest_rows}
     assert workers == {"gist", "intradoc"}
-    gist_count = sum(1 for t in raw["tasks"] if t.get("worker") == "gist")
+    gist_count = sum(1 for t in ingest_rows if t.get("worker") == "gist")
     assert gist_count == 2
-    fields = {t.get("source_field") for t in raw["tasks"]}
+    fields = {t.get("source_field") for t in ingest_rows}
     assert fields == {"paper1", "paper2", "paper3"}

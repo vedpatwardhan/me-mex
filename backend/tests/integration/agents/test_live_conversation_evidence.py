@@ -2,6 +2,7 @@ import pytest
 
 pytestmark = [pytest.mark.llm, pytest.mark.xdist_group(name="llm")]
 
+from app.agents.routing.dispatch_materializer import materialize_dispatches
 from app.agents.turn.conversation_utterance import (
     astream_dock_conversation_reply,
     conversation_prompt_inputs,
@@ -9,6 +10,7 @@ from app.agents.turn.conversation_utterance import (
 from app.agents.workers import route_intent
 from app.config import settings
 from app.models import Node, NodeKind, Project
+from tests.support.supervisor_turn_context import apply_graph_reference_resolution
 
 
 @pytest.mark.llm
@@ -196,12 +198,10 @@ def test_live_supervisor_resolves_recent_node_pronoun_for_link(store, project_sc
     )
     project = store.get_project(project_scoped.id)
 
+    thread_id = "live-pronoun-link"
     turn_context = {
         "custom_fields": {},
-        "resolved_refs": {
-            "node_ids": ["root_dawn"],
-            "symbols": {"genesis": project.genesis_node_id},
-        },
+        "resolved_refs": {"node_ids": [], "symbols": {}},
         "selected_node_ids": ["root_dawn"],
         "routing_hints": {
             "summary": "gist_root ROOT 'The DAWN paper' (id=root_dawn)",
@@ -236,14 +236,32 @@ def test_live_supervisor_resolves_recent_node_pronoun_for_link(store, project_sc
             ],
         },
     }
+    utterance = "Connect it with the Genesis node."
+    apply_graph_reference_resolution(store, project.id, thread_id, turn_context, utterance)
     plan = route_intent(
-        "Connect it with the Genesis node.",
+        utterance,
         turn_context,
         project,
         store=store,
     )
+    conv = [
+        t
+        for t in plan.tasks
+        if t.worker == "conversation" and t.intent == "conversation" and not t.dispatch
+    ]
+    assert len(conv) == 1 and (conv[0].reply or conv[0].content), plan.model_dump()
     link_tasks = [t for t in plan.tasks if t.worker == "link" and t.intent == "create_link"]
     assert link_tasks
-    task = link_tasks[0]
-    assert task.root_id == dawn_id
-    assert task.target_ids == [project.genesis_node_id]
+    expanded = materialize_dispatches(
+        plan=plan,
+        effective_text=utterance,
+        custom_fields=turn_context.get("custom_fields") or {},
+        session_jobs=turn_context.get("session_state") or {},
+        routing_context=turn_context,
+        store=store,
+        project_id=project.id,
+    )
+    assert expanded.clarification is None, expanded.clarification
+    link = next(d for d in expanded.decisions if d.worker == "link")
+    assert link.root_id == dawn_id
+    assert link.target_ids == [project.genesis_node_id]
