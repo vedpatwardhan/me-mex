@@ -149,7 +149,7 @@ Every workflow row **must** have at least one **e2e** test (REST Phase 1; + voic
 | W3a/b/c | `test_workflow_w3_deep_read_*.py` | Required | Required |
 | W4 | `test_workflow_w4_link.py` | Required | Required |
 | W5 | `test_workflow_w5_reorg.py` | Required | Required |
-| W6/W6b | `test_workflow_w6_note_todo.py` | Required | Optional voice |
+| W6 | `test_workflow_w6_note_todo.py` | Required | Optional voice |
 | W7 | `test_workflow_w7_rich_commit.py` | Required | Required |
 | W8 | `test_workflow_w8_muted_browsing.py` | N/A | Required |
 | W9 | `test_workflow_w9_summary_only.py` | Required | Required |

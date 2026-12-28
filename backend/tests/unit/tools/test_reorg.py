@@ -6,8 +6,7 @@ from app.tools import gist, reorg
 
 def test_preview_and_apply(store, project):
     ctx = ToolContext(project_id=project.id, thread_id="r1", store=store)
-    hub = reorg.create_mutable_node(ctx, node_kind="TODO", title="Hub", body="")
-    reorg.promote_todo_to_concept_m(ctx, todo_id=hub["node_id"])
+    hub = reorg.create_mutable_node(ctx, node_kind="CONCEPT_M", title="Hub", body="")
     child = reorg.create_mutable_node(ctx, node_kind="NOTE", title="Child", body="")
     prop = reorg.write_reorg_proposal(
         ctx,

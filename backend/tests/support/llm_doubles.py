@@ -162,13 +162,6 @@ def _keyword_worker_route(text: str, context: dict, project: Project) -> WorkerR
             or (text.split(":", 1)[-1].strip() if ":" in text else "ToDo"),
             content=fields.get("body"),
         )
-    if "promote todo" in t or fields.get("promote_todo_id"):
-        return WorkerRoute(
-            worker="reorg",
-            intent="update_mutable",
-            dispatch=True,
-            target_id=fields.get("promote_todo_id"),
-        )
     if "where does" in t or "connect" in t or "place" in t:
         return WorkerRoute(worker="link", intent="create_link", dispatch=True)
     if "reorg" in t or "split" in t:
