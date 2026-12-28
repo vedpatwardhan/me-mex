@@ -8,11 +8,7 @@ from app.llm.schemas import RouteTask, SupervisorPlan
 def test_invoke_turn_graph_single_supervisor_pass(mock_route, store, project_scoped):
     project_id = project_scoped.id
     thread_id = "dock-routing-thread"
-    mock_route.return_value = (
-        SupervisorPlan(reply="hi", tasks=[]),
-        "hello",
-        False,
-    )
+    mock_route.return_value = (SupervisorPlan(reply="hi", tasks=[]), False)
     final = invoke_turn_graph(
         text="hello",
         context_json={"active_project_id": project_id},
@@ -42,7 +38,6 @@ def test_invoke_turn_graph_resolve_before_supervisor(mock_route, store, project_
                 ),
             ],
         ),
-        "link genesis",
         False,
     )
     final = invoke_turn_graph(

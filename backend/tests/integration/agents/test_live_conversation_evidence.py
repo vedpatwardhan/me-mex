@@ -261,7 +261,7 @@ def test_live_supervisor_resolves_recent_node_pronoun_for_link(store, project_sc
     assert link_tasks
     expanded = materialize_dispatches(
         plan=plan,
-        effective_text=utterance,
+        utterance=utterance,
         custom_fields=turn_context.get("custom_fields") or {},
         session_jobs=turn_context.get("session_state") or {},
         routing_context=turn_context,

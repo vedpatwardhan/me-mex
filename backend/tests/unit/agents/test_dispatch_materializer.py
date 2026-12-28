@@ -39,7 +39,7 @@ def test_single_reference_unchanged():
     text = "gist https://arxiv.org/pdf/2601.00001"
     r = materialize_dispatches(
         _plan(RouteTask.model_validate(_gist_route().model_dump())),
-        effective_text=text,
+        utterance=text,
         custom_fields={},
         session_jobs={},
     )
@@ -78,7 +78,7 @@ def test_fan_out_same_worker_homogeneous():
     )
     r = materialize_dispatches(
         decision,
-        effective_text="gist all attached papers",
+        utterance="gist all attached papers",
         custom_fields=fields,
         session_jobs={},
     )
@@ -107,7 +107,7 @@ def test_tasks_link_then_reorg_chains():
     )
     r = materialize_dispatches(
         decision,
-        effective_text="link then reorg",
+        utterance="link then reorg",
         custom_fields={},
         session_jobs={},
     )
@@ -142,7 +142,7 @@ def test_create_link_fills_target_ids_from_planning_contract():
     )
     r = materialize_dispatches(
         decision,
-        effective_text="summarize and connect to Genesis",
+        utterance="summarize and connect to Genesis",
         custom_fields={"paper": "https://arxiv.org/pdf/2601.00001"},
         session_jobs={},
         routing_context={
@@ -174,7 +174,7 @@ def test_tasks_sequential_chain_requires_explicit_blockers():
     )
     r = materialize_dispatches(
         decision,
-        effective_text="gist https://arxiv.org/pdf/2601.00001 then link",
+        utterance="gist https://arxiv.org/pdf/2601.00001 then link",
         custom_fields={"paper": "https://arxiv.org/pdf/2601.00001"},
         session_jobs={},
     )
@@ -202,7 +202,7 @@ def test_tasks_chain_plan_incomplete_without_blockers():
     )
     r = materialize_dispatches(
         decision,
-        effective_text="gist and link",
+        utterance="gist and link",
         custom_fields={"paper": "https://arxiv.org/pdf/2601.00001"},
         session_jobs={},
     )
@@ -219,7 +219,7 @@ def test_supervisor_invoke_failed_source_error_clarifies():
     )
     r = materialize_dispatches(
         decision,
-        effective_text="hello",
+        utterance="hello",
         custom_fields={},
         session_jobs={},
     )
@@ -240,7 +240,7 @@ def test_create_gist_title_body_without_url_materializes():
     )
     r = materialize_dispatches(
         decision,
-        effective_text="Commit a ROOT titled ERA",
+        utterance="Commit a ROOT titled ERA",
         custom_fields={"title": "ERA", "gist": "Embodied rollout"},
         session_jobs={},
     )
@@ -265,7 +265,7 @@ def test_missing_conversation_task_clarifies():
     decision.tasks = [t for t in decision.tasks if t.worker != "conversation"]
     r = materialize_dispatches(
         decision,
-        effective_text="gist",
+        utterance="gist",
         custom_fields={"paper": "https://arxiv.org/pdf/2601.00001"},
         session_jobs={},
     )
@@ -317,7 +317,7 @@ def test_tasks_mixed_workers():
     )
     r = materialize_dispatches(
         decision,
-        effective_text="mixed summaries",
+        utterance="mixed summaries",
         custom_fields=fields,
         session_jobs={},
     )
@@ -335,7 +335,7 @@ def test_conversation_clarify_with_multiple_urls_materializer_gate():
     decision = SupervisorPlan(reply="Which paper first?", tasks=[])
     r = materialize_dispatches(
         decision,
-        effective_text="summarize both",
+        utterance="summarize both",
         custom_fields=fields,
         session_jobs={},
     )
@@ -363,7 +363,7 @@ def test_multi_action_gate_single_pinned_field_clarifies():
     )
     r = materialize_dispatches(
         pinned,
-        effective_text="gist both",
+        utterance="gist both",
         custom_fields=fields,
         session_jobs={},
     )
@@ -383,7 +383,7 @@ def test_job_control_requires_known_job_id():
     )
     r = materialize_dispatches(
         decision,
-        effective_text="pause that job",
+        utterance="pause that job",
         custom_fields={},
         session_jobs={"active_jobs": [{"job_id": "job_abc", "worker": "gist"}]},
     )
@@ -415,7 +415,7 @@ def test_job_control_tasks_materialize():
     }
     r = materialize_dispatches(
         decision,
-        effective_text="resume one delete another",
+        utterance="resume one delete another",
         custom_fields={},
         session_jobs=session,
     )
@@ -436,7 +436,7 @@ def test_create_gist_url_sets_ingest_mode():
     )
     r = materialize_dispatches(
         decision,
-        effective_text="summarize paper",
+        utterance="summarize paper",
         custom_fields={"paper": "https://arxiv.org/pdf/2601.00001"},
         session_jobs={},
     )
@@ -456,7 +456,7 @@ def test_create_link_without_root_clarifies():
     )
     r = materialize_dispatches(
         decision,
-        effective_text="connect",
+        utterance="connect",
         custom_fields={},
         session_jobs={},
     )
@@ -488,7 +488,7 @@ def test_delete_link_resolves_edge_from_root_and_target(store, project):
     )
     r = materialize_dispatches(
         decision,
-        effective_text="remove link",
+        utterance="remove link",
         custom_fields={},
         session_jobs={},
         routing_context={"selected_node_ids": [root["root_id"]]},
@@ -513,7 +513,7 @@ def test_intradoc_raw_text_ignores_bad_source_field():
     )
     r = materialize_dispatches(
         decision,
-        effective_text="deep read pasted excerpt",
+        utterance="deep read pasted excerpt",
         custom_fields={
             "raw_text": "Methods and results about sim-to-real transfer.",
         },
@@ -539,7 +539,7 @@ def test_create_intradoc_url_sets_ingest_mode():
     )
     r = materialize_dispatches(
         decision,
-        effective_text="deep read",
+        utterance="deep read",
         custom_fields={"paper": "https://arxiv.org/pdf/2601.00001"},
         session_jobs={},
     )
@@ -559,7 +559,7 @@ def test_create_intradoc_anchor_root_sets_mode():
     )
     r = materialize_dispatches(
         decision,
-        effective_text="attach excerpt",
+        utterance="attach excerpt",
         custom_fields={"raw_text": "Pasted excerpt about the method."},
         session_jobs={},
     )
@@ -579,7 +579,7 @@ def test_update_intradoc_without_target_clarifies():
     )
     r = materialize_dispatches(
         decision,
-        effective_text="revise concept",
+        utterance="revise concept",
         custom_fields={},
         session_jobs={},
     )
@@ -599,7 +599,7 @@ def test_update_gist_without_root_clarifies():
     )
     r = materialize_dispatches(
         decision,
-        effective_text="revise gist",
+        utterance="revise gist",
         custom_fields={},
         session_jobs={},
     )
@@ -618,7 +618,7 @@ def test_propose_reorg_without_hub_clarifies():
     )
     r = materialize_dispatches(
         decision,
-        effective_text="split crowded hubs",
+        utterance="split crowded hubs",
         custom_fields={},
         session_jobs={},
     )
@@ -638,7 +638,7 @@ def test_update_mutable_without_target_clarifies():
     )
     r = materialize_dispatches(
         decision,
-        effective_text="edit note",
+        utterance="edit note",
         custom_fields={},
         session_jobs={},
     )
@@ -657,7 +657,7 @@ def test_save_scope_force_rewrite_on_custom_fields():
     )
     r = materialize_dispatches(
         decision,
-        effective_text="redo scope entirely",
+        utterance="redo scope entirely",
         custom_fields={"force_project_scope": "1"},
         session_jobs={},
         routing_context={"planning_contract": {"force_project_scope": True}},

@@ -29,11 +29,11 @@ def _route(utterance: str, fields: dict, *, store, project_id: str) -> dict:
         "project_scope_status": "committed",
     }
     apply_graph_reference_resolution(store, project_id, thread_id, turn_context, utterance)
-    decision, _, _ = resolve_turn_route(
+    decision, _ = resolve_turn_route(
         store=store,
         project_id=project_id,
         thread_id=thread_id,
-        effective=utterance,
+        utterance=utterance,
         turn_context=turn_context,
     )
     return decision.model_dump()

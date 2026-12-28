@@ -22,11 +22,11 @@ def test_reorg_mutable_route_via_supervisor(monkeypatch, store, project_scoped):
         "app.agents.workers.route.invoke_supervisor_route",
         _fake_invoke,
     )
-    decision, _effective, _scope_blocked = resolve_turn_route(
+    decision, _scope_blocked = resolve_turn_route(
         store=store,
         project_id=project.id,
         thread_id="promote-route",
-        effective="promote the todo to a concept",
+        utterance="promote the todo to a concept",
         turn_context={"custom_fields": {"promote_todo_id": "todo_test_id"}},
     )
     task = decision.tasks[0]

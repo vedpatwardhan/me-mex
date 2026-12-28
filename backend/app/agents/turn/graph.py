@@ -65,11 +65,11 @@ def supervisor_route_node(state: TurnState) -> dict[str, Any]:
     store = get_store()
     turn_context = state["turn_context"]
     pass_index = int(state.get("supervisor_pass") or 0) + 1
-    decision, effective, scope_blocked = resolve_turn_route(
+    decision, scope_blocked = resolve_turn_route(
         store=store,
         project_id=state["project_id"],
         thread_id=state["thread_id"],
-        effective=state["text"],
+        utterance=state["text"],
         turn_context=turn_context,
     )
     turn_id = state.get("turn_id") or ""
@@ -96,7 +96,6 @@ def supervisor_route_node(state: TurnState) -> dict[str, Any]:
         **state,
         "supervisor_pass": pass_index,
         "supervisor_decision": decision.model_dump(),
-        "effective_text": effective,
         "scope_blocked": scope_blocked,
         "turn_context": turn_context,
     }
@@ -218,7 +217,6 @@ def invoke_turn_graph(
         turn_context["planning_contract"]["worker_completion"] = dict(wc)
     initial: TurnState = {
         "text": text,
-        "effective_text": text,
         "turn_context": turn_context,
         "project_id": project_id,
         "thread_id": thread_id,

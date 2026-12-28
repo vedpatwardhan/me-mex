@@ -46,11 +46,11 @@ def _supervisor_decision(
         "project_scope_status": "committed",
     }
     apply_graph_reference_resolution(store, project_id, thread_id, context, utterance)
-    decision, _, _ = resolve_turn_route(
+    decision, _ = resolve_turn_route(
         store=store,
         project_id=project_id,
         thread_id=thread_id,
-        effective=utterance,
+        utterance=utterance,
         turn_context=context,
     )
     assert not plan_incomplete(decision, context), decision.model_dump()
@@ -84,7 +84,7 @@ def _assert_gist_genesis_chain(
     )
     expanded = materialize_dispatches(
         plan=SupervisorPlan.model_validate(raw),
-        effective_text=utterance,
+        utterance=utterance,
         custom_fields=fields,
         session_jobs=(context.get("session_state") or {}),
         routing_context=context,

@@ -25,7 +25,6 @@ class TurnState(TypedDict, total=False):
     """State for one dock turn on the LangGraph path."""
 
     text: str
-    effective_text: str
     turn_context: dict[str, Any]
     project_id: str
     thread_id: str

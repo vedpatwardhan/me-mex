@@ -38,7 +38,7 @@ async def test_dock_turn_supervisor_call_does_not_block_event_loop(monkeypatch):
     def slow_route(**_kwargs):
         started.set()
         assert release.wait(timeout=2)
-        return (SupervisorPlan(reply="ok", tasks=[]), "hi", False)
+        return (SupervisorPlan(reply="ok", tasks=[]), False)
 
     monkeypatch.setattr(turn_dispatch, "resolve_turn_route", slow_route)
     task = asyncio.create_task(resolve_turn_route_async())

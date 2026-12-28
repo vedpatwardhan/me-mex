@@ -79,7 +79,6 @@ def resolve_blocked_by_job_ids(
     route: WorkerRoute,
     jobs: list[dict[str, Any]],
     *,
-    effective_text: str = "",
     fallback_job_id: str | None = None,
     parent_turn_id: str | None = None,
 ) -> list[str]:
@@ -88,7 +87,6 @@ def resolve_blocked_by_job_ids(
     Args:
         route: Supervisor worker route possibly declaring chain metadata.
         jobs: Thread job snapshots visible to dispatch.
-        effective_text: Unused; reserved for future affinity matching on utterances.
         fallback_job_id: Job id appended when same-turn dispatch needs an implicit blocker.
         parent_turn_id: When set, affinity resolution is scoped to jobs from that turn.
 
@@ -119,7 +117,6 @@ def resolve_chain_blockers(
     same_turn_jobs: list[dict[str, Any]] | None = None,
     parent_turn_id: str | None = None,
     fallback_job_id: str | None = None,
-    effective_text: str = "",
 ) -> list[str]:
     """
     Worker-agnostic chain blocker resolution.

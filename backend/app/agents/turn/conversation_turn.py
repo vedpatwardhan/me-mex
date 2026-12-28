@@ -70,7 +70,6 @@ async def astream_conversation_turn(
     )
 
     turn_context = turn_state.get("turn_context") or {}
-    effective_text = str(turn_state.get("effective_text") or text)
     merged_fields = turn_context.get("custom_fields") or {}
     scope = project.introduction or ""
     briefing = dict(
@@ -134,7 +133,7 @@ async def astream_conversation_turn(
     commit_turn_journal(
         thread_id,
         turn_id,
-        user_text=effective_text,
+        user_text=text,
         assistant_text=reply,
         persisted_custom_fields=persisted_custom_fields_for_checkpoint(merged_fields),
     )

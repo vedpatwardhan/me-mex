@@ -18,21 +18,21 @@ def resolve_turn_route(
     store,
     project_id: str,
     thread_id: str,
-    effective: str,
+    utterance: str,
     turn_context: dict[str, Any],
-) -> tuple[SupervisorPlan, str, bool]:
+) -> tuple[SupervisorPlan, bool]:
     """Run Supervisor routing for one dock turn (sync; may invoke LLM/HTTP).
 
     Returns:
-        ``(SupervisorPlan, effective, scope_blocked)`` — ``scope_blocked`` is always False
+        ``(SupervisorPlan, scope_blocked)`` — ``scope_blocked`` is always False
         (reserved for TurnState; dispatch is not suppressed when introduction is empty).
     """
     from app.agents.workers import route_intent
 
     _ = thread_id
     project = store.get_project(project_id)
-    plan = route_intent(effective, turn_context, project, store=store)
-    return plan, effective, False
+    plan = route_intent(utterance, turn_context, project, store=store)
+    return plan, False
 
 
 async def resolve_turn_route_async(**kwargs):

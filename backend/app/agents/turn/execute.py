@@ -64,7 +64,7 @@ def materialize_turn_dispatches(state: TurnState) -> dict[str, Any]:
     turn_id = state.get("turn_id") or ""
     turn_context = state["turn_context"]
     decision = SupervisorPlan.model_validate(state.get("supervisor_decision") or {})
-    effective_text = state.get("effective_text") or state["text"]
+    utterance = state["text"]
     project = store.get_project(project_id)
 
     # --- Phase 1: fail-closed validation → one WorkerRoute per tasks[] row ---
@@ -74,7 +74,7 @@ def materialize_turn_dispatches(state: TurnState) -> dict[str, Any]:
     session_jobs = turn_context.get("session_state") or {}
     expanded = materialize_dispatches(
         plan=decision,
-        effective_text=effective_text,
+        utterance=utterance,
         custom_fields=fields,
         session_jobs=session_jobs,
         routing_context=turn_context,
@@ -127,7 +127,7 @@ def materialize_turn_dispatches(state: TurnState) -> dict[str, Any]:
                 if row_map.get(str(node_id), {}).get("node_kind") == "ROOT"
             ]
             source = resolve_source_reference(
-                effective_text,
+                utterance,
                 fields,
                 selected_reference=route.source_reference,
                 selected_field=route.source_field,
@@ -176,7 +176,6 @@ def materialize_turn_dispatches(state: TurnState) -> dict[str, Any]:
             jobs_merged,
             same_turn_jobs=same_turn_jobs,
             parent_turn_id=turn_id,
-            effective_text=effective_text,
             fallback_job_id=fallback_blocker,
         )
         route_dump = route.model_dump()
@@ -280,7 +279,7 @@ def _record_dispatched_job(
 def _run_inline_dispatch(
     *,
     ctx: ToolContext,
-    effective_text: str,
+    utterance: str,
     turn_context: dict[str, Any],
     turn_id: str,
     route: WorkerRoute,
@@ -291,7 +290,7 @@ def _run_inline_dispatch(
 
         return job_control_worker(
             ctx,
-            effective_text,
+            utterance,
             dispatch_snapshot(turn_context, supervisor_decision=route_dump),
         )
     from app.agents.workers.reorg import reorg_worker
@@ -302,7 +301,7 @@ def _run_inline_dispatch(
             turn_context,
             supervisor_decision=route_dump,
             turn_id=turn_id,
-            user_text=effective_text,
+            user_text=utterance,
         ),
     )
 
@@ -320,7 +319,7 @@ def dispatch_turn_jobs(state: TurnState) -> dict[str, Any]:
     thread_id = state["thread_id"]
     turn_id = state.get("turn_id") or ""
     turn_context = state["turn_context"]
-    effective_text = state.get("effective_text") or state["text"]
+    utterance = state["text"]
     fields = turn_context.get("custom_fields") or {}
     project = store.get_project(project_id)
     work_queue = list(state.get("work_queue") or [])
@@ -344,7 +343,7 @@ def dispatch_turn_jobs(state: TurnState) -> dict[str, Any]:
         if kind == "inline":
             result = _run_inline_dispatch(
                 ctx=ctx,
-                effective_text=effective_text,
+                utterance=utterance,
                 turn_context=turn_context,
                 turn_id=turn_id,
                 route=route,
@@ -367,7 +366,6 @@ def dispatch_turn_jobs(state: TurnState) -> dict[str, Any]:
                     merged_jobs,
                     same_turn_jobs=same_turn_jobs,
                     parent_turn_id=turn_id,
-                    effective_text=effective_text,
                     fallback_job_id=(
                         str(plan_info.get("job_id"))
                         if plan_info.get("reason") == "already_running" and plan_info.get("job_id")
@@ -391,7 +389,7 @@ def dispatch_turn_jobs(state: TurnState) -> dict[str, Any]:
                 supervisor_decision=route_dump,
                 turn_id=turn_id,
                 foreground_dispatch=True,
-                user_text=effective_text,
+                user_text=utterance,
             )
             ctx_json_dispatch["custom_fields"] = fields
             created_by = "hold" if route.defer and not blocked_by else "chain"
@@ -399,7 +397,7 @@ def dispatch_turn_jobs(state: TurnState) -> dict[str, Any]:
                 thread_id=thread_id,
                 project_id=project_id,
                 worker_kind=worker_kind,
-                text=effective_text,
+                text=utterance,
                 dispatch_context=ctx_json_dispatch,
                 blocked_by_job_ids=blocked_by,
                 affinity_key=affinity,
@@ -438,13 +436,13 @@ def dispatch_turn_jobs(state: TurnState) -> dict[str, Any]:
                 supervisor_decision=route_dump,
                 turn_id=turn_id,
                 foreground_dispatch=True,
-                user_text=effective_text,
+                user_text=utterance,
             )
             job = job_runtime.dispatch_background_worker(
                 thread_id=thread_id,
                 worker_kind=worker_kind,
                 ctx=ctx,
-                text=effective_text,
+                text=utterance,
                 context=ctx_json_dispatch,
                 worker_fn=fn,
                 project_id=project_id,

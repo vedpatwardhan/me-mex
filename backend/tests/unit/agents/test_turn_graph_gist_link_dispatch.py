@@ -51,7 +51,7 @@ def test_invoke_dock_gist_link_creates_pending_link_sse_path(
             ),
         ],
     )
-    mock_route.return_value = (decision, f"summary\npaper={paper}", False)
+    mock_route.return_value = (decision, False)
     mock_resolve_refs.return_value = {"symbols": {}, "nodes": []}
 
     gist_job = {

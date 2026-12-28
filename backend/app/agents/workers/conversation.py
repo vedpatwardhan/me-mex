@@ -18,7 +18,7 @@ def conversation_worker(
     Args:
         ctx: Project/thread store handle.
         text: User utterance.
-        context: Optional turn context (``custom_fields`` already merged into ``text``).
+        context: Optional turn context (``custom_fields`` are separate from dock ``text``).
         gist_draft: When set, return this text directly (supervisor-supplied gist preview).
 
     Returns:

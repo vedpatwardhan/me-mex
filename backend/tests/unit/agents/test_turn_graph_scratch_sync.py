@@ -25,7 +25,6 @@ def test_propose_reorg_runs_sync_on_dock_turn(mock_route, store, project_scoped)
                 ),
             ],
         ),
-        "reorganize this hub",
         False,
     )
     planned = invoke_turn_graph(
@@ -80,7 +79,6 @@ def test_reorg_mutable_runs_as_background_job(mock_route, store, project_scoped)
                 ),
             ],
         ),
-        "add a note",
         False,
     )
     planned = invoke_turn_graph(

@@ -302,7 +302,7 @@ def _apply_gist_ingest_mode(
 def _validate_task(
     route: WorkerRoute,
     *,
-    effective_text: str,
+    utterance: str,
     custom_fields: dict[str, Any],
     session_jobs: dict[str, Any] | None,
     routing_context: dict[str, Any] | None = None,
@@ -325,7 +325,7 @@ def _validate_task(
         if _intradoc_create_allows_ingest_without_url(route, custom_fields):
             return None
         source = resolve_source_reference(
-            effective_text,
+            utterance,
             custom_fields,
             selected_reference=route.source_reference,
             selected_field=route.source_field,
@@ -628,13 +628,13 @@ def _apply_planning_link_targets(
 def _apply_source_resolution(
     route: WorkerRoute,
     *,
-    effective_text: str,
+    utterance: str,
     custom_fields: dict[str, Any],
 ) -> WorkerRoute:
     if route.intent not in INGEST_SOURCE_INTENTS:
         return route
     source = resolve_source_reference(
-        effective_text,
+        utterance,
         custom_fields,
         selected_reference=route.source_reference,
         selected_field=route.source_field,
@@ -692,7 +692,7 @@ def _validate_conversation_task(tasks: list[RouteTask]) -> ClarificationDetail |
 def materialize_dispatches(
     plan: SupervisorPlan,
     *,
-    effective_text: str,
+    utterance: str,
     custom_fields: dict[str, Any] | None,
     session_jobs: dict[str, Any] | None,
     routing_context: dict[str, Any] | None = None,
@@ -784,7 +784,7 @@ def materialize_dispatches(
         )
         error = _validate_task(
             route,
-            effective_text=effective_text,
+            utterance=utterance,
             custom_fields=fields,
             session_jobs=session_jobs,
             routing_context=routing_context,
@@ -796,7 +796,7 @@ def materialize_dispatches(
         # Fill normalized URL / fields on ingest rows when validation passed.
         route = _apply_source_resolution(
             route,
-            effective_text=effective_text,
+            utterance=utterance,
             custom_fields=fields,
         )
         route = _apply_gist_ingest_mode(route, fields)

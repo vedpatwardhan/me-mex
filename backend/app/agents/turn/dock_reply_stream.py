@@ -56,8 +56,7 @@ async def astream_conversation_reply(
     """Pick utterance intent from frozen ``turn_state`` and stream Conversation LLM tokens."""
     clarify = turn_state.get("clarify")
     decision = SupervisorPlan.model_validate(turn_state.get("supervisor_decision") or {})
-    effective_text = str(turn_state.get("effective_text") or text)
-    user_message = effective_text or text
+    user_message = text
 
     if clarify:
         async for ev in astream_intent_utterance(
