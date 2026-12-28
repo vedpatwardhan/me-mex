@@ -6,6 +6,24 @@ from app.models import Edge, Node, NodeKind, new_id
 from app.tools import reorg as reorg_tools
 
 
+def test_create_mutable_todo_via_worker(store, project):
+    ctx = ToolContext(project_id=project.id, thread_id="reorg-todo", store=store)
+    out = reorg_worker(
+        ctx,
+        {
+            "supervisor_decision": {
+                "intent": "create_mutable",
+                "node_kind": "TODO",
+                "title": "Read ERA paper",
+                "content": "Read ERA paper",
+            },
+        },
+    )
+    assert out.get("graph_write") is True
+    node = store.get_node(out["result"]["node_id"])
+    assert node.node_kind == NodeKind.TODO
+
+
 def test_create_mutable_note_via_worker(store, project):
     ctx = ToolContext(project_id=project.id, thread_id="reorg-note", store=store)
     out = reorg_worker(

@@ -10,6 +10,7 @@ from app.llm.schemas.workers import WorkerIntent, WorkerName
 
 GistIngestMode = Literal["url", "raw_text", "title_body"]
 IntradocIngestMode = Literal["url", "raw_text", "anchor_root"]
+MutableNodeKind = Literal["TODO", "NOTE", "CONCEPT_M"]
 
 
 class RouteTask(BaseModel):
@@ -94,6 +95,13 @@ class RouteTask(BaseModel):
         description=(
             "Resolve blockers by worker name or dock affinity key "
             "(e.g. gist on a source) when job ids are unknown."
+        ),
+    )
+    node_kind: MutableNodeKind | None = Field(
+        default=None,
+        description=(
+            "For ``create_mutable`` / ``update_mutable``: ``TODO``, ``NOTE``, or ``CONCEPT_M``. "
+            "Use ``TODO`` when the user says create todo."
         ),
     )
 
@@ -221,4 +229,8 @@ class WorkerRoute(BaseModel):
         description=(
             "Set by Python on materialized save_scope routes when the user forces a full rewrite."
         ),
+    )
+    node_kind: MutableNodeKind | None = Field(
+        default=None,
+        description="Mutable node kind for reorg create/update rows; copied from Supervisor task.",
     )

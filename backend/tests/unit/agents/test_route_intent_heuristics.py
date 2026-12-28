@@ -36,13 +36,17 @@ def test_worker_route_prompt_covers_scope_and_tasks():
     assert "Intradoc from pasted excerpt" in prompt
     assert "First project scope" in prompt
     assert "Invalid link blockers" in prompt
-    assert "intradoc without conversation" in prompt
+    assert "after_affinity_keys" in prompt
     assert "Pasted excerpt deep read" in prompt
-    assert "treats paste as URL" in prompt
+    assert "Gist vs intradoc" in prompt
+    assert "custom_fields.root_id" in prompt
+    assert "source_field" in prompt and "raw_text" in prompt
     assert "resolved_refs" in prompt
     assert "x" in prompt
     assert "scope_gate_active" in prompt
+    assert "propose_reorg" in prompt
     assert INTENT_DESCRIPTIONS["gist"]["create_gist"] in prompt
+    assert len(prompt) < 14500, len(prompt)
 
 
 def test_prepare_supervisor_fields_scope_and_intradoc_hints(store, project):

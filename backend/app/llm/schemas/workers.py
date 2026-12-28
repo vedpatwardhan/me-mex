@@ -104,119 +104,73 @@ INTENTS_BY_WORKER: dict[str, tuple[str, ...]] = {
     "job_control": get_args(JobControlIntent),
 }
 
-# Per-intent descriptions (also rendered into the Supervisor system prompt).
+# Per-intent descriptions (rendered into the Supervisor system prompt via ``intent_guide``).
 INTENT_DESCRIPTIONS: dict[str, dict[str, str]] = {
     "conversation": {
         "conversation": (
-            "**Required on every plan:** exactly one row with ``dispatch=false`` and a non-empty "
-            "``reply`` brief. Delegates user-visible text to the Conversation layer. No graph "
-            "writes. When any specialist row is present (gist, retrieval, …), still include this "
-            "row in ``tasks``—never emit specialist-only ``tasks``."
+            "Required on **every** plan: exactly one ``dispatch=false`` row with a non-empty "
+            "``reply`` brief—even when gist/link/intradoc rows are present. Never "
+            "gist/link/intradoc-only ``tasks``."
         ),
     },
     "gist": {
         "create_gist": (
-            "Create or commit a gist-only ROOT: summarize a supplied source (URL, field, or "
-            "raw_text) **or** commit gist title/body the user already provided (``custom_fields`` "
-            "``title`` + ``gist``). Use ``dispatch=true``. Always pair with the mandatory "
-            "``conversation`` row in ``tasks``. Only when the ROOT has **no** CONCEPT_I children. "
-            "Do not dispatch when project scope is unset. For title/body commits, set ``title`` / "
-            "``content`` from ``custom_fields``—do not ask for a URL instead."
+            "URL + summary ⇒ gist (not intradoc); ``title``/``gist`` commit ⇒ ``create_gist`` "
+            "+ conversation; ``dispatch=true``."
         ),
-        "update_gist": (
-            "Revise title or gist body on a gist-only ROOT (no CONCEPT_I neighbors). If the "
-            "ROOT already has intradoc concepts, use intradoc ``update_intradoc`` instead."
-        ),
-        "delete_gist": (
-            "Remove a gist-only ROOT (no attached CONCEPT_I). Store policy may require the "
-            "ROOT to be isolated from the rest of the graph. Do not use for CONCEPT_I nodes."
-        ),
+        "update_gist": ("Edit gist-only ROOT title/body; not ROOTs with intradoc concepts."),
+        "delete_gist": ("Delete isolated gist-only ROOT."),
     },
     "intradoc": {
         "create_intradoc": (
-            "Deep-read and commit CONCEPT_I under a paper ROOT. **Deep read** / **pasted "
-            "excerpt** with ``custom_fields.raw_text`` → this intent, not gist. When "
-            "``planning_contract.intradoc_raw_text_anchor`` is present, set ``root_id`` to "
-            "that id; ``source_field`` and ``source_reference`` must be null (never "
-            "``source_field``: ``raw_text`` or excerpt text in ``source_reference``). Do not "
-            "dispatch when project scope is unset."
+            "Deep-read URLs only; not summary on one ``paper`` key; paste uses ``root_id`` only."
         ),
         "update_intradoc": (
-            "Revise title/description on a CONCEPT_I (``target_id``) or on a ROOT that already "
-            "has CONCEPT_I children (intradoc anchor). Worker applies an LLM revise from the "
-            "user utterance—do not paste final body into ``content``. Do not use gist "
-            "``update_gist`` for those ROOTs."
+            "Revise CONCEPT_I or intradoc ROOT via ``target_id``; worker LLM-revises from utterance."
         ),
-        "delete_intradoc": (
-            "Remove immutable intradoc nodes: one CONCEPT_I (``target_id``) or **all** "
-            "CONCEPT_I under a ROOT when ``root_id`` is set without a single concept target."
-        ),
+        "delete_intradoc": ("Delete CONCEPT_I ``target_id`` or all concepts under ``root_id``."),
     },
     "link": {
         "create_link": (
-            "Connect a source ROOT (``root_id`` from ``routing_hints.focus_root`` / "
-            "``current_source`` when the user says it/this paper) to destination hubs only "
-            "(``target_ids`` — never list ``root_id`` there; do not dump all "
-            "``resolved_refs.node_ids``). Destinations from ``link_target_rows`` / "
-            "``resolved_refs.symbols`` (e.g. Genesis). After ingest in the same turn, set "
-            "``defer=true`` and ``after_affinity_keys`` or ``after_job_ids``. Does not change "
-            "node bodies."
+            "``root_id`` → hub ``target_ids``; connect questions ⇒ dispatch; defer via "
+            "``after_affinity_keys`` on new gist, not other papers' ``job_id``."
         ),
-        "delete_link": ("Remove a graph edge (``target_id`` or edge id / ROOT+target pair)."),
-        "update_link": ("Change an edge note or lightweight link metadata between existing nodes."),
+        "delete_link": ("Remove edge; ``target_id`` or edge id."),
+        "update_link": ("Update edge note/metadata."),
     },
     "reorg": {
         "propose_reorg": (
-            "Preview splitting one crowded hub from ``reorg_hub_candidates``; set ``target_id`` "
-            "to that hub's id (one task row per hub). Queues dock approval — no immediate "
-            "graph write."
+            "Preview hub split; ``target_id`` = id from ``reorg_hub_candidates``; "
+            "``dispatch=true``; plus conversation row."
         ),
-        "approve_reorg": (
-            "Apply a pending reorg preview the user confirmed (``target_id`` = "
-            "``approval_id`` from session or recommendations dock)."
-        ),
+        "approve_reorg": ("Apply approved preview; ``target_id`` = ``approval_id``."),
         "create_mutable": (
-            "Add a mutable graph node (CONCEPT_M hub, NOTE, or TODO). Notes and todos are "
-            "the same product surface; prefer this intent for either."
+            "``create todo:`` ⇒ ``create_mutable`` with ``node_kind`` ``TODO``; "
+            "``add a note:`` ⇒ ``NOTE``; hubs ⇒ ``CONCEPT_M``; ``dispatch=true`` + conversation."
         ),
-        "update_mutable": (
-            "Edit title/body of a mutable node (CONCEPT_M, NOTE, TODO); ``target_id`` required."
-        ),
-        "delete_mutable": (
-            "Remove a mutable node (CONCEPT_M, NOTE, TODO); ``target_id`` required."
-        ),
+        "update_mutable": ("Edit mutable node; ``target_id`` required."),
+        "delete_mutable": ("Remove mutable node; ``target_id`` required."),
     },
     "retrieval": {
         "query_related": (
-            "Required when the user asks what **relates to** / is **connected to** a topic in "
-            "the **knowledge graph**. ``dispatch=true``; set ``content`` to the query phrase. "
-            "Do not answer by paraphrasing **project scope** introduction text or "
-            "``completed_worker_results`` without this row. Always include the ``conversation`` "
-            "brief row too. No graph writes."
+            "Graph traversal for relate/connected/find queries; ``dispatch=true``; "
+            "``content`` = topic; not scope text or “share a source” instead."
         ),
     },
     "project_scope": {
         "save_scope": (
-            "Draft or update the project introduction and auto-commit scope (only intent on "
-            "this worker). Required when scope is unset and the user describes project goals "
-            "or ``force_project_scope`` is set; also for explicit scope revisions."
+            "Persist introduction when scope unset, user describes the project, "
+            "``force_project_scope``, or explicit revision; ``dispatch=true``; "
+            "plus conversation row."
         ),
     },
     "job_control": {
-        "job_status": (
-            "Report what a background job is doing (queue label, worker kind, status). "
-            "Usually ``dispatch=false``; optional ``target_id`` = ``job_id`` when the user "
-            "names one job among several open jobs."
-        ),
-        "pause_job": ("Pause a running or resumable background job; ``target_id`` = ``job_id``."),
-        "resume_job": ("Resume a paused background job; ``target_id`` = ``job_id``."),
-        "cancel_job": (
-            "Cancel/stop/abort a background job at the next safe checkpoint (user may say "
-            "abort, stop, or cancel the running gist/intradoc); ``target_id`` = ``job_id`` "
-            "from ``session_state.active_jobs``."
-        ),
-        "delete_job": ("Remove a job record from the dock queue; ``target_id`` = ``job_id``."),
-        "run_job": ("Start a pending (deferred) background job now; ``target_id`` = ``job_id``."),
+        "job_status": ("Report job status; usually ``dispatch=false``."),
+        "pause_job": ("Pause job; ``target_id`` = ``job_id``."),
+        "resume_job": ("Resume job; ``target_id`` = ``job_id``."),
+        "cancel_job": ("Cancel job; ``target_id`` = ``job_id``."),
+        "delete_job": ("Delete job record; ``target_id`` = ``job_id``."),
+        "run_job": ("Run deferred job; ``target_id`` = ``job_id``."),
     },
 }
 
@@ -263,63 +217,9 @@ def format_worker_route_intent_guide() -> str:
     lines = [
         "### Routing by node kind",
         "",
-        "- **Gist-only ROOT** — ROOT with **no** `CONCEPT_I` neighbors → **gist** intents.",
-        (
-            "- **Intradoc** — ROOT **with** `CONCEPT_I` children, or any **CONCEPT_I** → "
-            "**intradoc** intents."
-        ),
-        (
-            "- **Mutable** — `CONCEPT_M`, `NOTE`, `TODO` → **reorg** "
-            "`create_mutable` / `update_mutable` / `delete_mutable`."
-        ),
-        (
-            "- **Hub split** — one `propose_reorg` row per `reorg_hub_candidates` id (`target_id` "
-            "= hub); then `approve_reorg` (`target_id` = dock `approval_id`)."
-        ),
-        (
-            "- **Scope unset** — no gist/intradoc/link/reorg; first substantive intro → "
-            "`save_scope` (`dispatch=true`) + `conversation` row (see scope gate examples)."
-        ),
-        (
-            "- **Pasted excerpt intradoc** — `raw_text` + `intradoc_raw_text_anchor` → "
-            "`create_intradoc` with `root_id` only (no URL `source_field`)."
-        ),
-        (
-            "- **New paper + Genesis with other jobs open** — gist for `custom_fields` URL, "
-            'deferred link with `after_affinity_keys: ["gist"]` only on same-turn chains; '
-            "never copy all `active_jobs` `job_id`s into `after_job_ids`."
-        ),
-        (
-            "- **`dispatch`** — `conversation` row always `dispatch=false`; every worker "
-            "action row that should run must have `dispatch=true` (see system prompt table)."
-        ),
-        (
-            "- **Retrieval questions** — graph “what relates to X” → `query_related` + "
-            "`conversation` row; never a scope-summary-only plan."
-        ),
-        (
-            "- **Gist commit** — `custom_fields` `title` + `gist` → `create_gist` + "
-            "`conversation` row (never gist-only `tasks`)."
-        ),
-        (
-            "- **Gist + Genesis link** — `create_gist` then `create_link` with "
-            "`defer=true`, `after_affinity_keys` or `after_job_ids`, `root_id` = paper ROOT "
-            "(when known), `target_ids` = hub ids only (e.g. Genesis — not the paper ROOT); "
-            "plus `conversation` brief."
-        ),
-        (
-            "- **Pronoun link** — “connect it to Genesis”: `root_id` = `focus_root`; "
-            "`target_ids` = Genesis hub id only (not every `resolved_refs.node_ids` entry)."
-        ),
-        (
-            "- **Chitchat during ingest** — running gist/intradoc + user only discusses "
-            "focus → `conversation` row only (no second ingest)."
-        ),
-        "",
-        (
-            "Never use **link** for concept/ROOT body edits. Never use **gist** on ROOTs that "
-            "already have intradoc concepts."
-        ),
+        "- URL summary → gist; deep read → intradoc; ``create todo:`` → ``create_mutable``.",
+        "- Chained ingest+link: ``after_affinity_keys``; root connect questions → **link**.",
+        "- Pasted excerpt: intradoc + ``root_id`` only.",
         "",
         "### Workers and intents",
         "",
