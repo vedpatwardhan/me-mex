@@ -7,7 +7,6 @@ from collections.abc import AsyncIterator
 from enum import StrEnum
 from typing import Any
 
-from app.agents.routing.source_reference import resolve_source_reference
 from app.agents.session.briefing import conversation_briefing_payload
 from app.config import settings
 from app.prompts import load_prompt
@@ -29,17 +28,10 @@ def conversation_prompt_inputs(
     conversation_briefing = conversation_briefing_payload(briefing)
     briefing_note = json.dumps(conversation_briefing, ensure_ascii=False)[:4000]
     scope = project_scope or ""
-    safe_user_fields = {
-        str(key): str(value)[:1200]
-        for key, value in (user_fields or {}).items()
-        if value is not None
-        and not (
-            (reference := resolve_source_reference("", {str(key): value})).url or reference.error
-        )
-    }
+    fields_payload = {k: v for k, v in (user_fields or {}).items() if v is not None}
     augmented = (
         f"[session_briefing]{briefing_note}[/session_briefing]\n"
-        f"[user_provided_fields]{json.dumps(safe_user_fields, ensure_ascii=False)}"
+        f"[user_provided_fields]{json.dumps(fields_payload, ensure_ascii=False, default=str)}"
         "[/user_provided_fields]\n"
         f"User: {text}\n"
         "Respond naturally as dock Conversation only (no tools, no graph writes)."
@@ -101,16 +93,6 @@ class UtteranceIntent(StrEnum):
     SUPERVISOR_BRIEF = "supervisor_brief"
 
 
-def strip_source_fields_for_intent(
-    intent: UtteranceIntent,
-    user_fields: dict[str, Any] | None,
-) -> dict[str, Any]:
-    """Drop source-like custom fields for clarify and supervisor brief turns."""
-    if intent in {UtteranceIntent.CLARIFICATION, UtteranceIntent.SUPERVISOR_BRIEF}:
-        return {}
-    return user_fields or {}
-
-
 def build_conversation_llm_input(
     *,
     intent: UtteranceIntent,
@@ -121,13 +103,12 @@ def build_conversation_llm_input(
     utterance_facts: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Assemble Conversation LLM input (briefing + utterance_context + user text)."""
-    safe_fields = strip_source_fields_for_intent(intent, user_fields)
     facts = utterance_facts or {}
     base = conversation_prompt_inputs(
         text=user_message,
         briefing=briefing,
         project_scope=project_scope,
-        user_fields=safe_fields,
+        user_fields=user_fields,
     )
     meta = json.dumps(
         {"utterance_intent": intent.value, "utterance_facts": facts},

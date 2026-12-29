@@ -49,6 +49,8 @@ async def astream_completion_turn(
     worker_output: dict[str, Any],
 ) -> None:
     """Run completion Supervisor + Conversation; publish proactive SSE tokens."""
+    store = get_store()
+    project = store.get_project(project_id)
     turn_id = new_turn_id()
     begin_turn_journal(thread_id, turn_id)
     completion = worker_completion_payload(job, worker_output)
@@ -57,7 +59,6 @@ async def astream_completion_turn(
         "worker_completion": completion,
         "turn_id": turn_id,
     }
-    project = get_store().get_project(project_id)
     turn_state = await asyncio.to_thread(
         invoke_turn_graph,
         text="",

@@ -110,20 +110,26 @@ INTENT_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "conversation": (
             "Required on **every** plan: exactly one ``dispatch=false`` row with a non-empty "
             "``reply`` brief—even when gist/link/intradoc rows are present. Never "
-            "gist/link/intradoc-only ``tasks``."
+            "gist/link/intradoc-only ``tasks``. For project-focus questions, ``reply`` must "
+            "reflect the Project scope text block in the Supervisor system prompt, not a "
+            "generic template."
         ),
     },
     "gist": {
         "create_gist": (
             "URL + summary ⇒ gist (not intradoc); ``title``/``gist`` commit ⇒ ``create_gist`` "
-            "+ conversation; ``dispatch=true``."
+            "+ conversation; ``dispatch=true``. Do not add ``create_gist`` when "
+            "``active_jobs`` already has a running gist for that source and the user only "
+            "reminds about linking or chats."
         ),
         "update_gist": ("Edit gist-only ROOT title/body; not ROOTs with intradoc concepts."),
         "delete_gist": ("Delete isolated gist-only ROOT."),
     },
     "intradoc": {
         "create_intradoc": (
-            "Deep-read URLs only; not summary on one ``paper`` key; paste uses ``root_id`` only."
+            "Deep-read URLs or non-empty ``custom_fields.raw_text`` on a anchored ROOT; not "
+            "summary on one ``paper`` key; paste uses ``root_id`` only—dispatch when "
+            "``raw_text`` is already in human JSON."
         ),
         "update_intradoc": (
             "Revise CONCEPT_I or intradoc ROOT via ``target_id``; worker LLM-revises from utterance."
@@ -133,7 +139,8 @@ INTENT_DESCRIPTIONS: dict[str, dict[str, str]] = {
     "link": {
         "create_link": (
             "``root_id`` → hub ``target_ids``; connect questions ⇒ dispatch; defer via "
-            "``after_affinity_keys`` on new gist, not other papers' ``job_id``."
+            "``after_job_ids`` on the **running** gist from ``active_jobs`` when user reminds "
+            "about Genesis; ``after_affinity_keys`` only on **new** gist in the same turn."
         ),
         "delete_link": ("Remove edge; ``target_id`` or edge id."),
         "update_link": ("Update edge note/metadata."),
@@ -218,8 +225,9 @@ def format_worker_route_intent_guide() -> str:
         "### Routing by node kind",
         "",
         "- URL summary → gist; deep read → intradoc; ``create todo:`` → ``create_mutable``.",
-        "- Chained ingest+link: ``after_affinity_keys``; root connect questions → **link**.",
-        "- Pasted excerpt: intradoc + ``root_id`` only.",
+        "- Chained ingest+link: ``after_affinity_keys`` on new gist; genesis reminder → **link** on ``after_job_ids``.",
+        "- Pasted excerpt: intradoc + ``root_id`` when ``raw_text`` present.",
+        "- Active gist + chitchat: conversation-only ``tasks`` (still include the conversation row).",
         "",
         "### Workers and intents",
         "",

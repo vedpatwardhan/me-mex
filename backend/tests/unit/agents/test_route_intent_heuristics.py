@@ -46,7 +46,7 @@ def test_worker_route_prompt_covers_scope_and_tasks():
     assert "scope_gate_active" in prompt
     assert "propose_reorg" in prompt
     assert INTENT_DESCRIPTIONS["gist"]["create_gist"] in prompt
-    assert len(prompt) < 14500, len(prompt)
+    assert len(prompt) < 15000, len(prompt)
 
 
 def test_prepare_supervisor_fields_scope_and_intradoc_hints(store, project):

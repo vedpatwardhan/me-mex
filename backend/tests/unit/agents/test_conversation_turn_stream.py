@@ -46,7 +46,20 @@ def test_conversation_briefing_payload_omits_empty_and_extras():
     assert set(payload.keys()).issubset(set(CONVERSATION_BRIEFING_KEYS))
 
 
-def test_supervisor_brief_strips_source_urls_from_fields():
+def test_clarification_intent_includes_custom_fields():
+    inputs = build_conversation_llm_input(
+        intent=UtteranceIntent.CLARIFICATION,
+        user_message="what is my name?",
+        briefing={"scope_complete": False, "active_jobs": []},
+        project_scope="",
+        user_fields={"name": "Ved", "paper": "https://arxiv.org/pdf/2605.11550"},
+        utterance_facts={"error_code": "scope_gate", "detail": {}},
+    )
+    assert '"name": "Ved"' in inputs["text"]
+    assert "2605.11550" in inputs["text"]
+
+
+def test_supervisor_brief_includes_custom_fields():
     inputs = build_conversation_llm_input(
         intent=UtteranceIntent.SUPERVISOR_BRIEF,
         user_message="Summarize this paper.",
@@ -55,9 +68,9 @@ def test_supervisor_brief_strips_source_urls_from_fields():
         user_fields={"paper": "https://arxiv.org/pdf/2605.11550", "name": "Ved"},
         utterance_facts={"supervisor_brief": "Starting gist.", "planned_workers": ["gist"]},
     )
-    assert "2605.11550" not in inputs["text"]
+    assert "2605.11550" in inputs["text"]
     assert "supervisor_brief" in inputs["text"]
-    assert '"name": "Ved"' not in inputs["text"]
+    assert '"name": "Ved"' in inputs["text"]
     assert "gist" in inputs["text"]
 
 
@@ -86,7 +99,7 @@ def test_conversation_prompt_uses_completed_results_as_only_source_evidence():
     assert "It evaluates a latent world-action model." in inputs["text"]
     assert "not conversational evidence" not in inputs["text"]
     assert '"name": "Ved"' in inputs["text"]
-    assert "2605.11550" not in inputs["text"]
+    assert "2605.11550" in inputs["text"]
     prompt = load_prompt("conversation", project_scope="Research project scope")
     assert "Only `completed_worker_results`" in prompt
     assert "Never infer a title, method, finding, or conclusion" in prompt

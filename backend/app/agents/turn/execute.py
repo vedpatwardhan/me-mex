@@ -320,7 +320,6 @@ def dispatch_turn_jobs(state: TurnState) -> dict[str, Any]:
     turn_id = state.get("turn_id") or ""
     turn_context = state["turn_context"]
     utterance = state["text"]
-    fields = turn_context.get("custom_fields") or {}
     project = store.get_project(project_id)
     work_queue = list(state.get("work_queue") or [])
 
@@ -391,7 +390,6 @@ def dispatch_turn_jobs(state: TurnState) -> dict[str, Any]:
                 foreground_dispatch=True,
                 user_text=utterance,
             )
-            ctx_json_dispatch["custom_fields"] = fields
             created_by = "hold" if route.defer and not blocked_by else "chain"
             job = job_runtime.create_pending_job(
                 thread_id=thread_id,

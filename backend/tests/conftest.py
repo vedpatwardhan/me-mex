@@ -96,6 +96,15 @@ def reset_test_llm_doubles():
     set_recorded_intradoc_for_tests(None)
 
 
+@pytest.fixture(autouse=True)
+def disable_proactive_completion_turns_in_tests(monkeypatch):
+    """Proactive completion threads race pytest DB teardown; production-only feature."""
+    monkeypatch.setattr(
+        "app.agents.turn.completion_turn.schedule_completion_turn",
+        lambda **_kwargs: None,
+    )
+
+
 @pytest.fixture
 def stub_chains(monkeypatch):
     """Opt-in deterministic ``get_chains`` for unit tests (not for ``@pytest.mark.llm``)."""
