@@ -21,7 +21,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 _COLAB = Path(__file__).resolve().parent
 if str(_COLAB) not in sys.path:
     sys.path.insert(0, str(_COLAB))
-from reranker_service import reranker_model_name, score_batch
+from reranker_service import BGE_RERANKER_DEVICE, reranker_model_name, score_batch
 
 VLLM_BASE = os.getenv("VLLM_BASE", "http://127.0.0.1:8000/v1").rstrip("/")
 
@@ -41,6 +41,7 @@ async def health() -> dict[str, str]:
         "status": "ok",
         "vllm": VLLM_BASE,
         "reranker_model": reranker_model_name(),
+        "reranker_device": BGE_RERANKER_DEVICE,
     }
 
 

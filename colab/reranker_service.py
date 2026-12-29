@@ -9,13 +9,14 @@ from typing import Any
 from scoring_text import format_scorer_document, logits_to_relevance_probs
 
 BGE_RERANKER_MODEL = os.getenv("BGE_RERANKER_MODEL", "BAAI/bge-reranker-base")
+BGE_RERANKER_DEVICE = os.getenv("BGE_RERANKER_DEVICE", "cpu")
 
 
 @lru_cache(maxsize=1)
 def _cross_encoder():
     from sentence_transformers import CrossEncoder
 
-    return CrossEncoder(BGE_RERANKER_MODEL)
+    return CrossEncoder(BGE_RERANKER_MODEL, device=BGE_RERANKER_DEVICE)
 
 
 def reranker_model_name() -> str:

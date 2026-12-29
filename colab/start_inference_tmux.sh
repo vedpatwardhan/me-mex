@@ -90,10 +90,10 @@ if [[ "$VLLM_VARIANT" == "instruct" ]]; then
   VLLM_UTIL=0.90
 else
   VLLM_LEN=12288
-  VLLM_SEQS=8
+  VLLM_SEQS=4
   VLLM_BATCHED="--max-num-batched-tokens 8192"
   VLLM_EXTRA="--reasoning-parser mistral"
-  VLLM_UTIL=0.95
+  VLLM_UTIL=0.90
 fi
 
 echo "Model: ${VLLM_MODEL} (max-model-len=${VLLM_LEN}, max-num-seqs=${VLLM_SEQS})"
@@ -113,6 +113,7 @@ VLLM_CMD="cd ${COLAB_DIR} && vllm serve ${VLLM_MODEL} \
 
 GW_CMD="cd ${COLAB_DIR} && export VLLM_BASE=http://127.0.0.1:8000/v1 \
   BGE_RERANKER_MODEL=BAAI/bge-reranker-base \
+  BGE_RERANKER_DEVICE=cpu \
   LLM_MODEL_NAME=${VLLM_MODEL} && \
   uvicorn inference_gateway:app --host 0.0.0.0 --port 7860 \
   2>&1 | tee -a ${LOG_DIR}/gateway.log"

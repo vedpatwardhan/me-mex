@@ -16,7 +16,7 @@ Bring up **remote inference** for Me-Mex v2 on a Colab GPU VM: **Ministral chat 
 
 **Public entrypoint:** `inference_gateway` on **`:7860`**. Point cloudflared here — not at vLLM `:8000`.
 
-**Reranker:** `BGE_RERANKER_MODEL` (default `BAAI/bge-reranker-base`) loads in the gateway process on CPU. First `/health` or `/v1/decision/score` may download weights from Hugging Face.
+**Reranker:** `BGE_RERANKER_MODEL` (default `BAAI/bge-reranker-base`) loads in the gateway process on **`BGE_RERANKER_DEVICE`** (default **`cpu`** — keep it off the vLLM GPU). First `/health` or `/v1/decision/score` may download weights from Hugging Face.
 
 ---
 
@@ -83,9 +83,9 @@ vllm serve mistralai/Ministral-3-8B-Reasoning-2512 \
     --tool-call-parser mistral \
     --reasoning-parser mistral \
     --max-model-len 12288 \
-    --max-num-seqs 8 \
+    --max-num-seqs 4 \
     --max-num-batched-tokens 8192 \
-    --gpu-memory-utilization 0.95 \
+    --gpu-memory-utilization 0.90 \
     --enable-prefix-caching
 ```
 
@@ -107,6 +107,7 @@ Start **after** vLLM is healthy. Proxies chat to `:8000`; serves `/v1/decision/s
 cd /content/me-mex/colab
 export VLLM_BASE=http://127.0.0.1:8000/v1
 export BGE_RERANKER_MODEL=BAAI/bge-reranker-base
+export BGE_RERANKER_DEVICE=cpu
 export LLM_MODEL_NAME=mistralai/Ministral-3-8B-Reasoning-2512
 uvicorn inference_gateway:app --host 0.0.0.0 --port 7860
 ```
@@ -214,8 +215,8 @@ tmux send-keys -t "${SESSION}:vllm" \
     --host 127.0.0.1 --port 8000 \
     --tokenizer-mode mistral --config-format mistral --load-format mistral \
     --enable-auto-tool-choice --tool-call-parser mistral --reasoning-parser mistral \
-    --max-model-len 12288 --max-num-seqs 8 --max-num-batched-tokens 8192 \
-    --gpu-memory-utilization 0.95 --enable-prefix-caching \
+    --max-model-len 12288 --max-num-seqs 4 --max-num-batched-tokens 8192 \
+    --gpu-memory-utilization 0.90 --enable-prefix-caching \
     2>&1 | tee -a logs/vllm.log" C-m
 
 # Window: gateway (waits for vLLM load)
@@ -224,6 +225,7 @@ tmux send-keys -t "${SESSION}:gateway" \
   "sleep 90 && cd ${COLAB_DIR} && \
     export VLLM_BASE=http://127.0.0.1:8000/v1 \
     BGE_RERANKER_MODEL=BAAI/bge-reranker-base \
+    BGE_RERANKER_DEVICE=cpu \
     LLM_MODEL_NAME=mistralai/Ministral-3-8B-Reasoning-2512 && \
     uvicorn inference_gateway:app --host 0.0.0.0 --port 7860 \
     2>&1 | tee -a logs/gateway.log" C-m
@@ -404,7 +406,7 @@ Optional thresholds: `data/decision_training/eval_gate.json`.
 |---------|-----|
 | 404 on `/v1/decision/score` | Tunnel must target gateway **`:7860`**, not vLLM `:8000` |
 | Decision fails, chat works | Set `COLAB_INFERENCE_BASE_URL` to gateway host (backend adds `/v1`) |
-| vLLM OOM | Lower `--max-model-len`, reduce `--gpu-memory-utilization`, or FP8 weights |
+| vLLM OOM | Confirm `BGE_RERANKER_DEVICE=cpu` and `/health` shows `reranker_device: cpu`; lower `--max-num-seqs` (e.g. 2), `--gpu-memory-utilization`, or `--max-model-len`; 3b profile or FP8 weights |
 | Slow first decision | BGE download; warm with `/health` |
 | Uniform probs + `warning` in JSON | Read `logs/gateway.log`; HF access; Colab CPU RAM |
 | Empty notebook output but failures on Mac | Inspect `colab/logs/*.log` on the VM |
