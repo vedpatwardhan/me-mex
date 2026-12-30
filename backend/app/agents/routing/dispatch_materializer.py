@@ -10,6 +10,7 @@ from app.agents.routing.source_reference import _references_in, resolve_source_r
 from app.llm.schemas import (
     INGEST_SOURCE_INTENTS,
     JOB_CONTROL_MUTATE_INTENTS,
+    PROJECT_SCOPE_DISPATCH_INTENTS,
     RouteTask,
     SupervisorPlan,
     WorkerRoute,
@@ -42,6 +43,9 @@ CLARIFICATION_CODES = {
     ),
     "conversation_task_required": (
         "Every plan must include exactly one non-dispatch conversation task with a reply brief."
+    ),
+    "scope_update_requires_committed": (
+        "update_scope requires a committed project introduction; use save_scope for first-time scope."
     ),
     "completion_turn_no_dispatch": (
         "Worker-completion turns may only plan conversation unless the user sent a new message."
@@ -259,7 +263,11 @@ def _apply_scope_route_fields(
     custom_fields: dict[str, Any],
     routing_context: dict[str, Any] | None,
 ) -> WorkerRoute:
-    if route.worker != "project_scope" or route.intent != "save_scope" or not route.dispatch:
+    if (
+        route.worker != "project_scope"
+        or route.intent not in PROJECT_SCOPE_DISPATCH_INTENTS
+        or not route.dispatch
+    ):
         return route
     if _scope_force_rewrite(custom_fields, routing_context):
         return route.model_copy(update={"scope_force_rewrite": True})
@@ -310,6 +318,14 @@ def _validate_task(
     project_id: str | None = None,
 ) -> ClarificationDetail | None:
     """Validate one materialized route before enqueue (jobs, sources, links)."""
+    if (
+        route.worker == "project_scope"
+        and route.intent == "update_scope"
+        and route.dispatch
+        and (routing_context or {}).get("project_scope_status") == "unset"
+    ):
+        return ClarificationDetail(code="scope_update_requires_committed")
+
     if route.worker == "job_control" and route.intent in JOB_CONTROL_MUTATE_INTENTS:
         job_id = str(route.target_id or "")
         if not job_id or job_id not in _known_job_ids(session_jobs):

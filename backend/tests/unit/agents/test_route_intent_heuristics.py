@@ -35,6 +35,7 @@ def test_worker_route_prompt_covers_scope_and_tasks():
     assert "Do not copy `resolved_refs.node_ids`" in prompt
     assert "Intradoc from pasted excerpt" in prompt
     assert "First project scope" in prompt
+    assert "update_scope" in prompt
     assert "Invalid link blockers" in prompt
     assert "after_affinity_keys" in prompt
     assert "Pasted excerpt deep read" in prompt

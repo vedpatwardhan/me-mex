@@ -72,7 +72,8 @@ ReorgIntent = Literal[
     "delete_mutable",
 ]
 RetrievalIntent = Literal["query_related",]
-ProjectScopeIntent = Literal["save_scope",]
+ProjectScopeIntent = Literal["save_scope", "update_scope"]
+PROJECT_SCOPE_DISPATCH_INTENTS = frozenset({"save_scope", "update_scope"})
 JobControlIntent = Literal[
     "job_status",
     "pause_job",
@@ -117,10 +118,10 @@ INTENT_DESCRIPTIONS: dict[str, dict[str, str]] = {
     },
     "gist": {
         "create_gist": (
-            "URL + summary ⇒ gist (not intradoc); ``title``/``gist`` commit ⇒ ``create_gist`` "
-            "+ conversation; ``dispatch=true``. Do not add ``create_gist`` when "
-            "``active_jobs`` already has a running gist for that source and the user only "
-            "reminds about linking or chats."
+            "URL in ``custom_fields`` + summary/overview/“paper field” ⇒ ``create_gist`` with "
+            "``source_field`` + ``source_reference`` + conversation; ``dispatch=true``. "
+            "Skip when scope gate / ``force_project_scope`` forbids ingest, or when user "
+            "only chats while that source is already running in ``active_jobs``."
         ),
         "update_gist": ("Edit gist-only ROOT title/body; not ROOTs with intradoc concepts."),
         "delete_gist": ("Delete isolated gist-only ROOT."),
@@ -160,15 +161,18 @@ INTENT_DESCRIPTIONS: dict[str, dict[str, str]] = {
     },
     "retrieval": {
         "query_related": (
-            "Graph traversal for relate/connected/find queries; ``dispatch=true``; "
-            "``content`` = topic; not scope text or “share a source” instead."
+            "When introduction is set: relate/connected/find queries (even short) ⇒ "
+            "``query_related`` + conversation; ``content`` = topic from user text."
         ),
     },
     "project_scope": {
         "save_scope": (
-            "Persist introduction when scope unset, user describes the project, "
-            "``force_project_scope``, or explicit revision; ``dispatch=true``; "
-            "plus conversation row."
+            "Unset intro: first description or ``save scope:`` on empty project + conversation; "
+            "``dispatch=true``. Scope gate / ``force_project_scope``: same row, no ingest that turn."
+        ),
+        "update_scope": (
+            "Committed intro: edits, ``save scope:`` revisions, retheme + conversation; "
+            "``dispatch=true``."
         ),
     },
     "job_control": {
@@ -224,7 +228,8 @@ def format_worker_route_intent_guide() -> str:
     lines = [
         "### Routing by node kind",
         "",
-        "- URL summary → gist; deep read → intradoc; ``create todo:`` → ``create_mutable``.",
+        "- URL summary / paper field → gist; unset intro → save_scope; committed edits → update_scope.",
+        "- Deep read → intradoc; ``create todo:`` → ``create_mutable``.",
         "- Chained ingest+link: ``after_affinity_keys`` on new gist; genesis reminder → **link** on ``after_job_ids``.",
         "- Pasted excerpt: intradoc + ``root_id`` when ``raw_text`` present.",
         "- Active gist + chitchat: conversation-only ``tasks`` (still include the conversation row).",

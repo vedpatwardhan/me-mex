@@ -44,6 +44,7 @@ def test_live_supervisor_scope_onboarding_when_intro_empty(store):
         t for t in tasks if t.worker == "project_scope" and t.intent == "save_scope" and t.dispatch
     ]
     assert len(scope_rows) == 1, [t.model_dump() for t in tasks]
+    assert all(t.intent != "update_scope" for t in tasks), [t.model_dump() for t in tasks]
     conv = [
         t
         for t in tasks
@@ -73,6 +74,9 @@ def test_live_supervisor_scope_revision_when_committed(store):
         store=store,
     )
     scope_rows = [
-        t for t in tasks if t.worker == "project_scope" and t.intent == "save_scope" and t.dispatch
+        t
+        for t in tasks
+        if t.worker == "project_scope" and t.intent == "update_scope" and t.dispatch
     ]
     assert len(scope_rows) == 1, [t.model_dump() for t in tasks]
+    assert all(t.intent != "save_scope" for t in scope_rows), [t.model_dump() for t in tasks]

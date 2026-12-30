@@ -227,7 +227,7 @@ class WorkerRoute(BaseModel):
     scope_force_rewrite: bool | None = Field(
         default=None,
         description=(
-            "Set by Python on materialized save_scope routes when the user forces a full rewrite."
+            "Set by Python on materialized save_scope/update_scope routes when the user forces a full rewrite."
         ),
     )
     node_kind: MutableNodeKind | None = Field(
