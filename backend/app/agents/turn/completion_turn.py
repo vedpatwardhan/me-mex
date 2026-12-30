@@ -12,7 +12,10 @@ from app.agents.session.session_plane import append_transcript_turn
 from app.agents.turn.dock_reply_stream import astream_conversation_reply
 from app.agents.turn.graph import dispatch_tasks, invoke_turn_graph
 from app.agents.turn.journal import begin_turn_journal, commit_turn_journal, new_turn_id
+from app.agents.turn.turn_routing_meta import final_work_queue_worker, turn_end_route_label
 from app.db import get_store
+from app.services.llm_tracer import llm_tracer
+from app.services.routing_turn_logger import log_routing_turn
 
 _log = logging.getLogger("memex.v2.completion_turn")
 
@@ -52,94 +55,118 @@ async def astream_completion_turn(
     store = get_store()
     project = store.get_project(project_id)
     turn_id = new_turn_id()
-    begin_turn_journal(thread_id, turn_id)
-    completion = worker_completion_payload(job, worker_output)
-    context_json = {
-        "turn_kind": "worker_completion",
-        "worker_completion": completion,
-        "turn_id": turn_id,
-    }
-    turn_state = await asyncio.to_thread(
-        invoke_turn_graph,
-        text="",
-        context_json=context_json,
-        project_id=project_id,
-        thread_id=thread_id,
+    llm_tracer.set_turn_context(
         turn_id=turn_id,
-    )
-    turn_context = turn_state.get("turn_context") or {}
-    briefing = dict(
-        turn_state.get("session_briefing") or turn_context.get("session_briefing") or {}
-    )
-    scope = project.introduction or ""
-    merged_fields = turn_context.get("custom_fields") or {}
-    tokens: list[str] = []
-    publish_session_event(
-        thread_id,
-        {
-            "type": "completion_turn_start",
-            "turn_id": turn_id,
-            "job_id": job.get("job_id"),
-            "source": "proactive",
-        },
-    )
-    async for ev in astream_conversation_reply(
-        turn_state=turn_state,
-        text="",
-        briefing=briefing,
-        project_scope=scope,
-        user_fields=merged_fields,
         thread_id=thread_id,
-        tokens=tokens,
-    ):
-        if ev.get("type") == "token":
-            publish_session_event(
-                thread_id,
-                {
-                    "type": "completion_token",
-                    "turn_id": turn_id,
-                    "content": ev.get("content"),
-                    "source": "proactive",
-                    "job_id": job.get("job_id"),
-                },
-            )
-    if not turn_state.get("clarify"):
-        turn_state = await asyncio.to_thread(dispatch_tasks, turn_state)
-    reply = "".join(tokens)
-    if reply.strip():
-        append_transcript_turn(thread_id, role="assistant", text=reply)
+        project_id=project_id,
+        turn_kind="worker_completion",
+    )
+    try:
+        begin_turn_journal(thread_id, turn_id)
+        completion = worker_completion_payload(job, worker_output)
+        context_json = {
+            "turn_kind": "worker_completion",
+            "worker_completion": completion,
+            "turn_id": turn_id,
+        }
+        turn_state = await asyncio.to_thread(
+            invoke_turn_graph,
+            text="",
+            context_json=context_json,
+            project_id=project_id,
+            thread_id=thread_id,
+            turn_id=turn_id,
+        )
+        turn_context = turn_state.get("turn_context") or {}
+        briefing = dict(
+            turn_state.get("session_briefing") or turn_context.get("session_briefing") or {}
+        )
+        scope = project.introduction or ""
+        merged_fields = turn_context.get("custom_fields") or {}
+        tokens: list[str] = []
         publish_session_event(
             thread_id,
             {
-                "type": "assistant_followup",
-                "job_id": job.get("job_id"),
+                "type": "completion_turn_start",
                 "turn_id": turn_id,
-                "text": reply,
+                "job_id": job.get("job_id"),
                 "source": "proactive",
             },
         )
-    commit_turn_journal(
-        thread_id,
-        turn_id,
-        user_text="",
-        assistant_text=reply,
-        persisted_custom_fields=None,
-    )
-    publish_session_event(
-        thread_id,
-        {
-            "type": "completion_turn_end",
-            "turn_id": turn_id,
-            "job_id": job.get("job_id"),
-            "source": "proactive",
-        },
-    )
-    _log.info(
-        "completion_turn_done thread_id=%s job_id=%s turn_id=%s",
-        thread_id,
-        job.get("job_id"),
-        turn_id,
-    )
+        async for ev in astream_conversation_reply(
+            turn_state=turn_state,
+            text="",
+            briefing=briefing,
+            project_scope=scope,
+            user_fields=merged_fields,
+            thread_id=thread_id,
+            tokens=tokens,
+        ):
+            if ev.get("type") == "token":
+                publish_session_event(
+                    thread_id,
+                    {
+                        "type": "completion_token",
+                        "turn_id": turn_id,
+                        "content": ev.get("content"),
+                        "source": "proactive",
+                        "job_id": job.get("job_id"),
+                    },
+                )
+        if not turn_state.get("clarify"):
+            turn_state = await asyncio.to_thread(dispatch_tasks, turn_state)
+        reply = "".join(tokens)
+        if reply.strip():
+            append_transcript_turn(thread_id, role="assistant", text=reply)
+            publish_session_event(
+                thread_id,
+                {
+                    "type": "assistant_followup",
+                    "job_id": job.get("job_id"),
+                    "turn_id": turn_id,
+                    "text": reply,
+                    "source": "proactive",
+                },
+            )
+        commit_turn_journal(
+            thread_id,
+            turn_id,
+            user_text="",
+            assistant_text=reply,
+            persisted_custom_fields=None,
+        )
+        job_ids = [str(j) for j in (turn_state.get("job_ids") or [])]
+        log_routing_turn(
+            turn_state=turn_state,
+            project_id=project_id,
+            thread_id=thread_id,
+            turn_id=turn_id,
+            user_text="",
+            turn_kind="worker_completion",
+            worker_completion=completion,
+            dispatched=bool(job_ids),
+            worker_kind=final_work_queue_worker(turn_state),
+            job_ids=job_ids,
+            graph_write=False,
+            details_route=turn_end_route_label(turn_state),
+        )
+        publish_session_event(
+            thread_id,
+            {
+                "type": "completion_turn_end",
+                "turn_id": turn_id,
+                "job_id": job.get("job_id"),
+                "source": "proactive",
+            },
+        )
+        _log.info(
+            "completion_turn_done thread_id=%s job_id=%s turn_id=%s",
+            thread_id,
+            job.get("job_id"),
+            turn_id,
+        )
+    finally:
+        llm_tracer.clear_turn_context()
 
 
 def schedule_completion_turn(

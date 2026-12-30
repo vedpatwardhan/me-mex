@@ -11,6 +11,10 @@ from typing import Any
 # Context variable to track active trace session per request / async task
 _current_session_id: ContextVar[str | None] = ContextVar("current_session_id", default=None)
 _current_step_counter: ContextVar[int] = ContextVar("current_step_counter", default=0)
+_turn_id: ContextVar[str | None] = ContextVar("llm_tracer_turn_id", default=None)
+_thread_id: ContextVar[str | None] = ContextVar("llm_tracer_thread_id", default=None)
+_project_id: ContextVar[str | None] = ContextVar("llm_tracer_project_id", default=None)
+_turn_kind: ContextVar[str | None] = ContextVar("llm_tracer_turn_kind", default=None)
 
 # Process-wide sequence counter and lock per session for thread-safe monotonic numbering
 _session_step_lock = threading.Lock()
@@ -46,6 +50,28 @@ class LLMTracer:
             _session_step_counters[session_id] = 0
             _latest_active_session_id = session_id
         return session_id
+
+    def set_turn_context(
+        self,
+        *,
+        turn_id: str,
+        thread_id: str,
+        project_id: str,
+        turn_kind: str = "dock",
+    ) -> str:
+        """Bind dock/completion turn ids to subsequent trace files (observability only)."""
+        _turn_id.set(turn_id)
+        _thread_id.set(thread_id)
+        _project_id.set(project_id)
+        _turn_kind.set(turn_kind)
+        return self.start_session(session_prefix=turn_id)
+
+    def clear_turn_context(self) -> None:
+        """Clear turn binding after a turn finishes."""
+        _turn_id.set(None)
+        _thread_id.set(None)
+        _project_id.set(None)
+        _turn_kind.set(None)
 
     def get_session_id(self) -> str:
         """Retrieves or auto-initializes the current session ID."""
@@ -127,10 +153,21 @@ class LLMTracer:
             trace_filename = f"{step_idx:02d}_{clean_caller}.json"
             trace_path = session_dir / trace_filename
 
+            turn_ctx = {
+                k: v
+                for k, v in {
+                    "turn_id": _turn_id.get(),
+                    "thread_id": _thread_id.get(),
+                    "project_id": _project_id.get(),
+                    "turn_kind": _turn_kind.get(),
+                }.items()
+                if v
+            }
             trace_data = {
                 "trace_id": f"trace_{int(time.time() * 1000)}_{step_idx:02d}",
                 "session_id": session_id,
                 "step_index": step_idx,
+                **turn_ctx,
                 "caller": resolved_caller,
                 "model": model,
                 "temperature": temperature,
@@ -169,6 +206,7 @@ class LLMTracer:
                 "timestamp": trace_data["timestamp"],
                 "session_id": session_id,
                 "step_index": step_idx,
+                **turn_ctx,
                 "caller": resolved_caller,
                 "model": model,
                 "duration_seconds": trace_data["duration_seconds"],

@@ -236,6 +236,10 @@ When `backend/.env.test` sets `CHAT_LLM_MODE=live` (default in [`.env.test.examp
 - **Allowed:** fetch/trafilatura mocks at the tool boundary; pure unit tests on materializers, `job_chain_resolve`, and `prepare_supervisor_fields` / dispatch policy (no post-Supervisor plan rewrites).
 - **Enforcement:** `backend/tests/pytest_llm_bypass_guard.py` (collection + runtime) and `backend/scripts/check_test_llm_bypass.py` (CI). The same script requires `llm` / `scorer` markers on any test that posts to agent turn endpoints, calls `route_intent` / `get_chains()`, or runs the live retrieval worker (`scan_colab_markers` in `llm_bypass_scan.py`). Deterministic LLM doubles live in `backend/tests/support/llm_doubles.py` (opt-in fixtures such as `stub_chains`); `app/` always calls live gateway/scorer.
 
+### Routing-turn logs (pytest)
+
+Default pytest sets `ROUTING_TURN_LOG_ENABLED=false` and per-worker `ROUTING_TURN_LOG_DIR` under `backend/data/pytest_runtime/` (see `tests/_parallel_env.py`). Unit tests: `tests/unit/services/test_routing_turn_logger.py`, `test_llm_tracer_turn_context.py`.
+
 ### Coverage migration (job chain)
 
 | Former stub (`test_job_chain_pending`) | Replacement |

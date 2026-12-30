@@ -23,6 +23,8 @@ from app.agents.turn.state import TurnState
 from app.agents.turn.turn_routing_meta import final_work_queue_worker, turn_end_route_label
 from app.config import settings
 from app.db import get_store
+from app.services.llm_tracer import llm_tracer
+from app.services.routing_turn_logger import log_routing_turn
 
 _log = logging.getLogger("memex.v2.conversation_turn")
 
@@ -44,7 +46,33 @@ async def astream_conversation_turn(
     """
     ctx_json = dict(context_json or {})
     turn_id = str(ctx_json.get("turn_id") or new_turn_id())
+    llm_tracer.set_turn_context(
+        turn_id=turn_id,
+        thread_id=thread_id,
+        project_id=project_id,
+        turn_kind="dock",
+    )
+    try:
+        async for ev in _astream_conversation_turn_body(
+            project_id=project_id,
+            thread_id=thread_id,
+            text=text,
+            ctx_json=ctx_json,
+            turn_id=turn_id,
+        ):
+            yield ev
+    finally:
+        llm_tracer.clear_turn_context()
 
+
+async def _astream_conversation_turn_body(
+    *,
+    project_id: str,
+    thread_id: str,
+    text: str,
+    ctx_json: dict[str, Any],
+    turn_id: str,
+) -> AsyncIterator[dict[str, Any]]:
     # Turn journal: baseline checkpoint so revert/abort can undo partial work this turn.
     begin_turn_journal(thread_id, turn_id)
     set_pending_user_text(thread_id, turn_id, text)
@@ -120,6 +148,16 @@ async def astream_conversation_turn(
     reply = "".join(tokens)
     if is_aborted(turn_id):
         rollback_pending_turn(thread_id, turn_id)
+        log_routing_turn(
+            turn_state=turn_state,
+            project_id=project_id,
+            thread_id=thread_id,
+            turn_id=turn_id,
+            user_text=text,
+            turn_kind="dock",
+            aborted=True,
+            details_route=turn_end_route_label(turn_state),
+        )
         yield {"type": "turn_aborted", "turn_id": turn_id}
         return
 
@@ -163,6 +201,20 @@ async def astream_conversation_turn(
     clarify = turn_state.get("clarify")
     if clarify:
         details["route"] = clarify.get("route")
+
+    log_routing_turn(
+        turn_state=turn_state,
+        project_id=project_id,
+        thread_id=thread_id,
+        turn_id=turn_id,
+        user_text=text,
+        turn_kind="dock",
+        dispatched=bool(job_ids) or inline_dispatched,
+        worker_kind=final_work_queue_worker(turn_state),
+        job_ids=job_ids,
+        graph_write=inline_graph_write,
+        details_route=details.get("route"),
+    )
 
     # Terminal SSE for this HTTP stream; proactive job-complete copy is a separate
     # completion Supervisor turn on session SSE—not duplicated here.

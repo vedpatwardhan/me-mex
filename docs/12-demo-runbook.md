@@ -94,7 +94,8 @@ tail -f me-mex/.dev-stack/logs/backend.log me-mex/.dev-stack/logs/voice_worker.l
 | HITL approve/dismiss | `backend.log`: `hitl action=` |
 | Agent voice path | `voice_worker.log`: `dock_turn thread_id=` · `VAD utterance` · `STT utterance` |
 | Live decision dataset | `backend/logs/decision_traces/<project_id>/<date>.jsonl` (append on scorer + placement/reorg approve) |
-| Extract / slow LLM | `backend/logs/llm_traces/` |
+| Dock routing turns (SFT export) | `backend/logs/routing_turns/<YYYY-MM-DD>.jsonl` — one row per dock/completion turn (`ROUTING_TURN_LOG_*`; off when `TESTING=1`) |
+| Extract / slow LLM | `backend/logs/llm_traces/` — join via `llm_trace_session_id` on routing rows (session prefix = `turn_id`) |
 
 Quick greps (another terminal):
 
@@ -104,6 +105,8 @@ rg 'dock_turn|STT utterance|dock_turn failed' me-mex/.dev-stack/logs/voice_worke
 ```
 
 Set `DECISION_TRACE_ENABLED=false` in `backend/.env` to skip JSONL append during a noisy session.
+
+**Routing-turn dataset:** Each JSONL row records Supervisor input (`supervisor_human_payload`), plan (`supervisor_decision`), materializer outcome (`materialize.clarify` or `materialize.routes`), and dock result (`dispatched`, `job_ids`). For full prompt/completion pairs, read `llm_traces/index.jsonl` filtered by `turn_id` or open files under `llm_traces/runs/` for `llm_trace_session_id`.
 
 **2 min smoke** (optional, before §4): run a placement or reorg flow through dock **Approve**; confirm a new line under `backend/logs/decision_traces/<project_id>/` and `hitl action=approve` in `backend.log`. Then proceed with the full Phase 2 script (§4–§8) using the tails/greps above.
 

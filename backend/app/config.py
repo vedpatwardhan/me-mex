@@ -193,5 +193,21 @@ class Settings:
         "true" if os.getenv("TESTING") != "1" else "false",
     )
 
+    @property
+    def ROUTING_TURN_LOG_DIR(self) -> str:
+        """Directory for dock routing-turn JSONL (SFT/RL dataset export)."""
+        return os.getenv("ROUTING_TURN_LOG_DIR", str(BACKEND_DIR / "logs" / "routing_turns"))
+
+    ROUTING_TURN_LOG_ENABLED: bool = _env_bool(
+        "ROUTING_TURN_LOG_ENABLED",
+        "true" if os.getenv("TESTING") != "1" else "false",
+    )
+
+    ROUTING_TURN_TEXT_MAX_CHARS: int = _env_int("ROUTING_TURN_TEXT_MAX_CHARS", 8000, minimum=256)
+
+    ROUTING_TURN_RAW_TEXT_MAX_CHARS: int = _env_int(
+        "ROUTING_TURN_RAW_TEXT_MAX_CHARS", 512, minimum=0
+    )
+
 
 settings = Settings()
