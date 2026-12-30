@@ -187,7 +187,7 @@ apt-get update -qq && apt-get install -y -qq tmux
 unset TMUX
 cd /content/me-mex/colab
 chmod +x start_inference_tmux.sh
-./start_inference_tmux.sh reasoning 3b
+./start_inference_tmux.sh reasoning 8b
 tmux attach -t me-mex-inference
 ```
 
