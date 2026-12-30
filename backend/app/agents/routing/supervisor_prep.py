@@ -124,6 +124,9 @@ def prepare_supervisor_fields(
         root_id = dispatch_root_id(turn, store=store, project_id=str(project.id))
         if root_id:
             contract["intradoc_raw_text_anchor"] = {"root_id": root_id}
+            contract["supervisor_plan_hint"] = (
+                "raw_text + anchor ROOT: create_intradoc + conversation (worker_route #6)."
+            )
     if active_jobs:
         contract["active_job_ids"] = [
             str(job["job_id"]) for job in active_jobs if job.get("job_id")

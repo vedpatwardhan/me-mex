@@ -167,13 +167,11 @@ INTENT_DESCRIPTIONS: dict[str, dict[str, str]] = {
     },
     "project_scope": {
         "save_scope": (
-            "Unset intro: first description or ``save scope:`` on empty project + conversation; "
-            "``dispatch=true``. Scope gate / ``force_project_scope``: same row, no ingest that turn."
+            "All scope define/change (unset or committed): ``save_scope`` + conversation, "
+            "``dispatch=true``, ``content`` = user text—not conversation-only scope claims. "
+            "Scope gate: no ingest that turn."
         ),
-        "update_scope": (
-            "Committed intro: edits, ``save scope:`` revisions, retheme + conversation; "
-            "``dispatch=true``."
-        ),
+        "update_scope": ("Do not use—plan ``save_scope`` instead for all scope worker dispatches."),
     },
     "job_control": {
         "job_status": ("Report job status; usually ``dispatch=false``."),
@@ -228,7 +226,7 @@ def format_worker_route_intent_guide() -> str:
     lines = [
         "### Routing by node kind",
         "",
-        "- URL summary / paper field → gist; unset intro → save_scope; committed edits → update_scope.",
+        "- URL summary / paper field → gist; any scope text → save_scope (+ conversation); pasted raw_text + ROOT → intradoc (+ conversation).",
         "- Deep read → intradoc; ``create todo:`` → ``create_mutable``.",
         "- Chained ingest+link: ``after_affinity_keys`` on new gist; genesis reminder → **link** on ``after_job_ids``.",
         "- Pasted excerpt: intradoc + ``root_id`` when ``raw_text`` present.",
