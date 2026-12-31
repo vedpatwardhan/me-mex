@@ -119,6 +119,54 @@ def test_live_supervisor_raw_gist_then_link_tasks(store, project_scoped):
 
 
 @pytest.mark.llm
+def test_live_supervisor_raw_named_explicit_link(store, project_scoped):
+    """Anti-pattern: connect by naming ROOT + hub (no UI selection)."""
+    from app.db import ToolContext
+    from app.models import new_id
+    from app.tools import gist
+
+    pid = project_scoped.id
+    ctx = ToolContext(project_id=pid, thread_id="named-link", store=store)
+    root = gist.create_or_update_root_gist(ctx, title="R", gist="g")
+    hub = Node(
+        _id=new_id("hub"),
+        title="Insight hub",
+        description="",
+        node_kind=NodeKind.CONCEPT_M,
+        project_id=pid,
+    )
+    store.upsert_node(hub)
+    utterance = "Connect R to Insight hub."
+    fields: dict = {}
+    raw, context = _supervisor_decision(
+        utterance, fields, store=store, project_id=pid, thread_id="raw-named-link"
+    )
+    tasks = raw.get("tasks") or []
+    link_rows = [
+        t
+        for t in tasks
+        if t.get("worker") == "link" and t.get("intent") == "create_link" and t.get("dispatch")
+    ]
+    assert len(link_rows) == 1, raw
+    row = link_rows[0]
+    root_id = str(root["root_id"])
+    assert str(row.get("root_id") or "") == root_id, raw
+    targets = [str(x) for x in (row.get("target_ids") or [])]
+    assert targets == [hub.id], raw
+    assert root_id not in targets
+    expanded = materialize_dispatches(
+        plan=SupervisorPlan.model_validate(raw),
+        utterance=utterance,
+        custom_fields=fields,
+        session_jobs=(context.get("session_state") or {}),
+        routing_context=context,
+        store=store,
+        project_id=pid,
+    )
+    assert expanded.clarification is None, expanded.clarification
+
+
+@pytest.mark.llm
 def test_live_supervisor_raw_intradoc_paste_on_selected_root(store, project_scoped):
     """W3/W7: pasted raw_text on an existing ROOT → create_intradoc (not gist URL ask)."""
     root_id = "root_paste_w3"

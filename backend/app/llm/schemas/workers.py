@@ -118,19 +118,16 @@ INTENT_DESCRIPTIONS: dict[str, dict[str, str]] = {
     },
     "gist": {
         "create_gist": (
-            "URL in ``custom_fields`` + summary/overview/“paper field” ⇒ ``create_gist`` with "
-            "``source_field`` + ``source_reference`` + conversation; ``dispatch=true``. "
-            "Skip when scope gate / ``force_project_scope`` forbids ingest, or when user "
-            "only chats while that source is already running in ``active_jobs``."
+            "Brief summary/overview of ``custom_fields`` URL ⇒ ``create_gist`` + conversation "
+            "(queue/graph/dock wording). Not deep/detailed analysis—that is intradoc."
         ),
         "update_gist": ("Edit gist-only ROOT title/body; not ROOTs with intradoc concepts."),
         "delete_gist": ("Delete isolated gist-only ROOT."),
     },
     "intradoc": {
         "create_intradoc": (
-            "Deep-read URLs or non-empty ``custom_fields.raw_text`` on a anchored ROOT; not "
-            "summary on one ``paper`` key; paste uses ``root_id`` only—dispatch when "
-            "``raw_text`` is already in human JSON."
+            "Detailed/deep analysis of a ``paper`` URL or paste anchor ⇒ ``create_intradoc`` + "
+            "conversation; never intradoc-only ``tasks``."
         ),
         "update_intradoc": (
             "Revise CONCEPT_I or intradoc ROOT via ``target_id``; worker LLM-revises from utterance."
@@ -139,9 +136,8 @@ INTENT_DESCRIPTIONS: dict[str, dict[str, str]] = {
     },
     "link": {
         "create_link": (
-            "``root_id`` → hub ``target_ids``; connect questions ⇒ dispatch; defer via "
-            "``after_job_ids`` on the **running** gist from ``active_jobs`` when user reminds "
-            "about Genesis; ``after_affinity_keys`` only on **new** gist in the same turn."
+            "Paper ROOT id in ``root_id`` (from title/`link_target_rows`)—not ``symbols.genesis`` "
+            "unless user said Genesis; hubs in ``target_ids`` only."
         ),
         "delete_link": ("Remove edge; ``target_id`` or edge id."),
         "update_link": ("Update edge note/metadata."),
@@ -153,8 +149,8 @@ INTENT_DESCRIPTIONS: dict[str, dict[str, str]] = {
         ),
         "approve_reorg": ("Apply approved preview; ``target_id`` = ``approval_id``."),
         "create_mutable": (
-            "``create todo:`` ⇒ ``create_mutable`` with ``node_kind`` ``TODO``; "
-            "``add a note:`` ⇒ ``NOTE``; hubs ⇒ ``CONCEPT_M``; ``dispatch=true`` + conversation."
+            "Utterances starting ``create todo:`` / ``add a note:`` ⇒ ``create_mutable`` + "
+            "conversation (`dispatch=true`, ``node_kind`` TODO/NOTE)—not conversation-only."
         ),
         "update_mutable": ("Edit mutable node; ``target_id`` required."),
         "delete_mutable": ("Remove mutable node; ``target_id`` required."),
@@ -226,11 +222,9 @@ def format_worker_route_intent_guide() -> str:
     lines = [
         "### Routing by node kind",
         "",
-        "- URL summary / paper field → gist; any scope text → save_scope (+ conversation); pasted raw_text + ROOT → intradoc (+ conversation).",
-        "- Deep read → intradoc; ``create todo:`` → ``create_mutable``.",
-        "- Chained ingest+link: ``after_affinity_keys`` on new gist; genesis reminder → **link** on ``after_job_ids``.",
-        "- Pasted excerpt: intradoc + ``root_id`` when ``raw_text`` present.",
-        "- Active gist + chitchat: conversation-only ``tasks`` (still include the conversation row).",
+        "- Gist / save_scope / intradoc (paste+ROOT): specialist row **and** conversation row—never specialist-only ``tasks``.",
+        "- ``create todo:`` → ``create_mutable`` + conversation; ingest+Genesis → defer link with ``after_affinity_keys``.",
+        "- Link: match ``link_target_rows`` / ``by_name``; ROOT→``root_id``, hub→``target_ids``; explicit ⇒ ``create_link`` + conversation.",
         "",
         "### Workers and intents",
         "",

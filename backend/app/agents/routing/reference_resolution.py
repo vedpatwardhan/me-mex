@@ -11,7 +11,6 @@ from langchain_core.prompts import ChatPromptTemplate
 
 from app.agents.routing.context_preprocessor import graph_candidate_row
 from app.agents.session.session_plane import load_ref_bindings_by_name, load_ref_node_ids
-from app.agents.workers import _scorer_node
 from app.config import settings
 from app.db import Store
 from app.errors import NotFoundError
@@ -237,6 +236,51 @@ def structure_references(
     return ReferenceResolutionResult(references=cleaned)
 
 
+def _scorer_node_for_bind(store: Store, node_id: str) -> ScorerNode:
+    """Frontier row for mention-query bind (kind + gist/body text for the decision scorer)."""
+    node = store.get_node(node_id)
+    kind = node.node_kind.value
+    body = (node.description or "").strip()
+    if body:
+        desc = f"{kind}: {body[:800]}"
+    else:
+        desc = f"{kind}: {node.title[:180]}"
+    return ScorerNode(
+        id=node.id,
+        title=node.title,
+        node_kind=kind,
+        description=desc,
+    )
+
+
+def _semantic_bind_seed_node_ids(
+    store: Store,
+    project_id: str,
+    query: ScorerNode,
+    scorer: Any,
+    *,
+    max_seeds: int,
+    min_score: float,
+    max_candidates: int,
+) -> list[str]:
+    """Top project nodes by scorer for a −1 mention (extra BFS seeds; menu unchanged)."""
+    candidates: list[ScorerNode] = []
+    for node in store.list_nodes(project_id):
+        candidates.append(_scorer_node_for_bind(store, node.id))
+        if len(candidates) >= max_candidates:
+            break
+    if not candidates:
+        return []
+    probs = scorer.score(query, candidates)
+    ranked = sorted(probs.items(), key=lambda item: item[1], reverse=True)
+    seeds: list[str] = []
+    for nid, score in ranked:
+        if score < min_score or len(seeds) >= max_seeds:
+            break
+        seeds.append(str(nid))
+    return seeds
+
+
 def rerank_bind_name(
     store: Store,
     project_id: str,
@@ -254,6 +298,14 @@ def rerank_bind_name(
     top_k = max(1, settings.RESOLUTION_BIND_TOP_K)
     max_nodes = settings.RESOLUTION_BIND_MAX_NODES_SCORED
     min_score = settings.RESOLUTION_BIND_MIN_SCORE
+
+    query = ScorerNode(
+        id="__ref_query__",
+        title=name,
+        node_kind="GENE",
+        description=name,
+    )
+    scorer = get_decision_scorer()
 
     seeds: list[str] = []
 
@@ -274,16 +326,20 @@ def rerank_bind_name(
         sid = _project_node_id(str(raw or "").strip())
         if sid and sid not in seeds:
             seeds.append(sid)
+    for sid in _semantic_bind_seed_node_ids(
+        store,
+        project_id,
+        query,
+        scorer,
+        max_seeds=top_k,
+        min_score=min_score,
+        max_candidates=max_nodes,
+    ):
+        if sid not in seeds:
+            seeds.append(sid)
     if not seeds:
         return None
 
-    query = ScorerNode(
-        id="__ref_query__",
-        title=name,
-        node_kind="GENE",
-        description=name,
-    )
-    scorer = get_decision_scorer()
     visited: set[str] = set()
     all_probs: dict[str, float] = {}
     nodes_scored = 0
@@ -299,9 +355,6 @@ def rerank_bind_name(
             return None
         if len(ranked) > 1 and ranked[1][1] >= best_score * 0.92:
             return None
-        if name.lower() in (store.get_node(best_id).title or "").lower():
-            return best_id
-        # we'd stop exploration if there's node scoring > 0.35
         return best_id if best_score >= max(min_score, 0.35) else None
 
     while frontier:
@@ -322,7 +375,7 @@ def rerank_bind_name(
 
         visited.update(batch)
         nodes_scored += len(batch)
-        front = [_scorer_node(store, nid) for nid in batch]
+        front = [_scorer_node_for_bind(store, nid) for nid in batch]
         probs = scorer.score(query, front)
         all_probs.update(probs)
 

@@ -124,6 +124,10 @@ def test_rerank_bind_max_depth_zero_does_not_reach_distant_target(store, project
     )
     monkeypatch.setattr(settings, "RESOLUTION_BIND_MAX_DEPTH", 0)
     monkeypatch.setattr(settings, "RESOLUTION_BIND_TOP_K", 1)
+    monkeypatch.setattr(
+        "app.agents.routing.reference_resolution._semantic_bind_seed_node_ids",
+        lambda *args, **kwargs: [],
+    )
 
     bound = rerank_bind_name(
         store,
@@ -151,6 +155,10 @@ def test_rerank_bind_stops_at_max_nodes_scored(store, project, monkeypatch):
     monkeypatch.setattr(settings, "RESOLUTION_BIND_MAX_DEPTH", 10)
     monkeypatch.setattr(settings, "RESOLUTION_BIND_TOP_K", 1)
     monkeypatch.setattr(settings, "RESOLUTION_BIND_MAX_NODES_SCORED", 1)
+    monkeypatch.setattr(
+        "app.agents.routing.reference_resolution._semantic_bind_seed_node_ids",
+        lambda *args, **kwargs: [],
+    )
 
     bound = rerank_bind_name(
         store,

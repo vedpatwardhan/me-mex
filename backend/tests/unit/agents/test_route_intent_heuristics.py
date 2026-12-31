@@ -31,8 +31,10 @@ def test_worker_route_prompt_covers_scope_and_tasks():
     assert "project_scope_status" in prompt
     assert "`tasks`" in prompt
     assert "Chained ingest" in prompt
-    assert "Pronoun link" in prompt
-    assert "Do not copy `resolved_refs.node_ids`" in prompt
+    assert "Explicit link" in prompt
+    assert "Link placement" in prompt
+    assert "Link modes" in prompt
+    assert "Do not" in prompt and "target_ids" in prompt
     assert "Intradoc from pasted excerpt" in prompt
     assert "First project scope" in prompt
     assert "update_scope" in prompt
@@ -40,7 +42,6 @@ def test_worker_route_prompt_covers_scope_and_tasks():
     assert "after_affinity_keys" in prompt
     assert "Pasted excerpt deep read" in prompt
     assert "Gist vs intradoc" in prompt
-    assert "custom_fields.root_id" in prompt
     assert "source_field" in prompt and "raw_text" in prompt
     assert "resolved_refs" in prompt
     assert "x" in prompt
@@ -71,3 +72,4 @@ def test_prepare_supervisor_fields_scope_and_intradoc_hints(store, project):
     contract = turn["planning_contract"]
     assert contract.get("scope_gate_active") is True
     assert contract.get("intradoc_raw_text_anchor") == {"root_id": root_id}
+    assert "create_intradoc" in (contract.get("supervisor_plan_hint") or "")

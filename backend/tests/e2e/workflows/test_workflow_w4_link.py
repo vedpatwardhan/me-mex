@@ -26,10 +26,10 @@ def test_w4_auto_commit_creates_edges(client, store, project_scoped):
     store.upsert_node(hub)
     end, _ = post_conversation_turn_stream(
         client,
-        text="connect this ROOT to the Hub",
-        thread_id="w4b",
+        text="Connect the selected ROOT to the Hub.",
+        thread_id=f"w4b-{pid}",
         project_id=pid,
-        custom_fields={"root_id": root["root_id"]},
+        context_json={"selected_node_ids": [root["root_id"]]},
     )
     assert turn_had_graph_write(end) or end.get("dispatched"), end
     if end.get("job_id"):
