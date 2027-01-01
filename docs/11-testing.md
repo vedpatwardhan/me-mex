@@ -238,7 +238,7 @@ When `backend/.env.test` sets `CHAT_LLM_MODE=live` (default in [`.env.test.examp
 
 ### Routing-turn logs (pytest)
 
-Default pytest sets `ROUTING_TURN_LOG_ENABLED=false` and per-worker `ROUTING_TURN_LOG_DIR` under `backend/data/pytest_runtime/` (see `tests/_parallel_env.py`). Unit tests: `tests/unit/services/test_routing_turn_logger.py`, `test_llm_tracer_turn_context.py`.
+Default pytest sets `ROUTING_TURN_LOG_ENABLED=false`, `LLM_TRACE_LOG_ENABLED=false`, and per-worker ledger/trace dirs under `backend/data/pytest_runtime/` (see `tests/_parallel_env.py`). Training export filters `provenance=test`. Unit tests: `test_routing_turn_logger.py`, `test_llm_tracer_turn_context.py`, `test_llm_task_catalog.py`, `test_training_export.py`.
 
 ### Coverage migration (job chain)
 

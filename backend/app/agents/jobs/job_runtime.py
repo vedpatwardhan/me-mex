@@ -335,6 +335,14 @@ def _finish_job(job_id: str, output: dict[str, Any], *, project_id: str | None =
             worker_output=output,
         )
 
+    if job_snapshot:
+        try:
+            from app.services.routing_turn_logger import log_job_outcome
+
+            log_job_outcome(job=job_snapshot, output=output)
+        except Exception:  # noqa: BLE001
+            _log.debug("job_outcome_log_skipped", exc_info=True)
+
     if tid and predecessor_unblocks_successors(job_snapshot or {}):
         schedule_pending_successors(tid)
     elif tid and job_snapshot and predecessor_failed(job_snapshot):
@@ -493,6 +501,15 @@ def _execute_worker_thread(
     worker_fn: Callable[[ToolContext, str, dict], dict],
 ) -> None:
     """Run one worker with cancel/resume events, optional intradoc sleep, and finish handling."""
+    from app.services.llm_tracer import llm_tracer
+
+    parent_turn = str(dispatch_ctx.get("turn_id") or "").strip() or None
+    llm_tracer.set_job_context(
+        job_id,
+        parent_turn_id=parent_turn,
+        thread_id=thread_id,
+        project_id=project_id,
+    )
     with _registry_lock:
         cancel_event = _cancel_events.setdefault(job_id, threading.Event())
         resume_event = _resume_events.setdefault(job_id, threading.Event())
@@ -561,6 +578,8 @@ def _execute_worker_thread(
             {"reply": str(exc), "graph_write": False, "error": True},
             project_id=project_id,
         )
+    finally:
+        llm_tracer.clear_job_context()
 
 
 def create_pending_job(

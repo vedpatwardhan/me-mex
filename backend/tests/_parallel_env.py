@@ -40,5 +40,6 @@ def configure_pytest_worker_runtime() -> Path:
     os.environ.setdefault("DECISION_TRACE_ENABLED", "false")
     os.environ.setdefault("PIPELINE_METRICS_ENABLED", "false")
     os.environ.setdefault("ROUTING_TURN_LOG_ENABLED", "false")
+    os.environ.setdefault("LLM_TRACE_LOG_ENABLED", "false")
 
     return runtime_root

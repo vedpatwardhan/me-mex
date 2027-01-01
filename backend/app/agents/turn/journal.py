@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import logging
 import threading
 import time
 import uuid
@@ -427,6 +428,17 @@ def revert_turn(*, thread_id: str, turn_id: str, store, project_id: str) -> dict
             "removed_turn_ids": list(removed_ids),
         },
     )
+    try:
+        from app.services.routing_turn_logger import log_turn_revert
+
+        log_turn_revert(
+            turn_id=turn_id,
+            thread_id=thread_id,
+            project_id=project_id,
+            removed_turn_ids=[str(x) for x in removed_ids if x],
+        )
+    except Exception:
+        logging.getLogger("memex.v2.turn_journal").debug("turn_revert_log_skipped", exc_info=True)
     return {
         "ok": True,
         "turn_id": turn_id,

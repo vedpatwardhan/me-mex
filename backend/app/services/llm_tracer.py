@@ -15,6 +15,16 @@ _turn_id: ContextVar[str | None] = ContextVar("llm_tracer_turn_id", default=None
 _thread_id: ContextVar[str | None] = ContextVar("llm_tracer_thread_id", default=None)
 _project_id: ContextVar[str | None] = ContextVar("llm_tracer_project_id", default=None)
 _turn_kind: ContextVar[str | None] = ContextVar("llm_tracer_turn_kind", default=None)
+_job_id: ContextVar[str | None] = ContextVar("llm_tracer_job_id", default=None)
+_parent_turn_id: ContextVar[str | None] = ContextVar("llm_tracer_parent_turn_id", default=None)
+
+
+def llm_provenance() -> str:
+    """``production`` vs ``test`` for training export filters."""
+    import os
+
+    return "test" if os.getenv("TESTING") == "1" else "production"
+
 
 # Process-wide sequence counter and lock per session for thread-safe monotonic numbering
 _session_step_lock = threading.Lock()
@@ -72,6 +82,40 @@ class LLMTracer:
         _thread_id.set(None)
         _project_id.set(None)
         _turn_kind.set(None)
+        _job_id.set(None)
+        _parent_turn_id.set(None)
+
+    def set_job_context(
+        self,
+        job_id: str,
+        *,
+        parent_turn_id: str | None,
+        thread_id: str,
+        project_id: str,
+    ) -> str:
+        """Bind background worker thread traces to parent turn + job (observability only)."""
+        _job_id.set(job_id)
+        _parent_turn_id.set(parent_turn_id)
+        _thread_id.set(thread_id)
+        _project_id.set(project_id)
+        _turn_kind.set("job")
+        if parent_turn_id:
+            _turn_id.set(parent_turn_id)
+        prefix = f"{parent_turn_id}_{job_id}" if parent_turn_id else job_id
+        return self.start_session(session_prefix=prefix.replace(":", "_"))
+
+    def clear_job_context(self) -> None:
+        """Clear job-only bindings after worker thread finishes."""
+        _job_id.set(None)
+        _parent_turn_id.set(None)
+
+    def get_session_step_count(self) -> int:
+        """Steps logged in the current trace session (for turn ledger metadata)."""
+        sid = _current_session_id.get()
+        if not sid:
+            return 0
+        with _session_step_lock:
+            return int(_session_step_counters.get(sid, 0))
 
     def get_session_id(self) -> str:
         """Retrieves or auto-initializes the current session ID."""
@@ -132,7 +176,16 @@ class LLMTracer:
         Guaranteed fail-safe: disk I/O errors never raise to the caller.
         """
         try:
+            from app.config import settings
+
+            if not settings.LLM_TRACE_LOG_ENABLED:
+                return None
+
+            from app.services.llm_task_catalog import lookup_task_spec
+            from app.services.prompt_bundle_hashes import prompt_bundle_hashes_for_task
+
             resolved_caller = self._resolve_caller(caller)
+            task_spec = lookup_task_spec(resolved_caller)
             session_id = self.get_session_id()
 
             # Monotonically increment step counter across threads within the session
@@ -153,21 +206,37 @@ class LLMTracer:
             trace_filename = f"{step_idx:02d}_{clean_caller}.json"
             trace_path = session_dir / trace_filename
 
+            job_id = _job_id.get()
+            parent_turn_id = _parent_turn_id.get()
+            turn_id = _turn_id.get()
+            trace_session_id = f"{turn_id}:{job_id}" if turn_id and job_id else session_id
+            import os
+
+            build_id = os.getenv("GIT_SHA") or os.getenv("ME_MEX_BUILD_ID")
             turn_ctx = {
                 k: v
                 for k, v in {
-                    "turn_id": _turn_id.get(),
+                    "turn_id": turn_id,
                     "thread_id": _thread_id.get(),
                     "project_id": _project_id.get(),
                     "turn_kind": _turn_kind.get(),
+                    "job_id": job_id,
+                    "parent_turn_id": parent_turn_id,
                 }.items()
                 if v
             }
             trace_data = {
                 "trace_id": f"trace_{int(time.time() * 1000)}_{step_idx:02d}",
                 "session_id": session_id,
+                "trace_session_id": trace_session_id,
                 "step_index": step_idx,
                 **turn_ctx,
+                "task_id": task_spec.task_id,
+                "response_kind": task_spec.response_kind,
+                "response_schema": task_spec.response_schema,
+                "prompt_bundle_hashes": prompt_bundle_hashes_for_task(task_spec),
+                "provenance": llm_provenance(),
+                "git_sha": build_id,
                 "caller": resolved_caller,
                 "model": model,
                 "temperature": temperature,
@@ -205,8 +274,14 @@ class LLMTracer:
             index_entry = {
                 "timestamp": trace_data["timestamp"],
                 "session_id": session_id,
+                "trace_session_id": trace_session_id,
                 "step_index": step_idx,
                 **turn_ctx,
+                "task_id": task_spec.task_id,
+                "response_schema": task_spec.response_schema,
+                "prompt_bundle_hashes": trace_data["prompt_bundle_hashes"],
+                "provenance": trace_data["provenance"],
+                "git_sha": build_id,
                 "caller": resolved_caller,
                 "model": model,
                 "duration_seconds": trace_data["duration_seconds"],

@@ -192,3 +192,18 @@ One row shape everywhere—relevance of each frontier node w.r.t. `query_node`. 
 - **`model_relevance_probs`** — scorer output at log time; keys must match **frontier** ids.
 - Bootstrap JSONL: `backend/data/decision_training/<project>/`
 - Live append: `backend/logs/decision_traces/`
+
+---
+
+## 9. Whole-app LLM corpus (future chat-model SFT)
+
+**Separate from §8 (DecisionScorer).** Production dock + background jobs append:
+
+- **Turn ledger** — `backend/logs/routing_turns/<date>.jsonl` (`record_kind`: dock, completion, job, revert).
+- **LLM traces** — `backend/logs/llm_traces/` with enriched `index.jsonl` (`task_id`, `job_id`, `provenance`, `prompt_bundle_hashes`).
+
+Offline join (label gates, no runtime effect):
+
+`uv run python -m app.training_export.cli --from YYYY-MM-DD --gate production_positive`
+
+Each export row is one gateway call with `messages`, `target_parsed`, and join keys (`turn_id`, `job_id`, `git_sha`). Pytest sets `LLM_TRACE_LOG_ENABLED=false` and `provenance=test` so CI does not pollute the pool.

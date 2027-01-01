@@ -94,8 +94,8 @@ tail -f me-mex/.dev-stack/logs/backend.log me-mex/.dev-stack/logs/voice_worker.l
 | HITL approve/dismiss | `backend.log`: `hitl action=` |
 | Agent voice path | `voice_worker.log`: `dock_turn thread_id=` · `VAD utterance` · `STT utterance` |
 | Live decision dataset | `backend/logs/decision_traces/<project_id>/<date>.jsonl` (append on scorer + placement/reorg approve) |
-| Dock routing turns (SFT export) | `backend/logs/routing_turns/<YYYY-MM-DD>.jsonl` — one row per dock/completion turn (`ROUTING_TURN_LOG_*`; off when `TESTING=1`) |
-| Extract / slow LLM | `backend/logs/llm_traces/` — join via `llm_trace_session_id` on routing rows (session prefix = `turn_id`) |
+| Turn ledger (whole-app SFT) | `backend/logs/routing_turns/<YYYY-MM-DD>.jsonl` — `record_kind` dock \| completion \| job \| revert (`ROUTING_TURN_LOG_*`; off when `TESTING=1`) |
+| LLM traces (all tasks) | `backend/logs/llm_traces/` — index rows include `task_id`, `job_id`, `provenance`; join export: `python -m app.training_export.cli --from <date>` |
 
 Quick greps (another terminal):
 

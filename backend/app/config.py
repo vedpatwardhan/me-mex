@@ -209,5 +209,15 @@ class Settings:
         "ROUTING_TURN_RAW_TEXT_MAX_CHARS", 512, minimum=0
     )
 
+    @property
+    def TURN_LEDGER_LOG_DIR(self) -> str:
+        """Alias for dock turn ledger JSONL (same files as ``ROUTING_TURN_LOG_DIR``)."""
+        return os.getenv("TURN_LEDGER_LOG_DIR", self.ROUTING_TURN_LOG_DIR)
+
+    LLM_TRACE_LOG_ENABLED: bool = _env_bool(
+        "LLM_TRACE_LOG_ENABLED",
+        "true" if os.getenv("TESTING") != "1" else "false",
+    )
+
 
 settings = Settings()
