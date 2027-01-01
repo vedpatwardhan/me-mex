@@ -109,11 +109,7 @@ INTENTS_BY_WORKER: dict[str, tuple[str, ...]] = {
 INTENT_DESCRIPTIONS: dict[str, dict[str, str]] = {
     "conversation": {
         "conversation": (
-            "Required on **every** plan: exactly one ``dispatch=false`` row with a non-empty "
-            "``reply`` brief—even when gist/link/intradoc rows are present. Never "
-            "gist/link/intradoc-only ``tasks``. For project-focus questions, ``reply`` must "
-            "reflect the Project scope text block in the Supervisor system prompt, not a "
-            "generic template."
+            "Exactly one ``dispatch=false`` ``reply`` per plan; never specialist-only ``tasks``."
         ),
     },
     "gist": {
@@ -121,61 +117,40 @@ INTENT_DESCRIPTIONS: dict[str, dict[str, str]] = {
             "Brief summary/overview of ``custom_fields`` URL ⇒ ``create_gist`` + conversation "
             "(queue/graph/dock wording). Not deep/detailed analysis—that is intradoc."
         ),
-        "update_gist": ("Edit gist-only ROOT title/body; not ROOTs with intradoc concepts."),
-        "delete_gist": ("Delete isolated gist-only ROOT."),
+        "update_gist": ("Edit gist-only ROOT title/body."),
+        "delete_gist": ("Delete gist-only ROOT."),
     },
     "intradoc": {
-        "create_intradoc": (
-            "Detailed/deep analysis of a ``paper`` URL or paste anchor ⇒ ``create_intradoc`` + "
-            "conversation; never intradoc-only ``tasks``."
-        ),
-        "update_intradoc": (
-            "Revise CONCEPT_I or intradoc ROOT via ``target_id``; worker LLM-revises from utterance."
-        ),
-        "delete_intradoc": ("Delete CONCEPT_I ``target_id`` or all concepts under ``root_id``."),
+        "create_intradoc": ("Deep read URL or paste anchor (#6) + conversation."),
+        "update_intradoc": ("Revise via ``target_id``."),
+        "delete_intradoc": ("Delete concepts or intradoc ROOT."),
     },
     "link": {
-        "create_link": (
-            "Paper ROOT id in ``root_id`` (from title/`link_target_rows`)—not ``symbols.genesis`` "
-            "unless user said Genesis; hubs in ``target_ids`` only."
-        ),
-        "delete_link": ("Remove edge; ``target_id`` or edge id."),
-        "update_link": ("Update edge note/metadata."),
+        "create_link": ("ROOT ``root_id``; hubs ``target_ids`` (#8–#9, #12 defer)."),
+        "delete_link": ("Remove edge."),
+        "update_link": ("Edge metadata."),
     },
     "reorg": {
-        "propose_reorg": (
-            "Preview hub split; ``target_id`` = id from ``reorg_hub_candidates``; "
-            "``dispatch=true``; plus conversation row."
-        ),
-        "approve_reorg": ("Apply approved preview; ``target_id`` = ``approval_id``."),
-        "create_mutable": (
-            "Utterances starting ``create todo:`` / ``add a note:`` ⇒ ``create_mutable`` + "
-            "conversation (`dispatch=true`, ``node_kind`` TODO/NOTE)—not conversation-only."
-        ),
-        "update_mutable": ("Edit mutable node; ``target_id`` required."),
-        "delete_mutable": ("Remove mutable node; ``target_id`` required."),
+        "propose_reorg": ("Hub split preview + conversation."),
+        "approve_reorg": ("Apply preview; ``target_id`` = ``approval_id``."),
+        "create_mutable": ("``create todo:`` / ``add a note:`` + conversation."),
+        "update_mutable": ("Edit mutable; ``target_id`` required."),
+        "delete_mutable": ("Remove mutable; ``target_id`` required."),
     },
     "retrieval": {
-        "query_related": (
-            "When introduction is set: relate/connected/find queries (even short) ⇒ "
-            "``query_related`` + conversation; ``content`` = topic from user text."
-        ),
+        "query_related": ("Committed scope relate/find queries (#1) + conversation."),
     },
     "project_scope": {
-        "save_scope": (
-            "All scope define/change (unset or committed): ``save_scope`` + conversation, "
-            "``dispatch=true``, ``content`` = user text—not conversation-only scope claims. "
-            "Scope gate: no ingest that turn."
-        ),
+        "save_scope": ("Scope define/edit (#4) + conversation; ``content`` = user text."),
         "update_scope": ("Do not use—plan ``save_scope`` instead for all scope worker dispatches."),
     },
     "job_control": {
-        "job_status": ("Report job status; usually ``dispatch=false``."),
-        "pause_job": ("Pause job; ``target_id`` = ``job_id``."),
-        "resume_job": ("Resume job; ``target_id`` = ``job_id``."),
-        "cancel_job": ("Cancel job; ``target_id`` = ``job_id``."),
-        "delete_job": ("Delete job record; ``target_id`` = ``job_id``."),
-        "run_job": ("Run deferred job; ``target_id`` = ``job_id``."),
+        "job_status": ("Status only; usually ``dispatch=false``."),
+        "pause_job": ("``target_id`` = ``job_id``."),
+        "resume_job": ("``target_id`` = ``job_id``."),
+        "cancel_job": ("``target_id`` = ``job_id``."),
+        "delete_job": ("``target_id`` = ``job_id``."),
+        "run_job": ("``target_id`` = ``job_id``."),
     },
 }
 
@@ -220,11 +195,9 @@ def job_action_for_intent(intent: str) -> JobAction | None:
 def format_worker_route_intent_guide() -> str:
     """Markdown block for ``worker_route.md`` (``{{ intent_guide }}``)."""
     lines = [
-        "### Routing by node kind",
+        "### Intent index (routing policy: **Common failures #1–12** above)",
         "",
-        "- Gist / save_scope / intradoc (paste+ROOT): specialist row **and** conversation row—never specialist-only ``tasks``.",
-        "- ``create todo:`` → ``create_mutable`` + conversation; ingest+Genesis → defer link with ``after_affinity_keys``.",
-        "- Link: match ``link_target_rows`` / ``by_name``; ROOT→``root_id``, hub→``target_ids``; explicit ⇒ ``create_link`` + conversation.",
+        "- Specialist + conversation row every dispatch; precedence and field mechanics below.",
         "",
         "### Workers and intents",
         "",
