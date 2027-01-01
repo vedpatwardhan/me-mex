@@ -114,8 +114,8 @@ INTENT_DESCRIPTIONS: dict[str, dict[str, str]] = {
     },
     "gist": {
         "create_gist": (
-            "Brief summary/overview of ``custom_fields`` URL ⇒ ``create_gist`` + conversation "
-            "(queue/graph/dock wording). Not deep/detailed analysis—that is intradoc."
+            "URL ⇒ ``source_field`` + ``source_reference``; title/gist commit ⇒ ``title`` + ``content`` "
+            "(body) on row, no source fields + conversation."
         ),
         "update_gist": ("Edit gist-only ROOT title/body."),
         "delete_gist": ("Delete gist-only ROOT."),
@@ -126,14 +126,19 @@ INTENT_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "delete_intradoc": ("Delete concepts or intradoc ROOT."),
     },
     "link": {
-        "create_link": ("ROOT ``root_id``; hubs ``target_ids`` (#8–#9, #12 defer)."),
+        "create_link": (
+            "Hubs ``target_ids`` only; ROOT on ``root_id`` or omit when ``defer`` after gist (#8). "
+            "Genesis ⇒ ``target_ids`` = ``symbols.genesis`` only."
+        ),
         "delete_link": ("Remove edge."),
         "update_link": ("Edge metadata."),
     },
     "reorg": {
         "propose_reorg": ("Hub split preview + conversation."),
         "approve_reorg": ("Apply preview; ``target_id`` = ``approval_id``."),
-        "create_mutable": ("``create todo:`` / ``add a note:`` + conversation."),
+        "create_mutable": (
+            "``create todo:`` ⇒ ``node_kind`` TODO + ``title`` + conversation—no ``target_id``."
+        ),
         "update_mutable": ("Edit mutable; ``target_id`` required."),
         "delete_mutable": ("Remove mutable; ``target_id`` required."),
     },
