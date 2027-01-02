@@ -45,6 +45,14 @@ export const emptyDockStreamState = (): DockStreamState => ({
   jobHistory: [],
 });
 
+function logDockReducerStream(
+  label: string,
+  detail: Record<string, unknown>,
+): void {
+  if (!import.meta.env.DEV) return;
+  console.info('[dockTurn] reducer', label, detail);
+}
+
 /** Approval acks and assistant_followup replace the latest assistant bubble (no new turn_id). */
 function replaceLastAssistantTurn(turns: DockTurn[], reply: string): DockTurn[] {
   if (!reply.trim()) return turns;
@@ -208,10 +216,30 @@ export function applyStreamEvent(
   if (!type) return state;
 
   if (type === 'token' && typeof ev.content === 'string') {
-    return { ...state, latestReply: state.latestReply + ev.content };
+    const latestReply = state.latestReply + ev.content;
+    const prevLen = state.turns[state.turns.length - 1]?.assistantText?.length ?? 0;
+    const turns = replaceLastAssistantTurn(state.turns, latestReply);
+    const last = turns[turns.length - 1];
+    logDockReducerStream('token', {
+      chunkLen: ev.content.length,
+      latestReplyLen: latestReply.length,
+      turnsCount: turns.length,
+      lastTurnId: last?.turnId,
+      assistantWasLen: prevLen,
+      assistantNowLen: last?.assistantText?.length ?? 0,
+    });
+    return {
+      ...state,
+      latestReply,
+      turns,
+    };
   }
   if (type === 'reply' && typeof ev.content === 'string') {
-    return { ...state, latestReply: ev.content };
+    return {
+      ...state,
+      latestReply: ev.content,
+      turns: replaceLastAssistantTurn(state.turns, ev.content),
+    };
   }
   if (type === 'approval' || type === 'awaiting_approval') {
     return { ...state, items: upsertApproval(state.items, ev) };
@@ -305,6 +333,13 @@ export function applyStreamEvent(
     let next = { ...state };
     const reply = ev.reply as string | undefined;
     const turnId = String(ev.turn_id || '');
+    logDockReducerStream('turn_end', {
+      turnId: turnId || undefined,
+      replyLen: reply?.length ?? 0,
+      turnsCountBefore: state.turns.length,
+      lastAssistantLenBefore: state.turns[state.turns.length - 1]?.assistantText?.length ?? 0,
+      latestReplyLenBefore: state.latestReply.length,
+    });
     if (turnId) {
       const turns = [...state.turns];
       const idx = turns.findIndex((t) => t.turnId === turnId);
@@ -356,10 +391,16 @@ export function applyStreamEvent(
   }
   if (type === 'turn_start' && typeof ev.text === 'string') {
     const turnId = String(ev.turn_id || `local_${Date.now()}`);
+    const existing = state.turns.find((t) => t.turnId === turnId);
+    if (existing && existing.userText === ev.text && !existing.assistantText) {
+      logDockReducerStream('turn_start', { turnId, turnsCount: state.turns.length, deduped: true });
+      return state;
+    }
     const turns = [
       ...state.turns.filter((t) => t.turnId !== turnId),
       { turnId, userText: ev.text, assistantText: '' },
     ].slice(-20);
+    logDockReducerStream('turn_start', { turnId, turnsCount: turns.length });
     return {
       ...resetTurnState(state, ev.text),
       turns,

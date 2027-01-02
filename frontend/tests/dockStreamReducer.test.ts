@@ -18,6 +18,33 @@ describe('dockStreamReducer', () => {
     expect(s2.latestReply).toBe('Hello world');
   });
 
+  it('ignores duplicate turn_start for the same open turn', () => {
+    const s0 = applyStreamEvent(emptyDockStreamState(), {
+      type: 'turn_start',
+      turn_id: 'turn_abc',
+      text: 'Hi',
+    });
+    const s1 = applyStreamEvent(s0, {
+      type: 'turn_start',
+      turn_id: 'turn_abc',
+      text: 'Hi',
+    });
+    expect(s1).toBe(s0);
+  });
+
+  it('streams tokens into the open turn row after turn_start', () => {
+    const s0 = applyStreamEvent(emptyDockStreamState(), {
+      type: 'turn_start',
+      turn_id: 'turn_abc',
+      text: 'Hi',
+    });
+    const s1 = applyStreamEvent(s0, { type: 'token', content: 'Hello' });
+    const s2 = applyStreamEvent(s1, { type: 'token', content: '!' });
+    expect(s2.turns).toHaveLength(1);
+    expect(s2.turns[0].turnId).toBe('turn_abc');
+    expect(s2.turns[0].assistantText).toBe('Hello!');
+  });
+
   it('handles job_update without turn_end', () => {
     const s = applyStreamEvent(emptyDockStreamState(), {
       type: 'job_update',

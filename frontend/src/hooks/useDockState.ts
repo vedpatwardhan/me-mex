@@ -40,6 +40,32 @@ export function useDockState(
   const { latestReply, latestUserText, items, turns, jobHistory } = streamState;
 
   const refreshDebounce = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const tokenPendingRef = useRef('');
+  const tokenRafRef = useRef<number | null>(null);
+
+  const flushPendingStreamTokens = useCallback(() => {
+    tokenRafRef.current = null;
+    const content = tokenPendingRef.current;
+    tokenPendingRef.current = '';
+    if (!content) return;
+    setStreamState((prev) => applyStreamEvent(prev, { type: 'token', content }));
+  }, []);
+
+  const flushPendingStreamTokensNow = useCallback(() => {
+    if (tokenRafRef.current !== null) {
+      cancelAnimationFrame(tokenRafRef.current);
+      tokenRafRef.current = null;
+    }
+    flushPendingStreamTokens();
+  }, [flushPendingStreamTokens]);
+
+  useEffect(() => {
+    return () => {
+      if (tokenRafRef.current !== null) {
+        cancelAnimationFrame(tokenRafRef.current);
+      }
+    };
+  }, []);
 
   const refreshApprovals = useCallback(async () => {
     const [approvals, jobs, nudges, historyRows] = await Promise.all([
@@ -126,8 +152,26 @@ export function useDockState(
   const applyStreamEventToState = useCallback(
     (ev: Record<string, unknown>) => {
       for (const event of flattenDockEvents(ev)) {
-        setStreamState((prev) => applyStreamEvent(prev, event));
         const type = event.type as string | undefined;
+        if (type === 'token' && typeof event.content === 'string') {
+          tokenPendingRef.current += event.content;
+          if (tokenRafRef.current === null) {
+            tokenRafRef.current = requestAnimationFrame(() => {
+              flushPendingStreamTokens();
+            });
+          }
+        } else {
+          if (
+            type === 'turn_end' ||
+            type === 'turn_start' ||
+            type === 'turn_aborted' ||
+            type === 'turn_reverted' ||
+            type === 'reply'
+          ) {
+            flushPendingStreamTokensNow();
+          }
+          setStreamState((prev) => applyStreamEvent(prev, event));
+        }
         if (isScopeCommittedEvent(event)) onScopeCommitted?.();
         if (isGraphWriteEvent(event)) onGraphCommitted?.();
         const job = event.job as Record<string, unknown> | undefined;
@@ -155,6 +199,8 @@ export function useDockState(
       onGraphCommitted,
       reconcilePendingApprovals,
       refreshJobHistory,
+      flushPendingStreamTokens,
+      flushPendingStreamTokensNow,
     ],
   );
 

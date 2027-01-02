@@ -8,6 +8,54 @@ const API_BASE = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000';
 
 export type DockStreamHandler = (ev: Record<string, unknown>) => void;
 
+/** Dev-only: filter console with `[dockTurn]` to trace SSE streaming. */
+function logDockSseEvent(
+  ev: Record<string, unknown>,
+  stats?: { tokenChunks: number; tokenChars: number },
+): void {
+  if (!import.meta.env.DEV) return;
+  const type = String(ev.type ?? 'unknown');
+  switch (type) {
+    case 'token': {
+      const content = typeof ev.content === 'string' ? ev.content : '';
+      console.info('[dockTurn] SSE token', {
+        chunk: stats?.tokenChunks,
+        charsSoFar: stats?.tokenChars,
+        chunkLen: content.length,
+        preview: content.slice(0, 120),
+      });
+      break;
+    }
+    case 'turn_end': {
+      const reply = typeof ev.reply === 'string' ? ev.reply : '';
+      console.info('[dockTurn] SSE turn_end', {
+        turn_id: ev.turn_id,
+        replyLen: reply.length,
+        worker_kind: ev.worker_kind,
+        dispatched: ev.dispatched,
+        tokenChunks: stats?.tokenChunks,
+        tokenChars: stats?.tokenChars,
+      });
+      break;
+    }
+    case 'turn_meta':
+      console.info('[dockTurn] SSE turn_meta', { turn_id: ev.turn_id, textLen: String(ev.text ?? '').length });
+      break;
+    case 'turn_aborted':
+      console.info('[dockTurn] SSE turn_aborted', { turn_id: ev.turn_id });
+      break;
+    case 'custom':
+      console.info('[dockTurn] SSE custom', {
+        source: ev.source,
+        worker: (ev.job as Record<string, unknown> | undefined)?.worker,
+        status: (ev.job as Record<string, unknown> | undefined)?.status,
+      });
+      break;
+    default:
+      console.info('[dockTurn] SSE', type, ev);
+  }
+}
+
 function parseSseChunk(part: string): Record<string, unknown> | null {
   const line = part.trim();
   if (!line.startsWith('data: ')) return null;
@@ -98,6 +146,13 @@ export async function streamVoiceConversation(
     text: opts.text.slice(0, 8000),
     turn_id: turnId,
   });
+  if (import.meta.env.DEV) {
+    console.info('[dockTurn] conversation/stream start', {
+      turn_id: turnId,
+      thread_id: opts.threadId,
+      textLen: opts.text.length,
+    });
+  }
 
   const res = await fetch(`${API_BASE}/api/conversation/turn/stream`, {
     method: 'POST',
@@ -115,12 +170,18 @@ export async function streamVoiceConversation(
 
   let turnEnd: Record<string, unknown> | undefined;
   let sawToken = false;
+  let tokenChunks = 0;
+  let tokenChars = 0;
   await consumeSse(
     res,
     (ev) => {
       if (ev.type === 'token') {
         sawToken = true;
+        const content = typeof ev.content === 'string' ? ev.content : '';
+        tokenChunks += 1;
+        tokenChars += content.length;
       }
+      logDockSseEvent(ev, { tokenChunks, tokenChars });
       opts.onEvent(ev);
       if (ev.type === 'turn_end') turnEnd = ev;
       if (ev.type === 'turn_aborted') turnEnd = ev;
