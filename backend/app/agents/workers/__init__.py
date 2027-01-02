@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from app.agents.routing.supervisor_invoke import invoke_supervisor_route
 from app.agents.workers._support import _scorer_node
-from app.agents.workers.conversation import conversation_worker
+from app.agents.workers.conversation import astream_conversation_worker, conversation_worker
 from app.agents.workers.gist import gist_worker
 from app.agents.workers.intradoc import intradoc_worker
 from app.agents.workers.job_control import job_control_worker
@@ -19,6 +19,7 @@ from app.tools import fetch as fetch_tool
 
 __all__ = [
     "_scorer_node",
+    "astream_conversation_worker",
     "conversation_worker",
     "fetch_tool",
     "gist_worker",

@@ -29,7 +29,7 @@ def utterance_facts_from_turn_state(
     thread_id: str,
     briefing: dict[str, Any],
 ) -> dict[str, Any]:
-    """Build ``utterance_facts`` for ``astream_conversation_reply`` from ``turn_state``."""
+    """Build ``utterance_facts`` for ``astream_conversation_worker`` from ``turn_state``."""
     decision = SupervisorPlan.model_validate(turn_state.get("supervisor_decision") or {})
     conv_task = conversation_task_from_plan(decision)
     brief = supervisor_brief_from_task(conv_task)

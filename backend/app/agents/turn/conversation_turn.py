@@ -9,7 +9,7 @@ from typing import Any
 
 from app.agents.jobs import job_runtime
 from app.agents.session.session_plane import persisted_custom_fields_for_checkpoint
-from app.agents.turn.dock_reply_stream import astream_conversation_reply
+from app.agents.turn.context import dispatch_snapshot
 from app.agents.turn.graph import dispatch_tasks, invoke_turn_graph
 from app.agents.turn.journal import (
     begin_turn_journal,
@@ -21,8 +21,9 @@ from app.agents.turn.journal import (
 )
 from app.agents.turn.state import TurnState
 from app.agents.turn.turn_routing_meta import final_work_queue_worker, turn_end_route_label
+from app.agents.workers.conversation import astream_conversation_worker
 from app.config import settings
-from app.db import get_store
+from app.db import ToolContext, get_store
 from app.services.llm_tracer import llm_tracer
 from app.services.routing_turn_logger import log_routing_turn
 
@@ -40,7 +41,7 @@ async def astream_conversation_turn(
 
     Order (supervisor-centric orchestration):
     1. Journal + planning graph (Supervisor + materialize + checkpoint projection).
-    2. **Overlap:** ``astream_conversation_reply`` (reads ``turn_state`` / conversation task)
+    2. **Overlap:** ``astream_conversation_worker`` (Supervisor conversation task)
        **while** ``dispatch_tasks`` enqueues **all** ``work_queue`` specialist rows.
     3. Emit per-job ``custom`` cards, commit journal, ``turn_end`` metadata for the dock.
     """
@@ -76,7 +77,7 @@ async def _astream_conversation_turn_body(
     # Turn journal: baseline checkpoint so revert/abort can undo partial work this turn.
     begin_turn_journal(thread_id, turn_id)
     set_pending_user_text(thread_id, turn_id, text)
-    project = get_store().get_project(project_id)
+    get_store().get_project(project_id)
     yield {"type": "turn_meta", "turn_id": turn_id, "text": (text or "")[:8000]}
     _log.info(
         "conversation_stream thread_id=%s project_id=%s text_len=%d",
@@ -99,35 +100,35 @@ async def _astream_conversation_turn_body(
 
     turn_context = turn_state.get("turn_context") or {}
     merged_fields = turn_context.get("custom_fields") or {}
-    scope = project.introduction or ""
     briefing = dict(
         turn_state.get("session_briefing") or turn_context.get("session_briefing") or {}
     )
     tokens: list[str] = []
 
-    # --- Phase 2: assistant reply + dispatch (overlapped) ---
-    # Conversation prose from the Supervisor ``conversation`` task brief on ``turn_state``
-    # (see ``astream_conversation_reply`` / ``conversation_task.py``)—not from worker job output.
-    # ``dispatch_tasks`` runs the full ``work_queue`` in a thread parallel to token streaming;
-    # we do not wait for gist/link **completion**, only for enqueue bookkeeping before ``turn_end``.
+    # --- Phase 2: conversation worker stream + specialist dispatch (overlapped) ---
+    store = get_store()
+    worker_ctx = ToolContext(project_id=project_id, thread_id=thread_id, store=store)
+    worker_context = dispatch_snapshot(
+        turn_context,
+        supervisor_decision=turn_state.get("supervisor_decision"),
+        turn_id=turn_id,
+        user_text=text,
+    )
+    worker_context["turn_state"] = turn_state
+    worker_context["session_briefing"] = briefing
+
     enqueue_task: asyncio.Task[TurnState] | None = None
     if not turn_state.get("clarify") and not is_aborted(turn_id):
         enqueue_task = asyncio.create_task(
             asyncio.to_thread(dispatch_tasks, turn_state),
         )
 
-    async for ev in astream_conversation_reply(
-        turn_state=turn_state,
-        text=text,
-        briefing=briefing,
-        project_scope=scope,
-        user_fields=merged_fields,
-        thread_id=thread_id,
-        tokens=tokens,
-    ):
+    async for ev in astream_conversation_worker(worker_ctx, text, context=worker_context):
         if is_aborted(turn_id):
             break
-        yield ev  # typically ``token`` chunks; clarify uses the same stream helper
+        if ev.get("type") == "token":
+            tokens.append(str(ev.get("content") or ""))
+        yield ev
 
     if enqueue_task is not None:
         turn_state = await enqueue_task

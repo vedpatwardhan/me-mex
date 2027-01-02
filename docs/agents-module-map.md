@@ -10,7 +10,7 @@ Production code lives in subpackages only (`app/agents/<pkg>/`). Import canonica
 
 | Subpackage | Responsibility |
 |------------|----------------|
-| [`turn/`](../backend/app/agents/turn/) | HTTP turn orchestration, LangGraph (`invoke_turn_graph`), journal, conversation utterances, post-graph dock reply stream |
+| [`turn/`](../backend/app/agents/turn/) | HTTP turn orchestration, LangGraph (`invoke_turn_graph`), journal, conversation utterance prompts |
 | [`session/`](../backend/app/agents/session/) | Checkpoint, `build_session_briefing`, session SSE pub/sub |
 | [`jobs/`](../backend/app/agents/jobs/) | Job executor, DAG/affinity, graph commits after workers |
 | [`routing/`](../backend/app/agents/routing/) | Supervisor routing policy, materializer, reference/source resolution |
@@ -21,7 +21,7 @@ Production code lives in subpackages only (`app/agents/<pkg>/`). Import canonica
 
 | API | Primary modules (canonical import) |
 |-----|-------------------------------------|
-| `POST /api/conversation/turn/stream` | `turn.conversation_turn` → `turn.graph` → `turn.execute` → `jobs.job_runtime` / `workers`; tokens via `turn.dock_reply_stream` |
+| `POST /api/conversation/turn/stream` | `turn.conversation_turn` → `turn.graph` → `workers.conversation.astream_conversation_worker` + `turn.execute` → `jobs.job_runtime` / `workers.*` |
 | `POST /api/agent/resume` (reorg) | `hitl.approval_resume` |
 | `POST /api/agent/turn/revert`, `GET /api/agent/turns` | `turn.journal`, `turn.revert` |
 | `GET /api/agent/session/briefing`, session SSE | `session.session_plane`, `session.session_events` |
@@ -33,10 +33,10 @@ flowchart TB
   conv[turn.conversation_turn]
   graph[turn.graph]
   exec[turn.execute]
-  reply[turn.dock_reply_stream]
+  cw[workers.conversation]
   routes --> conv
   conv --> graph --> exec
-  conv --> reply
+  conv --> cw
   exec --> job_runtime[jobs.job_runtime]
   job_runtime --> workers
 ```
@@ -50,13 +50,12 @@ flowchart TB
 | `conversation_turn.py` | Yes | Turn journal, invoke graph, SSE orchestration |
 | `graph.py` | Yes | LangGraph: `invoke_turn_graph`, scope → dispatch |
 | `execute.py` | Yes | Materialize + dispatch graph nodes |
-| `dock_reply_stream.py` | Yes | Post-graph dock assistant text streaming (SSE tokens) |
 | `state.py` | Yes | LangGraph `TurnState` TypedDict |
 | `context.py` | Yes | `TurnContext`, `build_turn_context`, `merge_resolved_refs_in_place`, `dispatch_snapshot` |
 | `journal.py` | Yes | Abort, commit, revert ledger |
 | `revert.py` | Yes | Effect inverses for revert |
 | `conversation_utterance.py` | Yes | Conversation LLM prompts + stream |
-| `utterance_facts.py` | Yes | Shared job-status facts for dock reply stream |
+| `utterance_facts.py` | Yes | Shared job-status facts for conversation worker |
 
 ### `agents.routing`
 
@@ -97,6 +96,7 @@ flowchart TB
 
 | Module | On dock path | Role |
 |--------|--------------|------|
+| `conversation.py` | Yes | `astream_conversation_worker` (dock SSE tokens) + sync `conversation_worker` |
 | `__init__.py` | Yes | `route_intent` + worker implementations |
 
 ### `agents.hitl`

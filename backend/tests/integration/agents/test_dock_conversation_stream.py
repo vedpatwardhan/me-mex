@@ -11,6 +11,38 @@ from tests.sse_util import iter_sse_data
 pytestmark = [pytest.mark.dock_turn_plane, *LLM]
 
 
+def test_dock_turn_invokes_conversation_worker_stream(
+    client, project, dock_context_json, monkeypatch
+):
+    from app.agents.turn import conversation_turn as conversation_turn_mod
+    from app.agents.workers import conversation as conversation_mod
+
+    calls: list[dict | None] = []
+    original = conversation_mod.astream_conversation_worker
+
+    async def spy(ctx, text, *, context=None):
+        calls.append(context)
+        async for ev in original(ctx, text, context=context):
+            yield ev
+
+    monkeypatch.setattr(conversation_turn_mod, "astream_conversation_worker", spy)
+    r = client.post(
+        "/api/conversation/turn/stream",
+        json={
+            "text": "hello",
+            "thread_id": "dock-stream-worker-spy",
+            "context_json": dock_context_json,
+        },
+    )
+    assert r.status_code == 200
+    list(iter_sse_data(r))
+    assert len(calls) == 1
+    ctx = calls[0] or {}
+    turn_state = ctx.get("turn_state") or {}
+    assert turn_state.get("supervisor_decision")
+    assert ctx.get("session_briefing") is not None
+
+
 def test_conversation_turn_stream(client, project, dock_context_json):
     r = client.post(
         "/api/conversation/turn/stream",

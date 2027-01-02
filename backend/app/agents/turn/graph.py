@@ -179,7 +179,7 @@ def get_compiled_turn_graph():
 def dispatch_tasks(state: TurnState) -> TurnState:
     """Run ``work_queue`` via ``dispatch_turn_jobs``; refresh checkpoint projection.
 
-    Called from ``astream_conversation_turn`` (overlapped with token streaming), not from
+    Called from ``astream_conversation_turn`` (overlapped with conversation worker stream), not from
     ``invoke_turn_graph``. Clarify turns skip this entirely in ``conversation_turn``; materialize
     leaves ``dispatch_pending`` false and no ``work_queue``.
     """
@@ -198,7 +198,7 @@ def invoke_turn_graph(
     """Run the planning graph synchronously (Supervisor + materialize only).
 
     Returns ``turn_state`` with ``supervisor_decision``, ``work_queue``, and ``session_briefing``.
-    Conversation streaming and ``dispatch_tasks`` run in ``astream_conversation_turn`` afterward.
+    ``astream_conversation_worker`` and ``dispatch_tasks`` run in ``astream_conversation_turn`` afterward.
 
     HTTP passes raw ``text`` + ``context_json`` once; only ``turn_context`` is kept on ``TurnState``.
     """

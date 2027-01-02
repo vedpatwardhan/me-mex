@@ -9,11 +9,12 @@ from typing import Any
 
 from app.agents.session.session_events import publish_session_event
 from app.agents.session.session_plane import append_transcript_turn
-from app.agents.turn.dock_reply_stream import astream_conversation_reply
+from app.agents.turn.context import dispatch_snapshot
 from app.agents.turn.graph import dispatch_tasks, invoke_turn_graph
 from app.agents.turn.journal import begin_turn_journal, commit_turn_journal, new_turn_id
 from app.agents.turn.turn_routing_meta import final_work_queue_worker, turn_end_route_label
-from app.db import get_store
+from app.agents.workers.conversation import astream_conversation_worker
+from app.db import ToolContext, get_store
 from app.services.llm_tracer import llm_tracer
 from app.services.routing_turn_logger import log_routing_turn
 
@@ -53,7 +54,7 @@ async def astream_completion_turn(
 ) -> None:
     """Run completion Supervisor + Conversation; publish proactive SSE tokens."""
     store = get_store()
-    project = store.get_project(project_id)
+    store.get_project(project_id)
     turn_id = new_turn_id()
     llm_tracer.set_turn_context(
         turn_id=turn_id,
@@ -81,8 +82,6 @@ async def astream_completion_turn(
         briefing = dict(
             turn_state.get("session_briefing") or turn_context.get("session_briefing") or {}
         )
-        scope = project.introduction or ""
-        merged_fields = turn_context.get("custom_fields") or {}
         tokens: list[str] = []
         publish_session_event(
             thread_id,
@@ -93,22 +92,26 @@ async def astream_completion_turn(
                 "source": "proactive",
             },
         )
-        async for ev in astream_conversation_reply(
-            turn_state=turn_state,
-            text="",
-            briefing=briefing,
-            project_scope=scope,
-            user_fields=merged_fields,
-            thread_id=thread_id,
-            tokens=tokens,
-        ):
+        worker_ctx = ToolContext(project_id=project_id, thread_id=thread_id, store=store)
+        worker_context = dispatch_snapshot(
+            turn_context,
+            supervisor_decision=turn_state.get("supervisor_decision"),
+            turn_id=turn_id,
+            user_text="",
+        )
+        worker_context["turn_state"] = turn_state
+        worker_context["session_briefing"] = briefing
+
+        async for ev in astream_conversation_worker(worker_ctx, "", context=worker_context):
             if ev.get("type") == "token":
+                piece = str(ev.get("content") or "")
+                tokens.append(piece)
                 publish_session_event(
                     thread_id,
                     {
                         "type": "completion_token",
                         "turn_id": turn_id,
-                        "content": ev.get("content"),
+                        "content": piece,
                         "source": "proactive",
                         "job_id": job.get("job_id"),
                     },

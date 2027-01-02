@@ -295,7 +295,7 @@ Every non-clarify `SupervisorPlan` with `tasks` must include **exactly one** `co
 
 | Turn kind | Planner | User-visible text | Job enqueue |
 |-----------|---------|-------------------|-------------|
-| **User** (`POST /api/conversation/turn/stream`) | One Supervisor call | Conversation LLM streams from the `conversation` task brief (+ planned workers / `job_ids` when available) **without waiting** for specialist workers to **finish** | [`dispatch_tasks`](../backend/app/agents/turn/graph.py) overlaps Conversation streaming (enqueue starts in parallel, not after worker terminal) |
+| **User** (`POST /api/conversation/turn/stream`) | One Supervisor call | [`astream_conversation_worker`](../backend/app/agents/workers/conversation.py) streams from the Supervisor `conversation` task brief (+ planned workers / `job_ids` when available) **without waiting** for specialist workers to **finish** | [`dispatch_tasks`](../backend/app/agents/turn/graph.py) overlaps conversation worker stream (enqueue starts in parallel, not after worker terminal) |
 | **Job create / running / pending** | None | Dock `job_update` / cards only | — |
 | **Job terminal** (`done`, `error`, `cancelled`, `awaiting_approval`) | **Completion** Supervisor (`turn_kind: worker_completion`) | Same Conversation utterance chain; tokens on session SSE as `completion_token` / `completion_turn_end` | No specialist re-dispatch unless Supervisor plans new work on a later **user** turn |
 
@@ -526,7 +526,7 @@ HITL: user approve / voice token → Command(resume=…) same thread_id
 Barge-in → cancel foreground TTS/stream only; debounce proactive TTS per job_id
 ```
 
-**Today on `main`:** Voice uses **`astream_conversation_turn`** → **`invoke_turn_graph`** for routing/dispatch; conversation streams post-graph. Reorg HITL uses **`resume_approval`** via `POST /api/agent/resume` (reorg only).
+**Today on `main`:** Voice uses **`astream_conversation_turn`** → **`invoke_turn_graph`** for routing/dispatch; dock tokens via **`astream_conversation_worker`**. Reorg HITL uses **`resume_approval`** via `POST /api/agent/resume` (reorg only).
 
 ### 12.11 Conversation-first voice (normative)
 

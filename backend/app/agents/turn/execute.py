@@ -54,8 +54,8 @@ def materialize_turn_dispatches(state: TurnState) -> dict[str, Any]:
     """Turn graph node: validate Supervisor plan and build ``work_queue`` only.
 
     No worker handlers run here — every dispatched task is executed in ``dispatch_tasks``.
-    Conversation reply text comes from the Supervisor ``conversation`` task row; ``dock_reply_stream`` reads
-    that plan, not jobs created in this node.
+    Dock speak is ``astream_conversation_worker`` in ``conversation_turn`` (reads the Supervisor
+    ``conversation`` task row on ``turn_state``). This node only builds ``work_queue`` for specialists.
     """
     # --- Inputs from prior graph nodes (scope, resolve, supervisor) ---
     store = get_store()
@@ -87,8 +87,8 @@ def materialize_turn_dispatches(state: TurnState) -> dict[str, Any]:
     dispatch_decisions: list[WorkerRoute] = list(expanded.decisions)
 
     # --- Phase 2: who actually gets a work_queue row? ---
-    # The mandatory conversation row is kept in materialized_decisions for dock reply; it is not
-    # enqueued. Everything else that needs a job (or sync handler) goes through queued_decisions.
+    # The mandatory conversation row stays in materialized_decisions for the conversation worker;
+    # it is not enqueued on ``work_queue``. Specialists go through ``queued_decisions``.
     queued_decisions = [
         route
         for route in dispatch_decisions
@@ -309,8 +309,9 @@ def _run_inline_dispatch(
 def dispatch_turn_jobs(state: TurnState) -> dict[str, Any]:
     """Turn graph node: run whatever ``materialize_turn_dispatches`` put on ``work_queue``.
 
-    Speak/conversation already happened from the plan; this node only creates jobs and runs
-    workers. Each ``work_queue`` row ``kind`` is ``inline`` (job_control / ``propose_reorg``),
+    Foreground conversation stream runs in ``conversation_turn``; this node only creates jobs and
+    runs specialist workers. Each ``work_queue`` row ``kind`` is ``inline`` (job_control /
+    ``propose_reorg``),
     ``pending`` (blocked or deferred chain), or ``background`` (gist, link, …).
     """
     # --- Inputs from materialize (work_queue is the sole execution list) ---
