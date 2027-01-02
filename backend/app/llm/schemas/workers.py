@@ -61,6 +61,7 @@ IntradocIntent = Literal[
 ]
 LinkIntent = Literal[
     "create_link",
+    "propose_link",
     "delete_link",
     "update_link",
 ]
@@ -129,6 +130,10 @@ INTENT_DESCRIPTIONS: dict[str, dict[str, str]] = {
         "create_link": (
             "Hubs ``target_ids`` only; ROOT on ``root_id`` or omit when ``defer`` after gist (#8). "
             "Genesis ⇒ ``target_ids`` = ``symbols.genesis`` only."
+        ),
+        "propose_link": (
+            "Score placement after ingest: ``defer`` + ``after_affinity_keys`` on gist/intradoc; "
+            "omit ``root_id`` and ``target_ids`` until predecessor completes."
         ),
         "delete_link": ("Remove edge."),
         "update_link": ("Edge metadata."),

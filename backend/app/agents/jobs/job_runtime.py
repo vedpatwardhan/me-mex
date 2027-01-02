@@ -289,7 +289,10 @@ def _finish_job(job_id: str, output: dict[str, Any], *, project_id: str | None =
         job = _jobs.get(job_id)
         if not job or job.get("status") in {"cancelled", "deleted"}:
             return
-        awaiting = bool(output.get("approval_id")) and output.get("approval_type") == "reorg"
+        awaiting = bool(output.get("approval_id")) and output.get("approval_type") in (
+            "reorg",
+            "placement",
+        )
         job["status"] = (
             "error" if output.get("error") else "awaiting_approval" if awaiting else "done"
         )

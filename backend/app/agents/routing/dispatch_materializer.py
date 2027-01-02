@@ -366,6 +366,22 @@ def _validate_task(
                 detail={"job_id": job_id},
             )
 
+    if route.worker == "link" and route.intent == "propose_link" and route.dispatch:
+        from app.agents.jobs.job_chain_resolve import route_declares_chain
+
+        if route.target_ids or str(route.target_id or "").strip():
+            return ClarificationDetail(
+                code="link_resolution",
+                detail={"message": "propose_link must not include target_ids."},
+            )
+        if not route_declares_chain(route):
+            return ClarificationDetail(
+                code="link_resolution",
+                detail={
+                    "message": "propose_link requires defer or after_job_ids/after_affinity_keys."
+                },
+            )
+
     if (
         route.worker == "link"
         and route.intent == "create_link"

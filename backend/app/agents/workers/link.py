@@ -3,9 +3,15 @@
 from __future__ import annotations
 
 from app.agents.jobs.artifact_commit import apply_placement
-from app.agents.workers._support import _job_checkpoint
-from app.db import ToolContext
+from app.agents.workers._support import _job_checkpoint, _scorer_node
+from app.db import Store, ToolContext
 from app.errors import NotFoundError
+from app.models import NodeKind
+from app.services.decision_scorer import ScorerNode, get_decision_scorer
+from app.services.decision_trace_context import decision_trace_scope
+
+_PLACEMENT_FRONTIER_CAP = 32
+_PLACEMENT_TOP_K = 5
 
 
 def link_worker(ctx: ToolContext, context: dict) -> dict:
@@ -17,6 +23,8 @@ def link_worker(ctx: ToolContext, context: dict) -> dict:
         return _delete_link(ctx, context)
     if intent == "update_link":
         return _update_link(ctx, context)
+    if intent == "propose_link":
+        return _propose_link(ctx, context)
     return _create_link(ctx, context)
 
 
@@ -69,6 +77,120 @@ def _update_link(ctx: ToolContext, context: dict) -> dict:
     note = str(decision.get("content") or fields.get("edge_note") or "")
     reorg_tools.update_edge_note(ctx, edge_id=edge_id, note=note)
     return {"reply": "Connection note updated.", "graph_write": True, "edge_id": edge_id}
+
+
+def _placement_target_node_ids(store: Store, project_id: str, *, exclude_root_id: str) -> list[str]:
+    """Mutable hubs and insights eligible as link targets (graph-backed only)."""
+    proj = store.get_project(project_id)
+    ids: list[str] = []
+    seen: set[str] = set()
+
+    def add(nid: str | None) -> None:
+        if not nid or nid == exclude_root_id or nid in seen:
+            return
+        try:
+            node = store.get_node(str(nid))
+        except NotFoundError:
+            return
+        if node.project_id != project_id:
+            return
+        if node.node_kind == NodeKind.CONCEPT_I:
+            return
+        kind = node.node_kind.value
+        if kind in {"CONCEPT_M", "INSIGHT", "ROOT", "NOTE", "TODO"}:
+            seen.add(node.id)
+            ids.append(node.id)
+
+    add(str(proj.genesis_node_id or "").strip() or None)
+    for node in store.list_nodes(project_id):
+        if node.id == exclude_root_id:
+            continue
+        if node.node_kind.value in {"CONCEPT_M", "INSIGHT"}:
+            add(node.id)
+        if len(ids) >= _PLACEMENT_FRONTIER_CAP:
+            break
+    return ids[:_PLACEMENT_FRONTIER_CAP]
+
+
+def _score_placement_candidates(
+    ctx: ToolContext,
+    *,
+    root_id: str,
+    context: dict,
+) -> list[tuple[str, float]]:
+    """DecisionScorer over real placement frontier; returns sorted (node_id, score)."""
+    _job_checkpoint(context)
+    store = ctx.store
+    project_id = ctx.project_id
+    try:
+        root = store.get_node(root_id)
+    except NotFoundError:
+        return []
+    query = ScorerNode(
+        id=root.id,
+        title=root.title or "",
+        node_kind=root.node_kind.value,
+        description=(root.description or "")[:2000],
+    )
+    frontier_ids = _placement_target_node_ids(store, project_id, exclude_root_id=root_id)
+    if not frontier_ids:
+        return []
+    frontier = [_scorer_node(store, nid) for nid in frontier_ids]
+    with decision_trace_scope(ctx, "placement"):
+        probs = get_decision_scorer().score(query, frontier)
+    ranked = sorted(probs.items(), key=lambda item: item[1], reverse=True)
+    return [(nid, float(score)) for nid, score in ranked[:_PLACEMENT_TOP_K] if nid != root_id]
+
+
+def _propose_link(ctx: ToolContext, context: dict) -> dict:
+    from app.agents.routing.dispatch_context import dispatch_root_id
+    from app.tools import dock as dock_tools
+
+    decision = context.get("supervisor_decision") or {}
+    root_id = str(decision.get("root_id") or "").strip()
+    if not root_id:
+        resolved = dispatch_root_id(context, store=ctx.store, project_id=ctx.project_id)
+        root_id = str(resolved or "").strip()
+    if not root_id:
+        return {
+            "reply": "Could not resolve the paper ROOT for placement.",
+            "graph_write": False,
+            "error": True,
+        }
+    _job_checkpoint(context)
+    ranked = _score_placement_candidates(ctx, root_id=root_id, context=context)
+    if not ranked:
+        return {
+            "reply": "No placement targets on the graph yet.",
+            "graph_write": False,
+            "error": True,
+        }
+    try:
+        root = ctx.store.get_node(root_id)
+    except NotFoundError:
+        return {
+            "reply": "The source ROOT was not found in this project.",
+            "graph_write": False,
+            "error": True,
+        }
+    title = f"Connect “{root.title or 'paper'}” on the graph?"
+    approval_id = dock_tools.enqueue_pending_approval(
+        ctx,
+        approval_type="placement",
+        title=title,
+        payload={
+            "root_id": root_id,
+            "candidates": ranked,
+        },
+    )
+    return {
+        "reply": "Placement options are in the dock for your review.",
+        "graph_write": False,
+        "approval_id": approval_id,
+        "approval_type": "placement",
+        "awaiting_approval": True,
+        "root_id": root_id,
+    }
 
 
 def _create_link(ctx: ToolContext, context: dict) -> dict:

@@ -34,7 +34,7 @@ def resume_approval(
         raise NotFoundError(approval_id)
     approval_type = pending.get("approval_type") or ""
 
-    if action == "approve" and approval_type != "reorg":
+    if action == "approve" and approval_type not in ("reorg", "placement"):
         if approval_type in _REMOVED_APPROVAL_TYPES:
             raise ValueError(
                 f"{approval_type} dock approvals are removed; changes commit in the worker job. "
@@ -60,6 +60,27 @@ def resume_approval(
             "approval_type": item.approval_type,
             "graph_write": False,
             "reply": _approval_reply(item.approval_type, item.title, {}, action="dismiss"),
+        }
+
+    if approval_type == "placement":
+        from app.agents.jobs.artifact_commit import apply_placement
+
+        payload = dict(item.payload or {})
+        turn_id = (context_json or {}).get("turn_id")
+        result = apply_placement(
+            ctx,
+            payload=payload,
+            thread_id=thread_id,
+            turn_id=str(turn_id) if turn_id else None,
+        )
+        job_runtime.resolve_approval_job(thread_id, approval_id, "approve")
+        graph_write = bool(result.get("graph_write"))
+        return {
+            "status": "approved",
+            "approval_id": approval_id,
+            "approval_type": "placement",
+            "graph_write": graph_write,
+            "reply": result.get("reply") or _approval_reply("placement", item.title, result),
         }
 
     from app.agents.reorg.commit import commit_reorg_split

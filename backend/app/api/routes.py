@@ -458,10 +458,11 @@ def agent_resume(body: AgentResumeRequest):
         raise HTTPException(400, "active_project_id required")
     pending = store.list_pending(project_id, body.thread_id)
     match = next((i for i in pending if str(i.id) == str(body.approval_id)), None)
-    if not match or match.approval_type != "reorg":
+    if not match or match.approval_type not in ("reorg", "placement"):
         raise HTTPException(
             410,
-            "Only reorg layout changes are confirmed here; other writes auto-commit—revert the turn to undo.",
+            "Only reorg layout and link placement proposals are confirmed here; "
+            "other writes auto-commit—revert the turn to undo.",
         )
     try:
         return resume_approval(

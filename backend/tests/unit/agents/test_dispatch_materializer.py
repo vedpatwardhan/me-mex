@@ -465,6 +465,53 @@ def test_create_link_without_root_clarifies():
     assert r.clarification.code == "link_root_required"
 
 
+def test_propose_link_requires_chain_metadata():
+    decision = _plan(
+        RouteTask(
+            worker="link",
+            intent="propose_link",
+            dispatch=True,
+        ),
+    )
+    r = materialize_dispatches(
+        decision,
+        utterance="gist paper",
+        custom_fields={},
+        session_jobs={},
+    )
+    assert r.decisions == []
+    assert r.clarification is not None
+    assert r.clarification.code == "link_resolution"
+
+
+def test_propose_link_chained_after_gist_materializes():
+    decision = _plan(
+        RouteTask(
+            worker="gist",
+            intent="create_gist",
+            dispatch=True,
+            source_reference="https://arxiv.org/pdf/2601.00001",
+        ),
+        RouteTask(
+            worker="link",
+            intent="propose_link",
+            dispatch=True,
+            defer=True,
+            after_affinity_keys=["gist"],
+        ),
+    )
+    r = materialize_dispatches(
+        decision,
+        utterance="summarize",
+        custom_fields={"paper": "https://arxiv.org/pdf/2601.00001"},
+        session_jobs={},
+    )
+    assert r.clarification is None
+    propose = next(d for d in _specialist_routes(r) if d.intent == "propose_link")
+    assert propose.defer is True
+    assert not propose.target_ids
+
+
 def test_delete_link_resolves_edge_from_root_and_target(store, project):
     from app.db import ToolContext
     from app.tools import gist
