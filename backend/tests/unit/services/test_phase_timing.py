@@ -27,3 +27,29 @@ def test_log_phase_persists_jsonl(monkeypatch, tmp_path):
     assert row["latency_ms"] == 12.5
     assert row["char_count"] == 100
     assert "timestamp" in row
+
+
+def test_log_phase_merges_turn_correlation(monkeypatch, tmp_path):
+    from app.services import llm_tracer
+
+    monkeypatch.setattr(settings, "PIPELINE_METRICS_ENABLED", True)
+    monkeypatch.setenv("PIPELINE_METRICS_DIR", str(tmp_path))
+    llm_tracer._turn_id.set("turn_test")
+    llm_tracer._thread_id.set("thread_test")
+    llm_tracer._project_id.set("proj_test")
+    try:
+        log_phase("turn_graph", "supervisor_route", 5.0)
+    finally:
+        llm_tracer.llm_tracer.clear_turn_context()
+    files = list(tmp_path.glob("*.jsonl"))
+    row = json.loads(files[0].read_text(encoding="utf-8").strip())
+    assert row["turn_id"] == "turn_test"
+    assert row["thread_id"] == "thread_test"
+    assert row["project_id"] == "proj_test"
+
+
+def test_message_chars_counts_prompt_size():
+    from app.services.phase_timing import message_chars
+
+    n = message_chars([{"role": "user", "content": "ab"}, {"role": "system", "content": "cde"}])
+    assert n == 5

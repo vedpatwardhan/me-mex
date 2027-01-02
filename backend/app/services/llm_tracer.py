@@ -19,6 +19,24 @@ _job_id: ContextVar[str | None] = ContextVar("llm_tracer_job_id", default=None)
 _parent_turn_id: ContextVar[str | None] = ContextVar("llm_tracer_parent_turn_id", default=None)
 
 
+def pipeline_correlation_fields() -> dict[str, str]:
+    """Ids for ``pipeline_metrics`` rows on the active turn or job."""
+    out: dict[str, str] = {}
+    if turn_id := _turn_id.get():
+        out["turn_id"] = turn_id
+    if thread_id := _thread_id.get():
+        out["thread_id"] = thread_id
+    if project_id := _project_id.get():
+        out["project_id"] = project_id
+    if turn_kind := _turn_kind.get():
+        out["turn_kind"] = turn_kind
+    if job_id := _job_id.get():
+        out["job_id"] = job_id
+    if parent_turn_id := _parent_turn_id.get():
+        out["parent_turn_id"] = parent_turn_id
+    return out
+
+
 def llm_provenance() -> str:
     """``production`` vs ``test`` for training export filters."""
     import os
@@ -177,15 +195,33 @@ class LLMTracer:
         """
         try:
             from app.config import settings
-
-            if not settings.LLM_TRACE_LOG_ENABLED:
-                return None
-
             from app.services.llm_task_catalog import lookup_task_spec
+            from app.services.phase_timing import log_llm_pipeline_metric
             from app.services.prompt_bundle_hashes import prompt_bundle_hashes_for_task
 
             resolved_caller = self._resolve_caller(caller)
             task_spec = lookup_task_spec(resolved_caller)
+
+            def _emit_pipeline_metric() -> None:
+                log_llm_pipeline_metric(
+                    task_id=task_spec.task_id,
+                    caller=resolved_caller,
+                    model=model,
+                    latency_ms=float(duration_seconds) * 1000,
+                    max_tokens=max_tokens,
+                    messages=messages,
+                    response_raw=response_raw,
+                    status=status,
+                    attempts=attempts,
+                    prompt_tokens=prompt_tokens,
+                    completion_tokens=completion_tokens,
+                    finish_reason=finish_reason,
+                )
+
+            if not settings.LLM_TRACE_LOG_ENABLED:
+                _emit_pipeline_metric()
+                return None
+
             session_id = self.get_session_id()
 
             # Monotonically increment step counter across threads within the session
@@ -291,6 +327,7 @@ class LLMTracer:
             with open(index_path, "a", encoding="utf-8") as f:
                 f.write(json.dumps(index_entry) + "\n")
 
+            _emit_pipeline_metric()
             return trace_path
         except OSError as e:
             # Completely fail-safe: never disrupt main application logic

@@ -89,6 +89,7 @@ def _transcribe_sync(data: bytes, filename: str) -> dict[str, Any]:
     duration_sec = -1.0
     peak = 0.0
     rms = 0.0
+    stt_start = time.perf_counter()
     try:
         audio, peak, rms = _prepare_waveform(tmp_path)
         model = _get_whisper()
@@ -98,6 +99,17 @@ def _transcribe_sync(data: bytes, filename: str) -> dict[str, Any]:
         text = " ".join(seg.text.strip() for seg in segments).strip()
     finally:
         Path(tmp_path).unlink(missing_ok=True)
+        from app.services.phase_timing import log_phase
+
+        log_phase(
+            "voice",
+            "stt_transcribe",
+            (time.perf_counter() - stt_start) * 1000,
+            audio_bytes=len(data),
+            transcript_chars=len(text),
+            audio_duration_sec=duration_sec,
+            language=language,
+        )
 
     if not text and len(data) > 1000:
         _log.warning(

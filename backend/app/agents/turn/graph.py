@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import logging
+import time
+from collections.abc import Callable
+from functools import wraps
 from typing import Any, Literal
 
 from langgraph.checkpoint.memory import MemorySaver
@@ -19,11 +23,54 @@ from app.agents.turn.execute import dispatch_turn_jobs, materialize_turn_dispatc
 from app.agents.turn.journal import append_turn_effect
 from app.agents.turn.state import TurnState
 from app.db import get_store
+from app.services.phase_timing import log_phase
 
 _log = logging.getLogger("memex.v2.turn_graph")
 _turn_checkpointer = MemorySaver()
 
 
+def _graph_metric_fields(state: TurnState) -> dict[str, Any]:
+    text = state.get("text") or ""
+    return {
+        "turn_id": state.get("turn_id"),
+        "thread_id": state.get("thread_id"),
+        "project_id": state.get("project_id"),
+        "user_text_len": len(text),
+    }
+
+
+def _timed_graph_node(
+    phase: str,
+) -> Callable[[Callable[..., dict[str, Any]]], Callable[..., dict[str, Any]]]:
+    def decorator(fn: Callable[..., dict[str, Any]]) -> Callable[..., dict[str, Any]]:
+        @wraps(fn)
+        def wrapped(state: TurnState) -> dict[str, Any]:
+            start = time.perf_counter()
+            out = fn(state)
+            ms = (time.perf_counter() - start) * 1000
+            fields = _graph_metric_fields(state)
+            merged = out if isinstance(out, dict) else {}
+            if phase == "resolve_references":
+                tc = merged.get("turn_context") or state.get("turn_context") or {}
+                refs = (tc.get("resolved_refs") or {}).get("node_ids") or []
+                fields["resolved_node_count"] = len(refs)
+            elif phase == "supervisor_route":
+                decision = (
+                    merged.get("supervisor_decision") or state.get("supervisor_decision") or {}
+                )
+                fields["supervisor_task_count"] = len(decision.get("tasks") or [])
+            elif phase == "materialize_dispatches":
+                wq = merged.get("work_queue") or state.get("work_queue") or []
+                fields["work_queue_len"] = len(wq)
+            log_phase("turn_graph", phase, ms, **fields)
+            return out
+
+        return wrapped
+
+    return decorator
+
+
+@_timed_graph_node("project_scope_gate")
 def project_scope_gate_node(state: TurnState) -> dict[str, Any]:
     """Record project-scope readiness before routing (introduction text set)."""
     store = get_store()
@@ -35,6 +82,7 @@ def project_scope_gate_node(state: TurnState) -> dict[str, Any]:
     }
 
 
+@_timed_graph_node("resolve_references")
 def resolve_references_node(state: TurnState) -> dict[str, Any]:
     """LangGraph node: utterance + pins → ``resolved_refs``, then enrich ``turn_context``.
 
@@ -60,6 +108,7 @@ def resolve_references_node(state: TurnState) -> dict[str, Any]:
     return {**state, "turn_context": turn_context}
 
 
+@_timed_graph_node("supervisor_route")
 def supervisor_route_node(state: TurnState) -> dict[str, Any]:
     """One Supervisor routing pass (sync LLM)."""
     store = get_store()
@@ -101,6 +150,7 @@ def supervisor_route_node(state: TurnState) -> dict[str, Any]:
     }
 
 
+@_timed_graph_node("materialize_dispatches")
 def materialize_dispatches_node(state: TurnState) -> dict[str, Any]:
     """LangGraph node: Supervisor plan → work_queue, conversation brief, sync job_control/reorg."""
     return materialize_turn_dispatches(state)
@@ -111,6 +161,7 @@ def _after_materialize(state: TurnState) -> Literal["finalize_turn"]:
     return "finalize_turn"
 
 
+@_timed_graph_node("finalize_turn")
 def finalize_turn_node(state: TurnState) -> dict[str, Any]:
     """Persist turn projection for session checkpoint / debug."""
     updated = dict(state)
@@ -183,7 +234,16 @@ def dispatch_tasks(state: TurnState) -> TurnState:
     ``invoke_turn_graph``. Clarify turns skip this entirely in ``conversation_turn``; materialize
     leaves ``dispatch_pending`` false and no ``work_queue``.
     """
+    start = time.perf_counter()
     updated = dispatch_turn_jobs(state)
+    log_phase(
+        "dock",
+        "dispatch_enqueue",
+        (time.perf_counter() - start) * 1000,
+        work_queue_len=len(state.get("work_queue") or []),
+        dispatched_jobs_len=len(updated.get("dispatched_jobs") or []),
+        **_graph_metric_fields(state),
+    )
     return finalize_turn_node(updated)
 
 
@@ -204,12 +264,28 @@ def invoke_turn_graph(
     """
     ctx = dict(context_json or {})
     store = get_store()
+    base_fields = {
+        "turn_id": turn_id,
+        "thread_id": thread_id,
+        "project_id": project_id,
+        "user_text_len": len(text or ""),
+    }
+    ctx_start = time.perf_counter()
     # One session briefing per turn; Supervisor sees ``session_state`` slice only.
     turn_context, _briefing = build_turn_context(
         store=store,
         project_id=project_id,
         thread_id=thread_id,
         ctx_json=ctx,
+    )
+    log_phase(
+        "turn_graph",
+        "build_turn_context",
+        (time.perf_counter() - ctx_start) * 1000,
+        session_briefing_chars=len(
+            json.dumps(turn_context.get("session_briefing") or {}, ensure_ascii=False)
+        ),
+        **base_fields,
     )
     wc = ctx.get("worker_completion")
     if isinstance(wc, dict) and wc:
@@ -224,7 +300,17 @@ def invoke_turn_graph(
         "supervisor_pass": 0,
     }
     config = {"configurable": {"thread_id": f"conversation-turn:{thread_id}:{turn_id}"}}
+    invoke_start = time.perf_counter()
     final = get_compiled_turn_graph().invoke(initial, config=config)
+    log_phase(
+        "turn_graph",
+        "invoke_total",
+        (time.perf_counter() - invoke_start) * 1000,
+        turn_outcome=final.get("turn_outcome"),
+        supervisor_pass=final.get("supervisor_pass"),
+        job_ids_len=len(final.get("job_ids") or []),
+        **base_fields,
+    )
     # Hoist briefing for Conversation stream (lives on ``turn_context`` through the graph).
     tc = final.get("turn_context") or {}
     if tc.get("session_briefing") is not None:

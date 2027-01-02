@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -25,6 +26,7 @@ from app.agents.workers.conversation import astream_conversation_worker
 from app.config import settings
 from app.db import ToolContext, get_store
 from app.services.llm_tracer import llm_tracer
+from app.services.phase_timing import log_phase
 from app.services.routing_turn_logger import log_routing_turn
 
 _log = logging.getLogger("memex.v2.conversation_turn")
@@ -89,6 +91,7 @@ async def _astream_conversation_turn_body(
     # --- Phase 1: planning graph (no Conversation LLM, no worker execution) ---
     # Scope → resolve refs → Supervisor → materialize (``work_queue`` + conversation task on
     # ``supervisor_decision``) → finalize projection. ``session_briefing`` frozen at turn start.
+    plan_start = time.perf_counter()
     turn_state = await asyncio.to_thread(
         invoke_turn_graph,
         text=text,
@@ -96,6 +99,17 @@ async def _astream_conversation_turn_body(
         project_id=project_id,
         thread_id=thread_id,
         turn_id=turn_id,
+    )
+    log_phase(
+        "dock",
+        "planning_complete",
+        (time.perf_counter() - plan_start) * 1000,
+        turn_id=turn_id,
+        thread_id=thread_id,
+        project_id=project_id,
+        user_text_len=len(text or ""),
+        turn_outcome=turn_state.get("turn_outcome"),
+        clarify=bool(turn_state.get("clarify")),
     )
 
     turn_context = turn_state.get("turn_context") or {}
@@ -123,15 +137,41 @@ async def _astream_conversation_turn_body(
             asyncio.to_thread(dispatch_tasks, turn_state),
         )
 
+    stream_start = time.perf_counter()
+    first_token_ms: float | None = None
     async for ev in astream_conversation_worker(worker_ctx, text, context=worker_context):
         if is_aborted(turn_id):
             break
         if ev.get("type") == "token":
-            tokens.append(str(ev.get("content") or ""))
+            piece = str(ev.get("content") or "")
+            tokens.append(piece)
+            if first_token_ms is None:
+                first_token_ms = (time.perf_counter() - stream_start) * 1000
         yield ev
 
     if enqueue_task is not None:
+        dispatch_start = time.perf_counter()
         turn_state = await enqueue_task
+        log_phase(
+            "dock",
+            "dispatch_wait",
+            (time.perf_counter() - dispatch_start) * 1000,
+            turn_id=turn_id,
+            thread_id=thread_id,
+            project_id=project_id,
+        )
+
+    log_phase(
+        "dock",
+        "conversation_stream",
+        (time.perf_counter() - stream_start) * 1000,
+        turn_id=turn_id,
+        thread_id=thread_id,
+        project_id=project_id,
+        time_to_first_token_ms=first_token_ms,
+        reply_chars=len("".join(tokens)),
+        token_chunks=len(tokens),
+    )
 
     # --- Phase 3: dock hooks + persistence ---
     # ``custom`` job cards for rows created in phase 2 (not proactive completion copy).

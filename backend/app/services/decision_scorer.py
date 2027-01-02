@@ -94,6 +94,18 @@ class TracingDecisionScorer:
             meta.project_id if meta else "",
             meta.thread_id if meta else "",
         )
+        from app.services.phase_timing import log_phase
+
+        log_phase(
+            "decision",
+            "score_hop",
+            ms,
+            scenario=scenario,
+            frontier_n=len(frontier),
+            project_id=meta.project_id if meta else None,
+            thread_id=meta.thread_id if meta else None,
+            query_chars=len(query_node.title or "") + len(query_node.description or ""),
+        )
         if meta and settings.DECISION_TRACE_ENABLED and frontier:
             append_decision_trace_row(
                 meta.project_id,

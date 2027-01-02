@@ -1,4 +1,4 @@
-"""Structured latency logs for ingest / worker pipelines."""
+"""Structured latency and context metrics for dock turns, LLM calls, ingest, and tools."""
 
 from __future__ import annotations
 
@@ -13,6 +13,25 @@ from app.config import settings
 
 logger = logging.getLogger("memex.v2.pipeline")
 _lock = threading.Lock()
+
+
+def message_chars(messages: list[dict[str, Any]] | None) -> int:
+    """Approximate prompt size when token usage is unavailable."""
+    total = 0
+    for msg in messages or []:
+        content = msg.get("content")
+        if isinstance(content, str):
+            total += len(content)
+        elif content is not None:
+            total += len(json.dumps(content, ensure_ascii=False))
+    return total
+
+
+def get_pipeline_correlation() -> dict[str, Any]:
+    """Turn/job ids from the active request (llm_tracer context vars)."""
+    from app.services.llm_tracer import pipeline_correlation_fields
+
+    return pipeline_correlation_fields()
 
 
 def _append_pipeline_metric(row: dict[str, Any]) -> Path | None:
@@ -31,7 +50,10 @@ def _append_pipeline_metric(row: dict[str, Any]) -> Path | None:
 
 
 def log_phase(worker: str, phase: str, latency_ms: float, **fields: Any) -> None:
-    extras = " ".join(f"{key}={value}" for key, value in sorted(fields.items()))
+    """Append one pipeline row (stderr + ``pipeline_metrics/YYYY-MM-DD.jsonl``)."""
+    correlation = get_pipeline_correlation()
+    merged = {**correlation, **{k: v for k, v in fields.items() if v is not None}}
+    extras = " ".join(f"{key}={value}" for key, value in sorted(merged.items()))
     logger.info(
         "pipeline worker=%s phase=%s latency_ms=%.2f %s",
         worker,
@@ -44,6 +66,39 @@ def log_phase(worker: str, phase: str, latency_ms: float, **fields: Any) -> None
             "worker": worker,
             "phase": phase,
             "latency_ms": round(float(latency_ms), 3),
-            **fields,
+            **merged,
         }
+    )
+
+
+def log_llm_pipeline_metric(
+    *,
+    task_id: str,
+    caller: str,
+    model: str,
+    latency_ms: float,
+    max_tokens: int,
+    messages: list[dict[str, Any]] | None,
+    response_raw: str | None,
+    status: str,
+    attempts: int = 1,
+    prompt_tokens: int | None = None,
+    completion_tokens: int | None = None,
+    finish_reason: str | None = None,
+) -> None:
+    """One LLM hop (sync or streamed) for pipeline_metrics."""
+    log_phase(
+        "llm",
+        task_id or caller,
+        latency_ms,
+        caller=caller,
+        model=model,
+        max_tokens=max_tokens,
+        status=status,
+        attempts=attempts,
+        prompt_tokens=prompt_tokens,
+        completion_tokens=completion_tokens,
+        prompt_chars=message_chars(messages),
+        completion_chars=len(response_raw or ""),
+        finish_reason=finish_reason,
     )
