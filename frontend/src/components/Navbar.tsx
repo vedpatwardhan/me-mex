@@ -50,7 +50,7 @@ export const Navbar: React.FC = () => {
 
       {/* CENTERED Top Project Tabs (Clean row with dashed project borders, no outer container border) */}
       <div className="absolute left-1/2 -translate-x-1/2 flex items-center gap-2.5">
-        {/* Global Master Tab */}
+        {/* Default global workspace tab */}
         <button
           onClick={() => setActiveProjectId('global')}
           className={`flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl transition-all whitespace-nowrap ${
@@ -60,7 +60,7 @@ export const Navbar: React.FC = () => {
           }`}
         >
           <Globe className="w-4 h-4 text-sky-400" />
-          <span>Global Graph</span>
+          <span>Global</span>
         </button>
 
         {/* Individual Project Tabs with Dashed Borders */}

@@ -22,7 +22,7 @@ from app.models import (
 
 GENESIS_TITLE = "Genesis"
 GLOBAL_PROJECT_ID = "global"
-GLOBAL_PROJECT_NAME = "Global Graph"
+GLOBAL_PROJECT_NAME = "Global"
 MUTABLE_KINDS = {NodeKind.CONCEPT_M, NodeKind.INSIGHT, NodeKind.NOTE, NodeKind.TODO}
 
 
