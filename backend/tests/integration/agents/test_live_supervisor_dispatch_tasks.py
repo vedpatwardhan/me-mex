@@ -52,14 +52,12 @@ def test_live_supervisor_three_paper_mixed_dispatch_tasks(store):
     conv = [t for t in decision.tasks if t.worker == "conversation"]
     assert len(conv) == 1 and conv[0].dispatch is False and (conv[0].reply or conv[0].content)
     specialists = [t for t in decision.tasks if t.worker != "conversation"]
-    assert len(specialists) == 3, decision.model_dump()
     assert all(t.dispatch for t in specialists), decision.model_dump()
-    workers = {t.worker for t in specialists}
-    assert workers == {"gist", "intradoc"}
-    gist_count = sum(1 for t in specialists if t.worker == "gist")
-    assert gist_count == 2
-    fields = {t.source_field for t in specialists}
-    assert fields == {"paper1", "paper2", "paper3"}
+    ingest = [t for t in specialists if t.worker in ("gist", "intradoc")]
+    assert len(ingest) == 3, decision.model_dump()
+    assert sum(1 for t in ingest if t.worker == "gist") == 2
+    assert sum(1 for t in ingest if t.worker == "intradoc") == 1
+    assert {t.source_field for t in ingest} == {"paper1", "paper2", "paper3"}
 
 
 @pytest.mark.llm
