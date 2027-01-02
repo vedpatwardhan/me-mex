@@ -20,6 +20,15 @@ describe('formatApprovalReview', () => {
     expect(md).toContain('A concise source-grounded gist.');
   });
 
+  it('formats placement approval_type alias', () => {
+    const md = formatApprovalReview('placement', {
+      root_id: 'n_root',
+      candidates: [['n_b', 0.9]],
+    });
+    expect(md).toContain('n_root');
+    expect(md).toContain('n_b');
+  });
+
   it('formats placement candidates', () => {
     const md = formatApprovalReview('link', {
       root_id: 'n_root',

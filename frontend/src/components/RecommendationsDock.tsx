@@ -245,7 +245,7 @@ export const RecommendationsDock: React.FC<Props> = ({
                       <p className="mt-2 text-xs leading-relaxed text-slate-400">{item.detail}</p>
                     ) : null}
                     {item.className === 'approval' &&
-                    item.approvalType === 'reorg' &&
+                    (item.approvalType === 'reorg' || item.approvalType === 'placement') &&
                     onApprove &&
                     onDismiss ? (
                       <>
@@ -270,6 +270,8 @@ export const RecommendationsDock: React.FC<Props> = ({
                                 <LoaderCircle className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
                                 Confirming…
                               </>
+                            ) : item.approvalType === 'placement' ? (
+                              'Confirm placement'
                             ) : (
                               'Confirm reorg'
                             )}

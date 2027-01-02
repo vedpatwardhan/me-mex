@@ -44,7 +44,14 @@ export function statusToBand(status: string | undefined): JobStatusBand {
   const s = String(status || 'running');
   if (s === 'pending') return 'pending';
   if (s === 'running' || s === 'paused' || s === 'awaiting_approval') return 'active';
-  if (s === 'done') return 'terminalSuccess';
+  if (
+    s === 'done' ||
+    s === 'resolved' ||
+    s === 'dismissed' ||
+    s === 'approved'
+  ) {
+    return 'terminalSuccess';
+  }
   return 'terminalFail';
 }
 

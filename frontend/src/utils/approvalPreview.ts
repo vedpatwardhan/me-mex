@@ -19,6 +19,7 @@ export function formatApprovalReview(
       const gist = String(payload.gist || '');
       return `**${title}**\n\n${gist}`.trim();
     }
+    case 'placement':
     case 'link': {
       const root = String(payload.root_id || '');
       const candidates = (payload.candidates as unknown[]) || [];

@@ -38,6 +38,7 @@ def worker_completion_payload(
         "reply_snippet": str(worker_output.get("reply") or "")[:400],
         "parent_turn_id": job.get("parent_turn_id") or job.get("turn_id"),
         "awaiting_approval": job.get("status") == "awaiting_approval",
+        "approval_type": worker_output.get("approval_type"),
     }
 
 

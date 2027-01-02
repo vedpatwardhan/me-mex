@@ -48,6 +48,8 @@ describe('jobGraphModel', () => {
     expect(statusToBand('pending')).toBe('pending');
     expect(statusToBand('running')).toBe('active');
     expect(statusToBand('done')).toBe('terminalSuccess');
+    expect(statusToBand('resolved')).toBe('terminalSuccess');
+    expect(statusToBand('dismissed')).toBe('terminalSuccess');
     expect(statusToBand('cancelled')).toBe('terminalFail');
   });
 });

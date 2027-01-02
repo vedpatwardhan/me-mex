@@ -176,10 +176,17 @@ function upsertJob(items: DockItem[], job: Record<string, unknown>): DockItem[] 
   };
   let next = [row, ...items.filter((i) => !(i.id === jobId && i.className === 'job'))];
   if (job.status === 'awaiting_approval' && approvalId) {
+    const output = (job.output as Record<string, unknown> | undefined) || {};
+    const approvalType =
+      (output.approval_type as string) ||
+      (job.approval_type as string) ||
+      String(job.worker || 'approval');
+    const payload = (output.payload as Record<string, unknown> | undefined) ?? output;
     next = upsertApproval(next, {
       approval_id: approvalId,
       title: row.title,
-      approval_type: job.worker,
+      approval_type: approvalType,
+      payload,
       linkedJobId: jobId,
     });
   }

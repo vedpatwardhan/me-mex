@@ -121,3 +121,106 @@ def test_briefing_separates_active_job_status_from_completed_source_evidence(
             "result": "The completed paper studies a latent model.",
         }
     ]
+
+
+@pytest.mark.dock_turn_plane
+def test_pending_placement_approval_keeps_link_job_awaiting(
+    store, project, tmpdir_checkpoint, monkeypatch
+):
+    from app.agents.jobs import job_runtime
+    from app.agents.session import session_plane
+    from app.services.checkpoints import JsonCheckpointStore
+
+    checkpoint = JsonCheckpointStore(str(tmpdir_checkpoint))
+    monkeypatch.setattr(session_plane, "_checkpoint", checkpoint)
+    thread_id = "placement-await"
+    ctx = ToolContext(project_id=project.id, thread_id=thread_id, store=store)
+    approval_id = dock_tools.enqueue_pending_approval(
+        ctx,
+        approval_type="placement",
+        title="Connect paper?",
+        payload={"root_id": "root_x", "candidates": [["hub_1", 0.9]]},
+    )
+    job = {
+        "job_id": "job-propose-link",
+        "worker": "link",
+        "kind": "link",
+        "thread_id": thread_id,
+        "project_id": project.id,
+        "status": "awaiting_approval",
+        "approval_id": approval_id,
+        "recommendation_id": approval_id,
+        "blocked_by_job_ids": ["job-gist-done"],
+        "output": {
+            "approval_type": "placement",
+            "approval_id": approval_id,
+            "graph_write": False,
+        },
+    }
+    job_runtime._jobs[job["job_id"]] = dict(job)
+    job_runtime._by_thread[thread_id] = [job["job_id"]]
+    state = checkpoint.load(thread_id) or {}
+    state["jobs"] = [dict(job)]
+    checkpoint.save(thread_id, state)
+
+    briefing = build_session_briefing(project_id=project.id, thread_id=thread_id)
+
+    assert briefing["pending_approval_count"] >= 1
+    assert any(j["job_id"] == "job-propose-link" for j in briefing["active_jobs"])
+    assert job_runtime.get_job("job-propose-link")["status"] == "awaiting_approval"
+
+
+@pytest.mark.dock_turn_plane
+def test_reconcile_does_not_resolve_placement_while_store_pending(store, project, monkeypatch):
+    from app.agents.jobs import job_runtime
+
+    thread_id = "reconcile-placement"
+    ctx = ToolContext(project_id=project.id, thread_id=thread_id, store=store)
+    approval_id = dock_tools.enqueue_pending_approval(
+        ctx,
+        approval_type="placement",
+        title="Placement",
+        payload={"root_id": "r1", "candidates": []},
+    )
+    job = {
+        "job_id": "job-pl",
+        "worker": "link",
+        "thread_id": thread_id,
+        "project_id": project.id,
+        "status": "awaiting_approval",
+        "approval_id": approval_id,
+    }
+    job_runtime._jobs[job["job_id"]] = dict(job)
+    job_runtime._by_thread[thread_id] = [job["job_id"]]
+
+    job_runtime.reconcile_pending_approvals(thread_id, set())
+
+    assert job_runtime.get_job("job-pl")["status"] == "awaiting_approval"
+
+
+@pytest.mark.dock_turn_plane
+def test_resolve_job_records_preserves_blocked_by_in_history(
+    store, project, tmpdir_checkpoint, monkeypatch
+):
+    from app.agents.session import session_plane
+    from app.services.checkpoints import JsonCheckpointStore
+
+    checkpoint = JsonCheckpointStore(str(tmpdir_checkpoint))
+    monkeypatch.setattr(session_plane, "_checkpoint", checkpoint)
+    thread_id = "hist-blockers"
+    job = {
+        "job_id": "job-chain-link",
+        "worker": "link",
+        "status": "awaiting_approval",
+        "blocked_by_job_ids": ["job-gist"],
+        "approval_id": "appr_test",
+    }
+    checkpoint.save(thread_id, {"jobs": [dict(job)], "job_history": {}})
+
+    session_plane.resolve_job_records(
+        thread_id, ["job-chain-link"], "dismiss", approval_id="appr_test"
+    )
+
+    state = checkpoint.load(thread_id) or {}
+    hist = state.get("job_history") or {}
+    assert hist["job-chain-link"]["blocked_by_job_ids"] == ["job-gist"]

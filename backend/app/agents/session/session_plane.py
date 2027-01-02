@@ -528,13 +528,19 @@ def resolve_job_records(
             job_approval_id = job.get("approval_id") or job.get("recommendation_id")
             if jid not in ids and job_approval_id != approval_id:
                 continue
-            row = dict(history.get(jid) or {})
+            prev_row = dict(history.get(jid) or {})
+            row = dict(prev_row)
             if not row and jid:
                 row = {"job_id": jid}
             row["status"] = job["status"]
             row["output_summary"] = str(job.get("progress") or row.get("output_summary") or "")[
                 :800
             ]
+            blockers = job.get("blocked_by_job_ids")
+            if blockers is not None:
+                row["blocked_by_job_ids"] = [str(x) for x in blockers if x]
+            elif not row.get("blocked_by_job_ids") and prev_row.get("blocked_by_job_ids"):
+                row["blocked_by_job_ids"] = prev_row.get("blocked_by_job_ids")
             if jid:
                 history[jid] = row
         state["job_history"] = history
@@ -618,15 +624,14 @@ def observer_ingest_job(
         )
 
 
-def _reorg_pending_approval_state(ctx: ToolContext) -> tuple[int, set[str]]:
-    """Dock reorg HITL count and ids (scope approvals are tracked separately)."""
-    approvals = dock_tools.list_pending_approvals(ctx)
-    reorg_items = [
-        item for item in (approvals.get("items") or []) if item.get("approval_type") == "reorg"
-    ]
-    pending_count = len(reorg_items)
-    pending_approval_ids = {str(item.get("id")) for item in reorg_items if item.get("id")}
-    return pending_count, pending_approval_ids
+def _dock_pending_approval_state(
+    ctx: ToolContext,
+) -> tuple[int, set[str], int]:
+    """All dock pending approval ids (placement, reorg, scope, …) plus reorg-only count."""
+    items = list(dock_tools.list_pending_approvals(ctx).get("items") or [])
+    pending_approval_ids = {str(item.get("id")) for item in items if item.get("id")}
+    reorg_count = sum(1 for item in items if item.get("approval_type") == "reorg")
+    return len(items), pending_approval_ids, reorg_count
 
 
 def _merged_thread_jobs(
@@ -759,7 +764,7 @@ def build_session_briefing(
     store = get_store()
     project = store.get_project(project_id)
     ctx = ToolContext(project_id=project_id, thread_id=thread_id, store=store)
-    pending_count, pending_approval_ids = _reorg_pending_approval_state(ctx)
+    pending_count, pending_approval_ids, pending_reorg_count = _dock_pending_approval_state(ctx)
     merged, ckpt = _merged_thread_jobs(thread_id, pending_approval_ids)
     open_jobs = _briefing_open_jobs(merged, pending_approval_ids)
     scope = (project.introduction or "")[:500]
@@ -777,7 +782,7 @@ def build_session_briefing(
         "recent_jobs": _briefing_recent_jobs(
             thread_id,
             scope_complete=complete,
-            pending_reorg_count=pending_count,
+            pending_reorg_count=pending_reorg_count,
         ),
         "active_job_affinity": sorted(
             {str(job.get("affinity_key")) for job in open_jobs if job.get("affinity_key")}

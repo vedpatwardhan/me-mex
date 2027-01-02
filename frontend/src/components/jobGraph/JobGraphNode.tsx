@@ -34,6 +34,7 @@ const bandStyles: Record<string, { border: string; badge: string }> = {
 
 function statusLabel(status: string): string {
   if (status === 'pending') return 'Pending';
+  if (status === 'awaiting_approval') return 'Awaiting approval';
   return status;
 }
 

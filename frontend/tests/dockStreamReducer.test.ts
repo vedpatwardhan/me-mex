@@ -45,6 +45,27 @@ describe('dockStreamReducer', () => {
     expect(s2.turns[0].assistantText).toBe('Hello!');
   });
 
+  it('creates placement approval row from awaiting_approval link job', () => {
+    const s = applyStreamEvent(emptyDockStreamState(), {
+      type: 'job_update',
+      job: {
+        job_id: 'job-place',
+        label: 'Placement',
+        status: 'awaiting_approval',
+        worker: 'link',
+        approval_id: 'appr_1',
+        output: {
+          approval_type: 'placement',
+          root_id: 'root_a',
+          candidates: [['hub_1', 0.8]],
+        },
+      },
+    });
+    const approval = s.items.find((i) => i.className === 'approval' && i.id === 'appr_1');
+    expect(approval?.approvalType).toBe('placement');
+    expect(approval?.reviewMarkdown).toContain('root_a');
+  });
+
   it('handles job_update without turn_end', () => {
     const s = applyStreamEvent(emptyDockStreamState(), {
       type: 'job_update',

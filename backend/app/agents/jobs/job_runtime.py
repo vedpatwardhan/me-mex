@@ -252,6 +252,9 @@ def resolve_approval_job(thread_id: str, approval_id: str, action: str) -> None:
 
 def reconcile_pending_approvals(thread_id: str, pending_approval_ids: set[str]) -> None:
     """Drop stale awaiting-approval status when the approval is no longer pending."""
+    from app.db import get_store
+
+    store = get_store()
     resolved_ids: list[str] = []
     with _registry_lock:
         for jid in _by_thread.get(thread_id, []):
@@ -260,6 +263,13 @@ def reconcile_pending_approvals(thread_id: str, pending_approval_ids: set[str]) 
                 continue
             approval_id = job.get("approval_id") or job.get("recommendation_id")
             if approval_id and approval_id not in pending_approval_ids:
+                pid = str(job.get("project_id") or "")
+                still_pending = bool(
+                    pid
+                    and any(a.id == str(approval_id) for a in store.list_pending(pid, thread_id))
+                )
+                if still_pending:
+                    continue
                 job["status"] = "resolved"
                 job["progress"] = "approval resolved"
                 resolved_ids.append(jid)
